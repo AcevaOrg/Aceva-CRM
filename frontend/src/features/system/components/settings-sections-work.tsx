@@ -64,7 +64,7 @@ export function CompanySection() {
               <Input aria-label="Website" value={d.website} disabled={!can} onChange={(e) => set({ website: e.target.value })} />
             </div>
           </SettingRow>
-          <SettingRow label="Official email domain" htmlFor="co-domain" hint="Password reset links only go to this domain.">
+          <SettingRow label="Official email domain" htmlFor="co-domain" hint="The company's own email domain. Employees may also use a personal email.">
             <Input id="co-domain" className="font-mono" value={d.emailDomain} disabled={!can} onChange={(e) => set({ emailDomain: e.target.value })} />
           </SettingRow>
           <SettingRow label="Postal address for outreach" htmlFor="co-postal" hint="Every sales email carries it (UK GDPR, US CAN-SPAM).">

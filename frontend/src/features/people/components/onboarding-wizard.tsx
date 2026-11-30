@@ -34,7 +34,7 @@ const schema = z.object({
   designation: z.string().trim().min(2, "Enter a designation."),
   departmentId: z.string().min(1, "Choose a department."),
   officeId: z.string().min(1, "Choose an office."),
-  officialEmail: z.string().trim().email("Enter a valid email.").refine((v) => v.endsWith("@acevatech.com"), "Use an @acevatech.com address."),
+  officialEmail: z.string().trim().email("Enter a valid email."),
   level: z.number().int().min(2).max(5),
   reportsTo: z.string().min(1, "Choose who they report to."),
   joiningDate: z.string().min(1, "Choose a date."),
@@ -237,7 +237,7 @@ function Wizard() {
                     {lookup.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </NativeSelect>
                 </Field>
-                <Field label="Official email" htmlFor="o-mail" error={errors.officialEmail?.message} hint="Suggested from the name. The welcome email goes here." required className="sm:col-span-2">
+                <Field label="Email" htmlFor="o-mail" error={errors.officialEmail?.message} hint="A company or personal email. A company address is suggested from the name; replace it if needed. The welcome email goes here." required className="sm:col-span-2">
                   <Input id="o-mail" {...register("officialEmail", { onChange: () => (emailTouched.current = true) })} />
                 </Field>
                 <p className="text-[12.5px] text-muted-foreground sm:col-span-2">The Emp-ID is assigned on save, in order (for example ACV-0015). It never changes and is never reused.</p>
@@ -309,7 +309,7 @@ function Wizard() {
                     ["Designation", v.designation],
                     ["Department", lookup.department(v.departmentId)?.name],
                     ["Office", lookup.office(v.officeId)?.name],
-                    ["Official email", v.officialEmail],
+                    ["Email", v.officialEmail],
                     ["Level", <LevelMark key="l" level={level} showLabel />],
                     ["Reports to", lookup.employee(v.reportsTo)?.name],
                     ["Joining date", formatDate(`${v.joiningDate}T09:00`)],

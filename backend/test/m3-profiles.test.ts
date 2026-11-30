@@ -183,9 +183,9 @@ describe('M3 who may change what (enforced on the server, not only in forms)', (
     await t.as(DIRECTOR).patch(`/api/v1/employees/${DEV1}/job`).send({ reportsToEmpId: DEV2, reason: 'Invalid on purpose' }).expect(400); // M1 validation applies
   });
 
-  it('validates the input (bad CNIC, wrong email domain, unknown fields, negative pay)', async () => {
+  it('validates the input (bad CNIC, bad email, unknown fields, negative pay)', async () => {
     await t.as(HR).patch(`/api/v1/employees/${DEV1}/personal`).send({ cnic: '123' }).expect(400);
-    await t.as(HR).patch(`/api/v1/employees/${DEV1}/basic`).send({ officialEmail: 'someone@gmail.com' }).expect(400);
+    await t.as(HR).patch(`/api/v1/employees/${DEV1}/basic`).send({ officialEmail: 'not-an-email' }).expect(400);
     await t.as(HR).patch(`/api/v1/employees/${DEV1}/basic`).send({ officialEmail: 'ali@acevatech.com' }).expect(409); // taken
     await t.as(HR).patch(`/api/v1/employees/${DEV1}/basic`).send({ isAdmin: true }).expect(400);
     await t.as(DIRECTOR).patch(`/api/v1/employees/${DEV1}/pay`).send({ baseSalary: -5, reason: 'negative pay' }).expect(400);

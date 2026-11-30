@@ -82,7 +82,7 @@ function Overview() {
             items={[
               ["Role", ROLE_LABEL[e.role]],
               ["Duties", e.duties.length ? <span className="flex flex-wrap gap-1">{e.duties.map((d) => <Badge key={d} tone="primary">{DUTY_LABEL[d]}</Badge>)}</span> : "None"],
-              ["Official email", e.officialEmail],
+              ["Email", e.officialEmail],
               ["Department", lookup.department(e.departmentId)?.name],
               ["Office", lookup.office(e.officeId)?.name],
               ["Reports to", e.reportsTo ? <EmpChip empId={e.reportsTo} size="sm" /> : "Nobody (top of the company)"],

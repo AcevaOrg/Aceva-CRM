@@ -46,7 +46,7 @@ const basicSchema = z.object({
   designation: z.string().trim().min(2, "Enter a designation."),
   departmentId: z.string().min(1),
   officeId: z.string().min(1),
-  officialEmail: z.string().trim().email("Enter a valid email.").refine((v) => v.endsWith("@acevatech.com"), "Use an @acevatech.com address."),
+  officialEmail: z.string().trim().email("Enter a valid email."),
 });
 
 /** The profile photo (live): the employee, or the Director/HR for people below them, can change it. JPEG or PNG, 2 MB. */
@@ -138,7 +138,7 @@ export function BasicSection({ view }: { view: ProfileView }) {
             ["Designation", e.designation],
             ["Department", lookup.department(e.departmentId)?.name],
             ["Office", lookup.office(e.officeId)?.name],
-            ["Official email", <a key="m" href={`mailto:${e.officialEmail}`} className="text-primary hover:underline">{e.officialEmail}</a>],
+            ["Email", <a key="m" href={`mailto:${e.officialEmail}`} className="text-primary hover:underline">{e.officialEmail}</a>],
           ]}
         />
       ) : (
@@ -170,7 +170,7 @@ export function BasicSection({ view }: { view: ProfileView }) {
                 {lookup.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="Official email" htmlFor="b-mail" error={form.formState.errors.officialEmail?.message} className="sm:col-span-2">
+            <Field label="Email" htmlFor="b-mail" error={form.formState.errors.officialEmail?.message} className="sm:col-span-2">
               <Input id="b-mail" {...form.register("officialEmail")} />
             </Field>
           </div>

@@ -157,7 +157,7 @@ export class AuthController {
   @Post('password/forgot')
   @Public()
   @HttpCode(200)
-  @ApiOperation({ summary: 'Email a one-time reset link (valid 15 minutes) to the official acevatech.com address. Always answers the same way.' })
+  @ApiOperation({ summary: 'Email a one-time reset link (valid 15 minutes) to the email on the account. Always answers the same way.' })
   async forgotPassword(@Body() body: ForgotDto, @ClientInfo() client: RequestInfo) {
     await this.auth.forgotPassword(body, client);
     return { sent: true };
