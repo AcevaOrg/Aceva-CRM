@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { ENV } from '../config/config.module';
+import { twoFactorOn, type Env } from '../config/env';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -17,7 +19,10 @@ export interface EffectiveAccess {
  */
 @Injectable()
 export class PermissionService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
 
   async getEffectiveAccess(employeeId: string, db: Db = this.prisma): Promise<EffectiveAccess> {
     const employee = await db.employee.findUniqueOrThrow({
@@ -52,8 +57,8 @@ export class PermissionService {
     return {
       permissions,
       duties: duties.sort(),
-      // Plan section 6: 2FA is mandatory for levels 1 to 3 and for anyone with Finance duty.
-      twoFactorRequired: employee.level.number <= 3 || dutyNeeds2fa,
+      // Plan section 6: 2FA is mandatory for levels 1 to 3 and for anyone with Finance duty (unless TWO_FACTOR=off).
+      twoFactorRequired: twoFactorOn(this.env) && (employee.level.number <= 3 || dutyNeeds2fa),
     };
   }
 

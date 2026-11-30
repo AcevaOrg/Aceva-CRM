@@ -57,6 +57,8 @@ export default defineConfig({
         PORT: '4100',
         DATABASE_URL: testDb,
         CORS_ORIGIN: 'http://localhost:3100',
+        // Set here: backend/.env may switch authenticator codes off on a developer's PC, and these tests cover them on.
+        TWO_FACTOR: 'on',
         REDIS_KEY_PREFIX: 'aceva:e2e:',
         FILE_STORAGE_ROOT: E2E_FILES,
         TRUST_PROXY: '0',

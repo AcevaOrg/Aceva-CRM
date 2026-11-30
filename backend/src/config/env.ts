@@ -67,6 +67,13 @@ export const envSchema = z.object({
   /** Earlier do-not-contact keys still needed to match older entries: "id:base64key;id:base64key". */
   SALES_DNC_HMAC_PREVIOUS_KEYS: z.string().default(''),
 
+  /**
+   * Two-step login with an authenticator app (6-digit codes): on | off. Defaults to on. "off" means a correct password
+   * signs in directly, nobody is asked to set the app up, and "confirm again" asks for the password only. The
+   * wrong-password lockout and rate limits stay. Saved authenticator set-ups are kept, so "on" brings the codes back.
+   */
+  TWO_FACTOR: z.enum(['on', 'off']).default('on'),
+
   /** The session cookie is only sent over HTTPS when true. Defaults to true in production. */
   COOKIE_SECURE: bool.optional(),
   /**
@@ -138,6 +145,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
   return result.data;
+}
+
+/** Whether authenticator codes are asked for. Only the value "off" switches them off. */
+export function twoFactorOn(env: Pick<Env, 'TWO_FACTOR'>): boolean {
+  return env.TWO_FACTOR !== 'off';
 }
 
 /** Whether /api/docs is served: never in production unless API_DOCS=on was set on purpose. */

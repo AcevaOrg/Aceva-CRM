@@ -24,7 +24,7 @@ import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
 import { ENV } from '../config/config.module';
-import type { Env } from '../config/env';
+import { twoFactorOn, type Env } from '../config/env';
 import { OutboxService } from '../events/outbox.service';
 import { Prisma } from '../generated/prisma/client';
 import type { SessionStage } from '../identity/identity.provider';
@@ -263,6 +263,7 @@ export class AuthService {
 
   /** Starts setting up an authenticator app. The secret is shown once and stored encrypted. */
   async twoFactorSetup(actor: Actor): Promise<TwoFactorSetupResponse> {
+    if (!twoFactorOn(this.env)) throw new ConflictException({ statusCode: 409, code: 'two_factor_off', message: 'Two-step login is switched off on this system' });
     const existing = await this.prisma.totpSecret.findUnique({ where: { employeeId: actor.id }, select: { confirmedAt: true } });
     if (existing?.confirmedAt) throw new ConflictException({ statusCode: 409, code: 'already_enabled', message: 'Two-step login is already set up' });
     const secret = this.totp.newSecret();
@@ -312,10 +313,11 @@ export class AuthService {
    * that was just used to log in cannot be used again within the same 30 seconds.
    */
   async stepUp(actor: Actor, sessionId: string, dto: StepUpRequest, client: RequestInfo): Promise<StepUpResponse> {
+    const codesOn = twoFactorOn(this.env);
     const outcome = await this.checkAnswer(actor, client, async (tx) => {
       const credential = await tx.credential.findUnique({ where: { employeeId: actor.id }, select: { passwordHash: true } });
       const totp = await tx.totpSecret.findUnique({ where: { employeeId: actor.id } });
-      const usesCode = !!totp?.confirmedAt;
+      const usesCode = codesOn && !!totp?.confirmedAt;
       if (usesCode && !dto.code) {
         throw new BadRequestException({ statusCode: 400, code: 'code_required', message: 'Enter the 6-digit code from your authenticator app' });
       }
@@ -334,7 +336,7 @@ export class AuthService {
       if (outcome.wrong) await this.audit.record({ actorId: actor.id, action: 'auth.step_up.failed', targetType: 'employee', targetId: actor.empId, outcome: 'denied', ...client });
       if (outcome.limitReached) await this.tooManyWrongAnswers(actor, sessionId, client, 'Too many wrong answers. Please log in again.');
       // The same answer whichever part was wrong: it does not tell an attacker which one to fix.
-      throw new BadRequestException({ statusCode: 400, code: 'invalid_credentials', message: 'The password or the code is not right' });
+      throw new BadRequestException({ statusCode: 400, code: 'invalid_credentials', message: codesOn ? 'The password or the code is not right' : 'The password is not right' });
     }
     await this.sessions.markStepUp(sessionId);
     await this.audit.record({ actorId: actor.id, action: 'auth.step_up', targetType: 'employee', targetId: actor.empId, ...client });
@@ -372,7 +374,8 @@ export class AuthService {
       this.state.get(actor.id),
       this.prisma.totpSecret.findUnique({ where: { employeeId: actor.id }, select: { confirmedAt: true } }),
     ]);
-    return { required: !!state?.twoFactorRequired, enabled: !!row?.confirmedAt, enabledAt: row?.confirmedAt?.toISOString() };
+    const confirmedAt = twoFactorOn(this.env) ? row?.confirmedAt : undefined;
+    return { required: !!state?.twoFactorRequired, enabled: !!confirmedAt, enabledAt: confirmedAt?.toISOString() };
   }
 
   /**

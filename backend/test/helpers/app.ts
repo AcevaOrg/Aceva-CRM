@@ -85,10 +85,12 @@ export const TEST_DNC_HMAC_KEY = Buffer.alloc(32, 0x5a).toString('base64');
 
 /** Starts the real application (all modules) against the aceva_test database and Redis. */
 export async function createTestApp(
-  options: { extraControllers?: Type[]; overrides?: Array<{ provide: unknown; useValue: unknown }> } = {},
+  options: { extraControllers?: Type[]; overrides?: Array<{ provide: unknown; useValue: unknown }>; twoFactor?: 'on' | 'off' } = {},
 ): Promise<TestApp> {
   process.env.DATABASE_URL = testDatabaseUrl();
   process.env.NODE_ENV = 'test';
+  // Set every time: backend/.env may switch authenticator codes off on a developer's PC, and tests cover them on.
+  process.env.TWO_FACTOR = options.twoFactor ?? 'on';
   // Tests never touch real session data. TEST_REDIS_PREFIX lets parallel test runs (one per development track, each with its
   // own TEST_DATABASE_URL) keep their sessions apart; the default is unchanged.
   process.env.REDIS_KEY_PREFIX = process.env.TEST_REDIS_PREFIX ?? 'aceva:test:';
