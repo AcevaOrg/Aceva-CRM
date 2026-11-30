@@ -127,6 +127,18 @@ export async function createTestApp(
     if (!secret) throw new Error(`No authenticator secret known for ${empId}`);
     return generateSync({ secret, epoch: clock.now().getTime() / 1000 });
   };
+  /**
+   * The server accepts a code only when its 30-second step is NEWER than the last one this person used. So before a code
+   * is used, move the test clock past that step. It can be the same step, or an older one: codes used while the clock was
+   * ahead stay used after a test calls clock.reset(), which is easy to hit when password hashing is fast (as in CI).
+   */
+  const takeCode = (empId: string): string => {
+    const step = () => Math.floor(clock.now().getTime() / 30_000);
+    const last = lastStep.get(empId);
+    if (last !== undefined && step() <= last) clock.advance((last - step() + 1) * 30_000);
+    lastStep.set(empId, step());
+    return codeFor(empId);
+  };
 
   // Clean out any session data left in Redis by an earlier run.
   const redis = app.get(RedisService);
@@ -167,11 +179,7 @@ export async function createTestApp(
       status = '2fa_required';
     }
     if (status === '2fa_required') {
-      // The server refuses a second use of the same code, so move to the next 30-second step when needed.
-      const step = () => Math.floor(clock.now().getTime() / 30_000);
-      if (lastStep.get(empId) === step()) clock.advance(30_000);
-      lastStep.set(empId, step());
-      await client.post('/api/v1/auth/2fa/verify').send({ code: codeFor(empId) }).expect(200);
+      await client.post('/api/v1/auth/2fa/verify').send({ code: takeCode(empId) }).expect(200);
       status = 'ok';
     }
     if (status !== 'ok') throw new Error(`Login for ${empId} ended in "${status}"`);
@@ -218,12 +226,7 @@ export async function createTestApp(
       const person = typeof who === 'string' ? personas.get(who) : who;
       if (!person) throw new Error(`${empId} is not logged in: call signInAll() in beforeAll`);
       const body: { password: string; code?: string } = { password: TEST_PASSWORD };
-      if (secrets.has(empId)) {
-        const step = () => Math.floor(clock.now().getTime() / 30_000);
-        if (lastStep.get(empId) === step()) clock.advance(30_000);
-        lastStep.set(empId, step());
-        body.code = codeFor(empId);
-      }
+      if (secrets.has(empId)) body.code = takeCode(empId);
       await person.post('/api/v1/auth/step-up').send(body).expect(200);
     },
     anonymous: () => clientWith(app, (r) => r),
