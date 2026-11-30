@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AgingView, BillsDueView, GeneralLedgerView, ProfitView, TrialBalanceView } from '@aceva/contracts';
 import { dec, money, sum, ZERO, type Decimal } from '../common/money';
 import { dayOf, dbDate } from '../common/pakistan-time';
-import type { AccountGroup, Prisma } from '../generated/prisma/client';
+import type { AccountGroup, JournalEntryStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { notFound } from './finance-errors';
 
@@ -14,6 +14,35 @@ export interface Balance {
 }
 
 type Db = PrismaService | Prisma.TransactionClient;
+
+/** How an entry counts for payments. "reversed" is never stored: posted, and a POSTED reversing entry has taken it back. */
+export type EntryStanding = JournalEntryStatus | 'reversed';
+
+/**
+ * The standing of each entry. A payment whose entry is "reversed" (for example a bounced receipt) is neither paid nor
+ * committed. A reversing entry still in draft or waiting for approval changes nothing: the ledger counts posted lines only,
+ * and releasing the amount before the decision would let a replacement be recorded beside a payment that still stands if
+ * the reversal is rejected. A rejected reversal changes nothing. A posted reversing entry that is itself reversed (posted)
+ * gives the payment back, as the ledger does.
+ */
+export async function entryStandings(db: Db, ids: string[]): Promise<Map<string, { standing: EntryStanding; postedAt: Date | null }>> {
+  const wanted = [...new Set(ids)];
+  if (!wanted.length) return new Map();
+  const entries = await db.journalEntry.findMany({ where: { id: { in: wanted } }, select: { id: true, status: true, postedAt: true } });
+  // Follow the chain of POSTED reversals level by level (an entry has at most one reversal that is not rejected).
+  const reversal = new Map<string, string>();
+  let level = entries.filter((e) => e.status === 'posted').map((e) => e.id);
+  while (level.length) {
+    const rows = await db.journalEntry.findMany({ where: { reversalOfId: { in: level }, status: 'posted' }, select: { id: true, reversalOfId: true } });
+    for (const r of rows) reversal.set(r.reversalOfId!, r.id);
+    level = rows.map((r) => r.id);
+  }
+  const takenBack = (id: string): boolean => {
+    const by = reversal.get(id);
+    return !!by && !takenBack(by);
+  };
+  return new Map(entries.map((e) => [e.id, { standing: takenBack(e.id) ? ('reversed' as const) : e.status, postedAt: e.postedAt }]));
+}
 
 /** +1 when the account's natural balance is a debit (assets, expenses). */
 export const naturalSign = (group: AccountGroup) => (group === 'asset' || group === 'expense' ? 1 : -1);
@@ -106,7 +135,8 @@ export class LedgerQueryService {
 
   /**
    * What has been paid on invoices / bills: `paid` counts allocations of payments whose entries are POSTED; `committed` counts
-   * every allocation whose payment entry is not rejected (so the same open amount cannot be allocated twice).
+   * every allocation whose payment entry is not rejected (so the same open amount cannot be allocated twice). A payment taken
+   * back by a posted reversing entry counts in neither (see entryStandings).
    */
   async allocationTotals(kind: 'invoice' | 'bill', ids: string[], db: Db = this.prisma): Promise<Map<string, { paid: Decimal; committed: Decimal }>> {
     const map = new Map<string, { paid: Decimal; committed: Decimal }>();
@@ -117,14 +147,13 @@ export class LedgerQueryService {
       select: { invoiceId: true, billId: true, amount: true, payment: { select: { journalEntryId: true } } },
     });
     const entryIds = [...new Set(rows.map((r) => r.payment.journalEntryId).filter((x): x is string => !!x))];
-    const entries = entryIds.length ? await db.journalEntry.findMany({ where: { id: { in: entryIds } }, select: { id: true, status: true } }) : [];
-    const status = new Map(entries.map((e) => [e.id, e.status]));
+    const entries = await entryStandings(db, entryIds);
     for (const r of rows) {
       const id = (kind === 'invoice' ? r.invoiceId : r.billId)!;
-      const s = r.payment.journalEntryId ? status.get(r.payment.journalEntryId) : undefined;
+      const s = r.payment.journalEntryId ? entries.get(r.payment.journalEntryId)?.standing : undefined;
       const cur = map.get(id) ?? { paid: ZERO, committed: ZERO };
       if (s === 'posted') cur.paid = cur.paid.plus(r.amount);
-      if (s && s !== 'rejected') cur.committed = cur.committed.plus(r.amount);
+      if (s && s !== 'rejected' && s !== 'reversed') cur.committed = cur.committed.plus(r.amount);
       map.set(id, cur);
     }
     return map;

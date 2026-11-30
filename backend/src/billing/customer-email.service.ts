@@ -10,7 +10,7 @@ import { LedgerQueryService } from '../finance/ledger-query.service';
 import { Mailer } from '../mail/mailer';
 import { PrismaService } from '../prisma/prisma.service';
 import { daysDiff } from './billing-dates';
-import { BillingService, renderInvoiceHtml } from './billing.service';
+import { ALREADY_PAID, BillingService, PAYMENT_WAITS, renderInvoiceHtml } from './billing.service';
 
 export const MAX_CUSTOMER_EMAIL_ATTEMPTS = 5;
 /** Still "sending" after this long: interrupted, outcome unknown, never sent again automatically (it may have gone out). */
@@ -111,8 +111,8 @@ export class CustomerEmailService {
     if (entry?.status !== 'posted') return skip('The ledger entry of the invoice is not approved');
     if (row.kind === 'reminder') {
       const t = (await this.ledger.allocationTotals('invoice', [row.invoiceId])).get(row.invoiceId) ?? { paid: ZERO, committed: ZERO };
-      if (t.paid.gte(row.invoice.total)) return skip('Already paid');
-      if (t.committed.gte(row.invoice.total)) return skip('A payment is recorded and waits for approval');
+      if (t.paid.gte(row.invoice.total)) return skip(ALREADY_PAID);
+      if (t.committed.gte(row.invoice.total)) return skip(PAYMENT_WAITS);
       if (daysDiff(dayOf(row.createdAt), dayOf(this.clock.now())) > REMINDER_STALE_DAYS) return skip('Too late: the reminder was not sent in time');
     }
     const detail = await this.billing.invoiceDetail(row.invoiceId);

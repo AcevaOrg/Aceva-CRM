@@ -67,8 +67,20 @@ export const envSchema = z.object({
   /** Earlier do-not-contact keys still needed to match older entries: "id:base64key;id:base64key". */
   SALES_DNC_HMAC_PREVIOUS_KEYS: z.string().default(''),
 
+  /**
+   * Two-step login with an authenticator app (6-digit codes): on | off. Defaults to on. "off" means a correct password
+   * signs in directly, nobody is asked to set the app up, and "confirm again" asks for the password only. The
+   * wrong-password lockout and rate limits stay. Saved authenticator set-ups are kept, so "on" brings the codes back.
+   */
+  TWO_FACTOR: z.enum(['on', 'off']).default('on'),
+
   /** The session cookie is only sent over HTTPS when true. Defaults to true in production. */
   COOKIE_SECURE: bool.optional(),
+  /**
+   * The interactive API documentation at /api/docs: on | off. Defaults to on, and to off in production, where it is only
+   * shown when this says "on" explicitly (it lists every route and what it expects).
+   */
+  API_DOCS: z.enum(['on', 'off']).optional(),
   /** How many reverse proxies sit in front of the API (so the real client IP is used for rate limiting). */
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 
@@ -133,6 +145,16 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
   return result.data;
+}
+
+/** Whether authenticator codes are asked for. Only the value "off" switches them off. */
+export function twoFactorOn(env: Pick<Env, 'TWO_FACTOR'>): boolean {
+  return env.TWO_FACTOR !== 'off';
+}
+
+/** Whether /api/docs is served: never in production unless API_DOCS=on was set on purpose. */
+export function apiDocsOn(env: Pick<Env, 'API_DOCS' | 'NODE_ENV'>): boolean {
+  return env.API_DOCS ? env.API_DOCS === 'on' : env.NODE_ENV !== 'production';
 }
 
 /** Whether the background workers (outbox readers, notification emails) run on their own timer. */

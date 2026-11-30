@@ -2,14 +2,13 @@ import { Injectable } from '@nestjs/common';
 import {
   type Currency,
   SALES_DAILY_METRICS,
-  SALES_UNMEASURED_METRICS,
   type SalesCurrencyTotals,
   type SalesDailyMetric,
   type SalesDailyTargetsView,
   type SalesMetricResult,
   type SalesMonthlyTargetsView,
 } from '@aceva/contracts';
-import { addDays, dbDate, firstDayOfMonth, nextMonth, pkInstant } from '../common/pakistan-time';
+import { addDays, dbDate, firstDayOfMonth, nextMonth, pkDate, pkInstant } from '../common/pakistan-time';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SALES_MANAGE, SALES_OWN } from './sales-access.service';
@@ -35,8 +34,10 @@ export const monthRange = (month: string) => ({ gte: pkInstant(firstDayOfMonth(m
  * Module 15.6: what is measured, against which targets (plan section 20; approved decisions 10-12 and the M15.6 answers).
  *  - leads added: leads the person added or imported (created_by) that Pakistan day;
  *  - follow-ups done: "follow-up done" activities the person recorded that day;
- *  - emails sent: "email sent" activities the person logged by hand that day (until Module 16 counts the real ones);
- *  - emails checked: NOT MEASURED YET (null, never 0) until Module 16;
+ *  - emails sent: what the connected tools counted for the person (Module 16), plus "email sent" activities logged by
+ *    hand for a lead that no tool counted that day (so nothing is counted twice);
+ *  - emails checked: the person's MillionVerifier checks (Module 16). Before MillionVerifier is connected: NOT MEASURED
+ *    (null, never 0);
  *  - monthly: meetings booked (meeting activities with a date), proposals sent (proposal activities with a link), and the
  *    value of the person's deals confirmed Won that month, per currency (never converted).
  * A day is met only when every target that is set and measured is met; with none, the result is null ("no targets").
@@ -130,28 +131,63 @@ export class SalesMetricsService {
     };
   }
 
-  /** The measured values of one Pakistan day (emails checked: null, not measured yet). */
+  /** The measured values of one Pakistan day (a value is null only while the tool that measures it is not connected). */
   async dailyValues(employeeId: string, day: string, db: Db = this.prisma): Promise<Record<SalesDailyMetric, number | null>> {
     const range = dayRange(day);
-    const [leadsAdded, followUpsDone, emailsSent] = await Promise.all([
+    const [leadsAdded, followUpsDone, emailsSent, emailsChecked] = await Promise.all([
       db.salesLead.count({ where: { createdBy: employeeId, createdAt: range } }),
       db.salesActivity.count({ where: { actorId: employeeId, kind: 'follow_up', occurredAt: range } }),
-      db.salesActivity.count({ where: { actorId: employeeId, kind: 'email_sent', source: 'manual', occurredAt: range } }),
+      this.countContacts(employeeId, 'email_sent', range, db),
+      this.emailsChecked(employeeId, day, db),
     ]);
-    return { leadsAdded, emailsChecked: null, emailsSent, followUpsDone };
+    return { leadsAdded, emailsChecked, emailsSent, followUpsDone };
+  }
+
+  /**
+   * Contacts of one kind in a time range, never counted twice: every item a tool counted for the person (not a
+   * duplicate, not excluded after a flag; from a mailbox only mail with one of their leads), plus the entries they logged
+   * by hand, except one for a lead a tool already counted that Pakistan day.
+   */
+  async countContacts(employeeId: string, kind: 'email_sent' | 'reply' | 'call', range: { gte: Date; lt: Date }, db: Db = this.prisma): Promise<number> {
+    const rows = await db.$queryRaw<Array<{ n: number }>>`
+      SELECT (
+        (SELECT count(*) FROM integration_items i
+          WHERE i.employee_id = ${employeeId}::uuid AND i.kind = ${kind} AND i.duplicate_of_id IS NULL AND i.excluded_at IS NULL
+            AND i.occurred_at >= ${range.gte} AND i.occurred_at < ${range.lt}
+            -- Anyone with a mailbox can send mail to any address: from a mailbox, only mail with a lead counts
+            -- (or mail that Apollo reported too).
+            AND (i.tool <> 'mailboxes' OR i.lead_id IS NOT NULL
+                 OR EXISTS (SELECT 1 FROM integration_items d WHERE d.duplicate_of_id = i.id AND d.tool = 'apollo')))
+        +
+        (SELECT count(*) FROM sales_activities a
+          WHERE a.actor_id = ${employeeId}::uuid AND a.kind::text = ${kind} AND a.source = 'manual'
+            AND a.occurred_at >= ${range.gte} AND a.occurred_at < ${range.lt}
+            AND NOT EXISTS (
+              SELECT 1 FROM integration_items t
+               WHERE t.employee_id = a.actor_id AND t.lead_id = a.lead_id AND t.kind = ${kind} AND t.duplicate_of_id IS NULL AND t.excluded_at IS NULL
+                 AND (t.occurred_at AT TIME ZONE 'Asia/Karachi')::date = (a.occurred_at AT TIME ZONE 'Asia/Karachi')::date))
+      )::int AS n`;
+    return rows[0]?.n ?? 0;
+  }
+
+  /** The person's email checks of a day, or null when MillionVerifier was not connected yet on that day. */
+  private async emailsChecked(employeeId: string, day: string, db: Db): Promise<number | null> {
+    const tool = await db.integrationConnection.findUnique({ where: { tool: 'millionverifier' }, select: { connectedAt: true } });
+    if (!tool?.connectedAt || pkDate(tool.connectedAt) > day) return null;
+    return db.integrationItem.count({ where: { employeeId, kind: 'email_check', excludedAt: null, occurredAt: dayRange(day) } });
   }
 
   /** Each metric against its target, and the day's result (null: no measurable target set). */
   evaluate(values: Record<SalesDailyMetric, number | null>, targets: Pick<SalesDailyTargetsView, SalesDailyMetric> | null): { metrics: Record<SalesDailyMetric, SalesMetricResult>; met: boolean | null; unmeasured: SalesDailyMetric[] } {
     const metrics = {} as Record<SalesDailyMetric, SalesMetricResult>;
     for (const k of SALES_DAILY_METRICS) {
-      const measured = !(SALES_UNMEASURED_METRICS as readonly string[]).includes(k);
-      const value = measured ? values[k] : null;
+      const value = values[k];
+      const measured = value !== null;
       const target = targets?.[k] ?? null;
-      metrics[k] = { value, measured, target, met: measured && target !== null && value !== null ? value >= target : null };
+      metrics[k] = { value, measured, target, met: value !== null && target !== null ? value >= target : null };
     }
     const judged = SALES_DAILY_METRICS.map((k) => metrics[k].met).filter((m): m is boolean => m !== null);
-    return { metrics, met: judged.length ? judged.every(Boolean) : null, unmeasured: [...SALES_UNMEASURED_METRICS] };
+    return { metrics, met: judged.length ? judged.every(Boolean) : null, unmeasured: SALES_DAILY_METRICS.filter((k) => !metrics[k].measured) };
   }
 
   /** The monthly figures: meetings booked, proposals sent, and the Won value per currency. */

@@ -100,6 +100,16 @@ function StepUpDialog({ req, close }: { req: StepUpReq; close: () => void }) {
   // Live: the SERVER checks the password and the code (POST /auth/step-up); this screen never decides. The code is
   // optional here because people who do not use an authenticator app have none; the server says if one is needed.
   const live = isLive("m2");
+  // Live: no code box for someone the server asks no code from (no authenticator set up, or codes switched off). The
+  // box stays until the server has answered, and if it cannot.
+  const [usesCode, setUsesCode] = React.useState(true);
+  React.useEffect(() => {
+    if (!live) return;
+    http
+      .get<{ enabled: boolean }>("/auth/2fa")
+      .then((status) => setUsesCode(status.enabled))
+      .catch(() => undefined);
+  }, [live]);
   const digits = code.replace(/\s/g, "");
   const ready = password.length > 0 && (live || digits.length === 6);
 
@@ -140,7 +150,7 @@ function StepUpDialog({ req, close }: { req: StepUpReq; close: () => void }) {
           <DialogDescription>
             <span className="font-medium text-foreground">{req.action}</span>
             {req.detail && <span className="block">{req.detail}</span>}
-            <span className="mt-1 block">Enter your password and the 6-digit code from your authenticator app.</span>
+            <span className="mt-1 block">{usesCode ? "Enter your password and the 6-digit code from your authenticator app." : "Enter your password."}</span>
           </DialogDescription>
         </DialogHeader>
         <form
@@ -153,9 +163,11 @@ function StepUpDialog({ req, close }: { req: StepUpReq; close: () => void }) {
           <Field label="Password" htmlFor="stepup-pw">
             <Input id="stepup-pw" type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
-          <Field label="Authenticator code" hint={live ? "Leave empty if you do not use an authenticator app." : "Demo: any 6 digits work."}>
-            <OtpInput value={code} onChange={setCode} />
-          </Field>
+          {usesCode && (
+            <Field label="Authenticator code" hint={live ? "Leave empty if you do not use an authenticator app." : "Demo: any 6 digits work."}>
+              <OtpInput value={code} onChange={setCode} />
+            </Field>
+          )}
           {error && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
               {error}

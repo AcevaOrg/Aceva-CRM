@@ -148,6 +148,9 @@ describe('M2 account lockout after five wrong passwords', () => {
     expect(await prisma.auditLog.count({ where: { action: 'access.denied', actor: { empId: CTO }, reason: 'out_of_scope' } })).toBe(before + 1);
 
     const director = await t.signIn(DIRECTOR);
+    // allowed, but only after a recent confirm-again
+    expect((await director.post(`/api/v1/auth/employees/${SALES3}/unlock`).send({ reason: 'Verified by phone' }).expect(403)).body.code).toBe('step_up_required');
+    await t.stepUp(director);
     await director.post(`/api/v1/auth/employees/${SALES3}/unlock`).send({ reason: 'Verified by phone' }).expect(200);
     expect((await login(SALES3, TEST_PASSWORD).expect(200)).body.status).toBe('ok');
     const entry = await prisma.auditLog.findFirstOrThrow({ where: { action: 'auth.account.unlocked', targetId: SALES3 }, include: { actor: true } });
@@ -159,6 +162,7 @@ describe('M2 account lockout after five wrong passwords', () => {
     for (let i = 0; i < 5; i++) await login(DEV3, `wrong-hr-${i}`);
     expect((await login(DEV3, TEST_PASSWORD).expect(200)).body.status).toBe('locked');
     const hr = await t.signIn(HR);
+    await t.stepUp(hr);
     await hr.post(`/api/v1/auth/employees/${DEV3}/unlock`).send({}).expect(200);
     expect((await login(DEV3, TEST_PASSWORD).expect(200)).body.status).toBe('ok');
     expect((await prisma.auditLog.findFirstOrThrow({ where: { action: 'auth.account.unlocked', targetId: DEV3 } })).details).toMatchObject({ byHrDuty: true });
@@ -170,11 +174,14 @@ describe('M2 account lockout after five wrong passwords', () => {
     for (let i = 0; i < 5; i++) await login(DEV1, `wrong-owner-${i}`);
     expect((await login(DEV1, TEST_PASSWORD).expect(200)).body.status).toBe('locked');
     await owner.post(`/api/v1/auth/employees/${DEV1}/unlock`).send({}).expect(403);
-    await (await t.signIn(HR)).post(`/api/v1/auth/employees/${DEV1}/unlock`).send({}).expect(200); // HR does it instead
+    const hr = await t.signIn(HR);
+    await t.stepUp(hr);
+    await hr.post(`/api/v1/auth/employees/${DEV1}/unlock`).send({}).expect(200); // HR does it instead
 
-    // the Director, who reports to him: allowed
+    // the Director, who reports to him: allowed (after a confirm-again)
     for (let i = 0; i < 5; i++) await login(DIRECTOR, `wrong-director-${i}`);
     expect((await login(DIRECTOR, TEST_PASSWORD).expect(200)).body.status).toBe('locked');
+    await t.stepUp(owner);
     await owner.post(`/api/v1/auth/employees/${DIRECTOR}/unlock`).send({ reason: 'Identity confirmed in person' }).expect(200);
     expect((await login(DIRECTOR, TEST_PASSWORD).expect(200)).body.status).not.toBe('locked');
     const entry = await prisma.auditLog.findFirstOrThrow({ where: { action: 'auth.account.unlocked', targetId: DIRECTOR }, include: { actor: true } });
@@ -303,6 +310,8 @@ describe('M2 temporary passwords set by the Director or HR (people without an of
 
   it('the Director sets one, it is shown once, and it must be changed at the next login', async () => {
     const director = await t.signIn(DIRECTOR);
+    expect((await director.post(`/api/v1/auth/employees/${noEmail.empId}/temporary-password`).send({}).expect(403)).body.code).toBe('step_up_required');
+    await t.stepUp(director);
     const res = await director.post(`/api/v1/auth/employees/${noEmail.empId}/temporary-password`).send({ reason: 'Forgot password, no email' }).expect(200);
     const temporary: string = res.body.temporaryPassword;
     expect(temporary.length).toBeGreaterThanOrEqual(10);
@@ -323,6 +332,7 @@ describe('M2 temporary passwords set by the Director or HR (people without an of
 
   it('HR can for people of a lower rank, but nobody sets a temporary password for a superior or themselves', async () => {
     const hr = await t.signIn(HR);
+    await t.stepUp(hr);
     await hr.post(`/api/v1/auth/employees/${noEmail.empId}/temporary-password`).send({}).expect(200);
     await hr.post(`/api/v1/auth/employees/${CTO}/temporary-password`).send({}).expect(403); // a Level 3 superior
     await hr.post(`/api/v1/auth/employees/${HR}/temporary-password`).send({}).expect(403); // themselves

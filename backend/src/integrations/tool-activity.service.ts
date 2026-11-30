@@ -1,0 +1,194 @@
+import { Injectable } from '@nestjs/common';
+import {
+  INTEGRATION_ITEM_KINDS,
+  type IntegrationItemKind,
+  type IntegrationTool,
+  type ResolveToolActivityFlagRequest,
+  type SalesToolStatusView,
+  type ToolActivityFlagsQuery,
+  type ToolActivityFlagView,
+  type ToolActivityItemView,
+  type ToolActivityQuery,
+  type ToolActivityView,
+} from '@aceva/contracts';
+import type { Actor } from '../access/access.types';
+import { AuditService } from '../access/audit.service';
+import type { RequestInfo } from '../access/decorators';
+import { ScopeService } from '../access/scope.service';
+import { Clock } from '../common/clock';
+import { pkDate } from '../common/pakistan-time';
+import type { Prisma } from '../generated/prisma/client';
+import { NotificationService } from '../notifications/notification.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { type SalesAccess, SalesAccessService } from '../sales/sales-access.service';
+import { conflict, forbidden, notFound } from '../sales/sales-errors';
+import { dayRange } from '../sales/sales-metrics.service';
+import { person } from '../sales/sales-views';
+import { ConnectionsService } from './connections.service';
+import { IntegrationAlertsService } from './integration-alerts.service';
+
+const LIST_LIMIT = 500;
+
+const flagInclude = {
+  item: { select: { id: true, tool: true, kind: true, occurredAt: true } },
+  flaggedBy: { select: { id: true, empId: true, fullName: true } },
+  resolvedBy: { select: { empId: true, fullName: true } },
+} satisfies Prisma.IntegrationCountFlagInclude;
+type FlagRow = Prisma.IntegrationCountFlagGetPayload<{ include: typeof flagInclude }>;
+
+/**
+ * Module 16, fair use (plan section 21): "Each salesperson sees their own synced activity and can flag a wrong count to
+ * the sales manager." The manager (never the person who flagged it) keeps the count or leaves the item out of it; the
+ * record itself is never changed or removed. Also: how fresh each tool's figures are, so nobody reads old numbers as
+ * today's.
+ */
+@Injectable()
+export class ToolActivityService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: SalesAccessService,
+    private readonly scope: ScopeService,
+    private readonly connections: ConnectionsService,
+    private readonly alerts: IntegrationAlertsService,
+    private readonly notifications: NotificationService,
+    private readonly audit: AuditService,
+    private readonly clock: Clock,
+  ) {}
+
+  /** GET /sales/tool-status */
+  async status(): Promise<SalesToolStatusView> {
+    const [apollo, mailboxes, millionVerifier] = await Promise.all([this.connections.view('apollo'), this.connections.view('mailboxes'), this.connections.view('millionverifier')]);
+    const connected = (s: string) => s === 'working' || s === 'failing';
+    return {
+      apollo: { connected: connected(apollo.status), failing: apollo.status === 'failing', lastSuccessAt: apollo.lastSuccessAt },
+      mailboxes: { connected: connected(mailboxes.status), failing: mailboxes.status === 'failing', lastSuccessAt: mailboxes.lastSuccessAt },
+      millionverifier: { connected: connected(millionVerifier.status), failing: millionVerifier.status === 'failing', creditsLeft: millionVerifier.creditsLeft },
+    };
+  }
+
+  /** GET /sales/tool-activity */
+  async activity(actor: Actor, query: ToolActivityQuery): Promise<ToolActivityView> {
+    const a = await this.access.of(actor);
+    const who = query.empId && query.empId !== actor.empId ? await this.teamMember(a, query.empId) : { id: actor.id, empId: actor.empId, fullName: actor.fullName };
+    const day = query.day ?? pkDate(this.clock.now());
+    const rows = await this.prisma.integrationItem.findMany({
+      where: { employeeId: who.id, occurredAt: dayRange(day), duplicateOfId: null, kind: { not: 'new_contact' } },
+      include: { lead: { select: { id: true, fullName: true, ownerId: true } }, flags: { orderBy: { flaggedAt: 'desc' }, take: 1 } },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
+      take: LIST_LIMIT,
+    });
+    const counts = Object.fromEntries(INTEGRATION_ITEM_KINDS.map((k) => [k, 0])) as Record<IntegrationItemKind, number>;
+    const items: ToolActivityItemView[] = [];
+    for (const r of rows) {
+      const kind = r.kind as IntegrationItemKind;
+      if (!r.excludedAt) counts[kind]++;
+      const flag = r.flags[0];
+      items.push({
+        id: r.id,
+        tool: r.tool as IntegrationTool,
+        kind,
+        at: r.occurredAt.toISOString(),
+        lead: r.lead && (await this.access.seesFull(a, r.lead.ownerId)) ? { id: r.lead.id, fullName: r.lead.fullName } : null,
+        excluded: r.excludedAt !== null,
+        flag: flag ? { id: flag.id, status: flag.resolvedAt ? 'resolved' : 'open', resolution: flag.resolution as 'kept' | 'excluded' | null } : null,
+      });
+    }
+    return { person: person(who), day, counts, items, status: await this.status() };
+  }
+
+  /** POST /sales/tool-activity/:id/flag: only the person the item is counted for. */
+  async flag(actor: Actor, itemId: string, reason: string, client: RequestInfo): Promise<ToolActivityFlagView> {
+    const item = await this.prisma.integrationItem.findUnique({ where: { id: itemId }, select: { id: true, employeeId: true, duplicateOfId: true, excludedAt: true, kind: true, tool: true } });
+    if (!item || item.employeeId !== actor.id || item.duplicateOfId || item.kind === 'new_contact') notFound('That is not one of your counted items');
+    if (item.excludedAt) conflict('already_excluded', 'This item is already left out of your counts');
+    const now = this.clock.now();
+    const id = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`integration_flag:${itemId}`}, 0))`;
+      if (await tx.integrationCountFlag.findFirst({ where: { itemId, resolvedAt: null }, select: { id: true } })) conflict('already_flagged', 'This item is already waiting for the sales manager');
+      const flag = await tx.integrationCountFlag.create({ data: { itemId, flaggedById: actor.id, reason, flaggedAt: now }, select: { id: true } });
+      await this.audit.record({ actorId: actor.id, action: 'integrations.count.flagged', targetType: 'integration_item', targetId: itemId, reason, ...client }, tx);
+      for (const managerId of await this.managersOf(tx, actor.id)) {
+        await this.notifications.create(tx, {
+          recipientId: managerId,
+          type: 'approval_waiting',
+          title: `${actor.fullName} says a synced sales count is wrong`,
+          body: reason,
+          link: '/sales/reports',
+          dedupeKey: `integration_flag:${flag.id}:${managerId}`,
+        });
+      }
+      return flag.id;
+    });
+    return this.flagView(this.decider(await this.access.of(actor)), await this.prisma.integrationCountFlag.findUniqueOrThrow({ where: { id }, include: flagInclude }));
+  }
+
+  /** GET /sales/tool-activity/flags: the sales manager's team (the CEO / Owner sees all); everyone else their own. */
+  async flags(actor: Actor, query: ToolActivityFlagsQuery): Promise<ToolActivityFlagView[]> {
+    const access = await this.access.of(actor);
+    const whose: Prisma.IntegrationCountFlagWhereInput = access.all ? {} : access.manage ? { OR: [{ flaggedById: actor.id }, { flaggedBy: this.scope.employeeWhere(actor.id) }] } : { flaggedById: actor.id };
+    const status: Prisma.IntegrationCountFlagWhereInput = query.status === 'open' ? { resolvedAt: null } : query.status === 'resolved' ? { resolvedAt: { not: null } } : {};
+    const rows = await this.prisma.integrationCountFlag.findMany({ where: { AND: [whose, status] }, include: flagInclude, orderBy: [{ flaggedAt: 'desc' }, { id: 'asc' }], take: LIST_LIMIT });
+    const out: ToolActivityFlagView[] = [];
+    const mayDecide = this.decider(access);
+    for (const r of rows) out.push(await this.flagView(mayDecide, r));
+    return out;
+  }
+
+  /** POST /sales/tool-activity/flags/:id/resolve */
+  async resolve(actor: Actor, flagId: string, dto: ResolveToolActivityFlagRequest, client: RequestInfo): Promise<ToolActivityFlagView> {
+    const access = await this.access.of(actor);
+    const flag = await this.prisma.integrationCountFlag.findUnique({ where: { id: flagId }, include: flagInclude });
+    if (!flag) notFound('Flag not found');
+    if (flag.flaggedById === actor.id) forbidden('own_flag', 'Someone else decides your own flag');
+    if (!(await this.access.canManage(access, flag.flaggedById))) forbidden('not_allowed', 'Only the sales manager of this person decides it');
+    const now = this.clock.now();
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.integrationCountFlag.updateMany({ where: { id: flagId, resolvedAt: null }, data: { resolution: dto.resolution, resolvedById: actor.id, resolvedAt: now, note: dto.note } });
+      if (!count) conflict('already_decided', 'This flag was already decided');
+      if (dto.resolution === 'excluded') await tx.integrationItem.update({ where: { id: flag.itemId }, data: { excludedAt: now } });
+      await this.audit.record({ actorId: actor.id, action: 'integrations.count.decided', targetType: 'integration_item', targetId: flag.itemId, reason: dto.note, details: { resolution: dto.resolution }, ...client }, tx);
+      await this.notifications.create(tx, {
+        recipientId: flag.flaggedById,
+        type: 'sales_tool_problem',
+        title: dto.resolution === 'excluded' ? 'Your flagged item was left out of your counts' : 'Your flagged item stays counted',
+        body: dto.note,
+        link: '/sales',
+        dedupeKey: `integration_flag_decided:${flagId}`,
+      });
+    });
+    return this.flagView(this.decider(access), await this.prisma.integrationCountFlag.findUniqueOrThrow({ where: { id: flagId }, include: flagInclude }));
+  }
+
+  /** Whether the caller may decide a flag of this person: their sales manager, never their own. */
+  private decider(access: SalesAccess): (flaggerId: string) => Promise<boolean> {
+    return async (flaggerId) => flaggerId !== access.actor.id && (await this.access.canManage(access, flaggerId));
+  }
+
+  private async teamMember(a: SalesAccess, empId: string): Promise<{ id: string; empId: string; fullName: string }> {
+    const e = await this.prisma.employee.findUnique({ where: { empId }, select: { id: true, empId: true, fullName: true } });
+    if (!e || !(a.all || (a.team && (await this.access.seesFull(a, e.id))))) forbidden('not_allowed', "You can only see your own or your sales team's synced activity");
+    return e;
+  }
+
+  /** The sales managers whose line the person is in. */
+  private async managersOf(tx: Prisma.TransactionClient, employeeId: string): Promise<string[]> {
+    const out: string[] = [];
+    for (const managerId of await this.alerts.salesManagers(tx)) if (managerId !== employeeId && (await this.scope.canAccess(managerId, employeeId))) out.push(managerId);
+    return out;
+  }
+
+  private async flagView(mayDecide: (flaggerId: string) => Promise<boolean>, r: FlagRow): Promise<ToolActivityFlagView> {
+    return {
+      id: r.id,
+      person: person(r.flaggedBy),
+      item: { id: r.item.id, tool: r.item.tool as IntegrationTool, kind: r.item.kind as IntegrationItemKind, at: r.item.occurredAt.toISOString() },
+      reason: r.reason,
+      flaggedAt: r.flaggedAt.toISOString(),
+      resolution: r.resolution as 'kept' | 'excluded' | null,
+      note: r.note,
+      resolvedBy: r.resolvedBy ? person(r.resolvedBy) : null,
+      resolvedAt: r.resolvedAt?.toISOString() ?? null,
+      canResolve: !r.resolvedAt && (await mayDecide(r.flaggedBy.id)),
+    };
+  }
+}

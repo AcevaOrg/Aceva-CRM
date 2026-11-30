@@ -14,10 +14,11 @@ import { useLookup } from "@/hooks/use-directory";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDateTime, isoDay } from "@/lib/dates";
+import { groupEvents, type EventGroup } from "../group";
 import { useActivityEvents, useLogExport } from "../hooks";
 import { ACTIVITY_MODULES } from "../logic";
-import type { ActivityAction, ActivityEvent, ActivityQuery, ActivitySource } from "../types";
-import { ACTION_META, ActionBadge, SOURCES, SourceChip } from "./activity-bits";
+import type { ActivityAction, ActivityQuery, ActivitySource } from "../types";
+import { ACTION_META, ActionBadge, CountBadge, SOURCES, SourceChip, TimesList } from "./activity-bits";
 
 /** Activity search with export (plan §8). The export itself is logged. */
 export function SearchPanel() {
@@ -32,7 +33,9 @@ export function SearchPanel() {
   const exportData = useExport();
   const logExport = useLogExport();
   const set = (patch: Partial<ActivityQuery>) => setQ((x) => ({ ...x, ...patch }));
-  const rows = query.data ?? [];
+  // Every record found (the export covers all of them) and the rows shown: the same thing done again on a day is ONE row.
+  const records = React.useMemo(() => query.data ?? [], [query.data]);
+  const rows = React.useMemo(() => groupEvents(records, "desc"), [records]);
 
   return (
     <div className="grid gap-4">
@@ -76,10 +79,10 @@ export function SearchPanel() {
           </Button>
           <Button
             variant="outline"
-            disabled={!rows.length}
+            disabled={!records.length}
             onClick={async () => {
-              const format = await exportData({ title: "Activity search results", seal: "confidential", formats: ["xlsx", "pdf"], rows: rows.length });
-              if (format) logExport.mutate({ rows: rows.length, format });
+              const format = await exportData({ title: "Activity search results", seal: "confidential", formats: ["xlsx", "pdf"], rows: records.length });
+              if (format) logExport.mutate({ rows: records.length, format });
             }}
           >
             <Download /> Export
@@ -87,28 +90,50 @@ export function SearchPanel() {
         </div>
       </div>
 
-      <DataTable<ActivityEvent>
+      {records.length > rows.length && (
+        <p className="text-[12.5px] text-muted-foreground">
+          {records.length} records, shown as {rows.length} rows: the same thing done again on a day is one row with how many times and every time. The export has every record.
+        </p>
+      )}
+      <DataTable<EventGroup>
         rows={rows}
         loading={query.isPending}
-        rowKey={(e) => e.id}
+        rowKey={(g) => g.id}
         pageSize={20}
         initialSort={{ key: "at", dir: "desc" }}
         searchable
-        searchText={(e) => `${e.description} ${e.target ?? ""} ${lookup.employee(e.empId)?.name ?? ""}`}
+        searchText={(g) => `${g.event.description} ${g.event.target ?? ""} ${lookup.employee(g.event.empId)?.name ?? ""}`}
         searchPlaceholder="Search in the results"
         empty={<EmptyState icon={<SearchX />} title="No activity matches" description="Widen the dates or clear a filter." />}
         columns={[
-          { key: "at", header: "When", cell: (e) => <span className="whitespace-nowrap tabular">{formatDateTime(e.at)}</span>, sortValue: (e) => e.at },
-          { key: "who", header: "Who", cell: (e) => <EmpChip empId={e.empId} size="sm" />, sortValue: (e) => e.empId },
-          { key: "action", header: "Action", cell: (e) => <ActionBadge action={e.action} />, sortValue: (e) => e.action },
-          { key: "module", header: "Module", cell: (e) => e.module, sortValue: (e) => e.module, hideOnMobile: true },
+          {
+            key: "at",
+            header: "When",
+            cell: (g) => (
+              <span className="grid gap-0.5">
+                <span className="whitespace-nowrap tabular">{formatDateTime(g.event.at)}</span>
+                {g.count > 1 && (
+                  <span className="max-w-64 text-[11.5px] text-muted-foreground">
+                    {g.count} times at <TimesList times={g.times} max={6} />
+                  </span>
+                )}
+              </span>
+            ),
+            sortValue: (g) => g.event.at,
+          },
+          { key: "who", header: "Who", cell: (g) => <EmpChip empId={g.event.empId} size="sm" />, sortValue: (g) => g.event.empId },
+          { key: "action", header: "Action", cell: (g) => <ActionBadge action={g.event.action} />, sortValue: (g) => g.event.action },
+          { key: "module", header: "Module", cell: (g) => g.event.module, sortValue: (g) => g.event.module, hideOnMobile: true },
           {
             key: "what",
             header: "What",
-            cell: (e) => (
+            cell: (g) => (
               <span className="grid gap-1">
-                <span>{e.description}</span>
-                {e.changes?.map((c) => (
+                <span>
+                  {g.event.description}
+                  <CountBadge count={g.count} />
+                </span>
+                {g.event.changes?.map((c) => (
                   <span key={c.field} className="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
                     {c.field}: <span className="text-muted-foreground line-through">{c.from}</span> → {c.to}
                   </span>
@@ -116,8 +141,8 @@ export function SearchPanel() {
               </span>
             ),
           },
-          { key: "source", header: "Source", cell: (e) => <SourceChip source={e.source} />, hideOnMobile: true },
-          { key: "where", header: "Where", cell: (e) => <span className="text-[12px] text-muted-foreground">{[e.city, e.device].filter(Boolean).join(" · ") || "—"}</span>, hideOnMobile: true },
+          { key: "source", header: "Source", cell: (g) => <SourceChip source={g.event.source} />, hideOnMobile: true },
+          { key: "where", header: "Where", cell: (g) => <span className="text-[12px] text-muted-foreground">{[g.event.city, g.event.device].filter(Boolean).join(" · ") || "—"}</span>, hideOnMobile: true },
         ]}
       />
     </div>

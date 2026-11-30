@@ -43,13 +43,13 @@ import {
  * leaver may get the Owner's exceptional decision (WonExceptionService). M15.6: targets, the manual daily log, proof requests,
  * the nightly daily report (00:30 Pakistan time) and the sales dashboard. M15.7: commission (SalesCommissionService), with
  * no ledger writes; payroll takes approved lines through a separate Module 8 change.
- * It works on its own with manual entries (plan section 23); Module 16 adds the automatic counts later.
+ * It works on its own with manual entries (plan section 23); Module 16 (../integrations) adds the automatic counts.
  */
 @Module({
   imports: [OrgModule, NotificationsModule, AttendanceModule],
   controllers: [SalesLeadsController, SalesCompaniesController, SalesDealsController, SalesFollowUpsController, SalesDncController, SalesReassignmentIssuesController, SalesTargetsController, SalesDailyLogsController, SalesProofRequestsController, SalesDailyReportsController, SalesDashboardController, SalesCommissionController],
   providers: [SalesAccessService, CompaniesService, LeadsService, DealsService, ActivitiesService, DuplicateCheckThrottle, SalesApprovalsProvider, FollowUpRemindersService, DncService, LeadImportService, SalesOffboardingService, LeadArchiveService, WonExceptionService, SalesMetricsService, SalesTargetsService, SalesDailyLogService, SalesDailyReportService, SalesDashboardService, SalesCommissionService],
-  exports: [SalesAccessService],
+  exports: [SalesAccessService, ActivitiesService, DncService, LeadsService, SalesMetricsService],
 })
 export class SalesModule {
   constructor(settings: ModuleSettingsService) {

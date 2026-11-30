@@ -8,10 +8,19 @@ import { money } from '../common/money';
 import { dayOf, dbDate, PKT_OFFSET_MS } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** A CSV cell that a spreadsheet will not run as a formula. */
+/**
+ * True when a spreadsheet could run the value as a formula: it starts with = + - @, also after leading spaces, control
+ * characters, invisible format characters or Unicode spaces (spreadsheets skip some of those), or it starts with a tab
+ * or a carriage return.
+ */
+export function startsLikeFormula(value: string): boolean {
+  return /^[\s\p{Cc}\p{Cf}\p{Z}]*[=+\-@]/u.test(value) || /^[\t\r]/.test(value);
+}
+
+/** A CSV cell that a spreadsheet will not run as a formula (also used by the billing and payroll exports). */
 export function csvCell(value: string | null | undefined): string {
   let v = String(value ?? '');
-  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+  if (startsLikeFormula(v)) v = `'${v}`;
   return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 

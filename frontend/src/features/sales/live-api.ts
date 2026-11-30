@@ -3,18 +3,18 @@
  * mock in api.ts, so the screens keep working. The server decides everything: who sees a lead in full (own; the team for
  * the sales manager; all), the duplicate check (email; the company's website domain) and who may change or move a lead.
  *
- * M15.1 makes leads and companies live, M15.2 deals and the pipeline, M15.3 activities, follow-ups and proposal links. The
- * import, do-not-contact and email checks arrive with the later parts of Module 15 (and Module 16 for email checks): in live
- * mode those calls say so instead of using demo data.
+ * M15.1 makes leads and companies live, M15.2 deals and the pipeline, M15.3 activities, follow-ups and proposal links.
+ * Email checks are Module 16 (NEXT_PUBLIC_LIVE_MODULES contains m16); without it they say they are not available
+ * instead of using demo data.
  */
 import type {
   CreateSalesDealRequest, CreateSalesLeadRequest, LogSalesActivityRequest, MoveSalesDealRequest, Page, SalesActivityResult, SalesActivityView, SalesCompanyView,
   SalesDealDetailView, SalesDealHistoryView, SalesDealResult, SalesFollowUpView,
   SalesDealView, SalesDncEntryView, SalesDuplicateCheckView, SalesImportPreviewView, SalesImportResultView, SalesImportRowView, SalesLeadResult, SalesLeadView,
-  SalesPipelineSummaryView, SalesReassignmentIssueView, UpdateSalesLeadRequest,
+  SalesPipelineSummaryView, SalesReassignmentIssueView, UpdateSalesLeadRequest, VerifyLeadsPreviewView, VerifyLeadsResultView,
 } from "@aceva/contracts";
 import { SALES_OPEN_STAGES } from "@aceva/contracts";
-import { http } from "@/lib/api/http";
+import { http, isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { isoDay, monthKey } from "@/lib/dates";
 import type { DealRow, LeadRow, MoveResult } from "./api";
@@ -70,8 +70,8 @@ export function mapDuplicate(v: SalesDuplicateCheckView): DuplicateResult {
   return { duplicate: false, company };
 }
 
-const notYet = (what: string): never => {
-  throw new ApiError("not_available", `${what} arrives with a later part of the Sales module.`, 501);
+const needsEmailChecks = (): never => {
+  throw new ApiError("not_available", "Checking emails needs the sales tool integrations (m16) switched on.", 501);
 };
 
 /** The version the server has now, for screens that do not carry one. */
@@ -178,8 +178,28 @@ export const liveLeadsApi: LeadsApi = {
     const r = await http.post<SalesImportResultView>(`/sales/leads/import/${batchId}/commit`);
     return { imported: r.created, skipped: r.skipped.length };
   },
-  verifyPreview: async () => notYet("Checking emails (Module 16)"),
-  verify: async () => notYet("Checking emails (Module 16)"),
+  /** POST /sales/leads/verify/preview (Module 16): what checking my unchecked leads would cost. Nothing is sent. */
+  async verifyPreview() {
+    if (!isLive("m16")) return needsEmailChecks();
+    const v = await http.post<VerifyLeadsPreviewView>("/sales/leads/verify/preview", {});
+    return { toCheck: v.toCheck, skippedRecent: v.skippedRecent, creditsLeft: v.creditsLeft, connected: v.connected, noEmail: v.noEmail, notAllowed: v.notAllowed, recheckDays: v.recheckDays };
+  },
+  /** POST /sales/leads/verify (Module 16): MillionVerifier, 1 credit each; recently checked emails are not sent again. */
+  async verify() {
+    if (!isLive("m16")) return needsEmailChecks();
+    const v = await http.post<VerifyLeadsResultView>("/sales/leads/verify", {});
+    return {
+      checked: v.checked,
+      valid: v.results.valid,
+      invalid: v.results.invalid,
+      catchAll: v.results.catch_all,
+      unknown: v.results.unknown,
+      skippedRecent: v.skippedRecent,
+      creditsLeft: v.creditsLeft,
+      failed: v.failed,
+      stopped: v.stopped,
+    };
+  },
 };
 
 /* ---------------- M15.2: deals and the pipeline ---------------- */

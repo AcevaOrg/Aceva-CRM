@@ -6,7 +6,7 @@ export function seedConnections(): ToolConnection[] {
   return [
     { tool: "apollo", status: "working", keyLast4: "x7Qa", syncEveryMin: 15, lastSuccessAt: minutesAgo(8), itemsToday: 214, callsUsed: 112, callsLimit: 400, callsWindow: "this hour", connectedBy: "ACV-0004", connectedAt: daysFromNow(-6, "11:00") },
     { tool: "millionverifier", status: "working", keyLast4: "9mVk", syncEveryMin: 30, lastSuccessAt: minutesAgo(19), itemsToday: 66, creditsLeft: 1412, creditAlertAt: 1000, creditsUsedPerDay: 152, connectedBy: "ACV-0004", connectedAt: daysFromNow(-6, "11:20") },
-    { tool: "mailboxes", status: "working", keyLast4: "dX2p", syncEveryMin: 30, lastSuccessAt: minutesAgo(26), itemsToday: 9, imapHost: "imap.hostinger.com", connectedBy: "ACV-0004", connectedAt: daysFromNow(-5, "15:00") },
+    { tool: "mailboxes", status: "working", syncEveryMin: 30, lastSuccessAt: minutesAgo(26), itemsToday: 9, testedAt: daysFromNow(-5, "15:00"), connectedBy: "ACV-0004", connectedAt: daysFromNow(-5, "15:00") },
     { tool: "salesforce", status: "not_connected", syncEveryMin: 30, itemsToday: 0 },
   ];
 }
@@ -26,11 +26,12 @@ export function seedToolUsers(): ToolUserLink[] {
 }
 
 export function seedMailboxes(): MailboxStat[] {
+  const host = "imap.hostinger.com";
   return [
-    { mailbox: "hira@tryaceva.com", domain: "tryaceva.com", ownerEmpId: "ACV-0009", sentToday: 18, repliesToday: 2, bouncesToday: 0, sentWeek: 92, bouncesWeek: 1, paused: false },
-    { mailbox: "hira@acevahq.com", domain: "acevahq.com", ownerEmpId: "ACV-0009", sentToday: 15, repliesToday: 1, bouncesToday: 0, sentWeek: 80, bouncesWeek: 2, paused: false },
-    { mailbox: "kamran@tryaceva.com", domain: "tryaceva.com", ownerEmpId: "ACV-0012", sentToday: 16, repliesToday: 1, bouncesToday: 0, sentWeek: 85, bouncesWeek: 1, paused: false },
-    { mailbox: "kamran@getaceva.com", domain: "getaceva.com", ownerEmpId: "ACV-0012", sentToday: 13, repliesToday: 1, bouncesToday: 2, sentWeek: 72, bouncesWeek: 4, paused: false },
+    { id: "mbx_1", imapHost: host, mailbox: "hira@tryaceva.com", domain: "tryaceva.com", ownerEmpId: "ACV-0009", sentToday: 18, repliesToday: 2, bouncesToday: 0, sentWeek: 92, bouncesWeek: 1, paused: false },
+    { id: "mbx_2", imapHost: host, mailbox: "hira@acevahq.com", domain: "acevahq.com", ownerEmpId: "ACV-0009", sentToday: 15, repliesToday: 1, bouncesToday: 0, sentWeek: 80, bouncesWeek: 2, paused: false },
+    { id: "mbx_3", imapHost: host, mailbox: "kamran@tryaceva.com", domain: "tryaceva.com", ownerEmpId: "ACV-0012", sentToday: 16, repliesToday: 1, bouncesToday: 0, sentWeek: 85, bouncesWeek: 1, paused: false },
+    { id: "mbx_4", imapHost: host, mailbox: "kamran@getaceva.com", domain: "getaceva.com", ownerEmpId: "ACV-0012", sentToday: 13, repliesToday: 1, bouncesToday: 2, sentWeek: 72, bouncesWeek: 4, paused: false },
   ];
 }
 

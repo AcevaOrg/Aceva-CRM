@@ -4,7 +4,7 @@
  */
 import type { LucideIcon } from "lucide-react";
 import {
-  Activity, Bell, BookOpen, Building2, CalendarCheck, CalendarClock, CalendarDays, ChartColumn, CreditCard, Gauge,
+  Activity, Bell, BookOpen, Building2, CalendarCheck, CalendarClock, CalendarDays, ChartColumn, CreditCard, Gauge, KeyRound,
   House, Inbox, Landmark, ListTodo, ListTree, Lock, Megaphone, MessagesSquare, Network, Plug, Receipt, Repeat,
   ScrollText, Settings, Sheet, SquareKanban, Sunrise, Target, UserRound, Users, Wallet, Contact, FileText, ChartLine,
 } from "lucide-react";
@@ -67,6 +67,7 @@ export const NAV: NavSection[] = [
       { label: "Leave", href: "/leave", icon: CalendarDays, zone: "work", module: "M7", permission: "leave.request", keywords: ["holiday", "vacation", "time off"] },
       { label: "Performance", href: "/performance", icon: Gauge, zone: "work", module: "M6", permission: "performance.view_own", keywords: ["scorecard", "score", "review"] },
       { label: "People", href: "/people", icon: Users, zone: "work", module: "M3", permission: "people.view_directory", keywords: ["directory", "employee", "profile"] },
+      { label: "Employee accounts", href: "/people/accounts", icon: KeyRound, zone: "work", module: "M3", permission: "people.view_personal", keywords: ["login", "credentials", "create account", "locked", "password", "first sign-in"] },
       { label: "Payroll", href: "/payroll", icon: Wallet, zone: "work", module: "M8", permission: ["payroll.view_own", "payroll.view"], keywords: ["salary", "payslip"] },
       { label: "Messages", href: "/messages", icon: MessagesSquare, zone: "work", module: "M14", permission: "comms.use", keywords: ["chat", "channel", "dm"] },
       { label: "Announcements", href: "/announcements", icon: Megaphone, zone: "work", module: "M14", permission: "comms.use" },

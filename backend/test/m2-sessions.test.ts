@@ -211,6 +211,10 @@ describe('M2 immediate session termination', () => {
     await peer.post(`/api/v1/auth/employees/${DEV1}/force-logout`).send({}).expect(403); // no permission
     const otherBranch = await t.signIn(CTO);
     await otherBranch.post(`/api/v1/auth/employees/${SALES2}/force-logout`).send({}).expect(403); // not below the CTO
+    // allowed, but only after a recent confirm-again
+    expect((await otherBranch.post(`/api/v1/auth/employees/${DEV1}/force-logout`).send({ reason: 'Lost laptop' }).expect(403)).body.code).toBe('step_up_required');
+    for (const d of devices) await get('/api/v1/auth/me', d.cookie).expect(200);
+    await t.stepUp(otherBranch);
 
     const res = await otherBranch.post(`/api/v1/auth/employees/${DEV1}/force-logout`).send({ reason: 'Lost laptop' }).expect(200);
     expect(res.body.ended).toBeGreaterThanOrEqual(3);

@@ -16,7 +16,7 @@ import { useViewer } from "@/lib/auth/viewer";
 import { formatDateTime, formatRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useAccountLocks, useCheckAlert, useSecurityAlerts, useUnlockAccount } from "../hooks";
-import { alertCheckerLabel, canActOn, canActOnAlerts, canCheckAlert, canLockAccounts, CHECKED_ALERTS_LIMIT, checkedAlertsCut } from "../logic";
+import { alertCheckerLabel, canActOnAlerts, canCheckAlert, CHECKED_ALERTS_LIMIT, checkedAlertsCut, canUnlockAccount } from "../logic";
 import type { AlertSeverity, SecurityAlert } from "../types";
 
 const SEVERITY: Record<AlertSeverity, { label: string; tone: BadgeTone; bar: string }> = {
@@ -88,7 +88,9 @@ function AlertCard({ a }: { a: SecurityAlert }) {
   const canCheck = !!viewer && canCheckAlert(viewer, a.empId, below, lookup.employees);
   const viewOnly = !canActOnAlerts(viewer);
   const checker = alertCheckerLabel(a.empId, lookup.employees);
-  const canUnlock = !!me && canLockAccounts(viewer) && canActOn(me.empId, a.empId, below);
+  // Unlocking: someone below you, or anyone with the HR duty (the Director unlocks the CEO / Founder / Owner). The server decides.
+  const alertPerson = lookup.employee(a.empId);
+  const canUnlock = !!viewer && !!alertPerson && canUnlockAccount(viewer, alertPerson, below.includes(a.empId));
 
   return (
     <Card className={cn("relative overflow-hidden p-4 pl-5 sm:p-5 sm:pl-6", a.status === "checked" && "opacity-80")}>

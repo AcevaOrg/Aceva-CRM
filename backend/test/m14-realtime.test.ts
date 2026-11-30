@@ -464,6 +464,7 @@ describe('4. ending a session closes its sockets on every server at once', () =>
     await otherSocket.waitFor('session.ended');
     expect(keepSocket.socket.connected).toBe(true);
 
+    await tA.stepUp(DIRECTOR); // the /auth force-logout needs a recent confirm-again
     const forced = await as(DIRECTOR).post(`/api/v1/auth/employees/${DEV3}/force-logout`).send({ reason: 'Realtime test: force logout' });
     expect(forced.status, JSON.stringify(forced.body)).toBe(200);
     await keepSocket.waitFor('session.ended');

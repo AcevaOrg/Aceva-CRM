@@ -69,6 +69,16 @@ const ACTIONS: Record<RoleKey, [ActivityEvent["action"], string, string][]> = {
 };
 
 const DEVICES = ["Chrome on Windows", "Edge on Windows", "Chrome on macOS", "Chrome on Android"];
+/** Websites the demo's browser companion reports as being in front while the Aceva tab is in the background (host names only). */
+const DEMO_SITES = ["github.com", "stackoverflow.com", "docs.google.com", "mail.google.com", "youtube.com", "linkedin.com"];
+/** Programs the demo's Windows helper reports as being in front, with the window title (links, emails and long numbers are already hidden). */
+const DEMO_PROGRAMS: Array<[string, string]> = [
+  ["Microsoft Excel", "Budget 2026.xlsx - Excel"],
+  ["Visual Studio Code", "login-form.tsx - aceva-web - Visual Studio Code"],
+  ["Microsoft Word", "Proposal draft.docx - Word"],
+  ["WhatsApp", "WhatsApp"],
+  ["Calculator", "Calculator"],
+];
 const CITIES = ["Karachi", "Dadu", "Hyderabad", "Karachi"];
 
 /** Same rule as requires2fa (lib/auth/viewer): CEO / Founder / Owner, Director, CTO and Finance. */
@@ -114,6 +124,32 @@ export function seedEvents(): ActivityEvent[] {
           const [action, module, description] = acts[Math.floor(r() * acts.length)];
           push({ empId: emp.empId, at: ts(d, t, start), source: "aceva", action, module, description });
         }
+      }
+      // The browser tab (its own random numbers, so the other demo records stay the same): sometimes it goes to the
+      // background for a few minutes and comes back, and the Activity screen's tabs get opened.
+      const rb = rng(ei * 31 + d * 7 + 3);
+      for (let k = 0; k < 2; k++) {
+        const at = 40 + Math.floor(rb() * 150);
+        const away = 3 + Math.floor(rb() * 22);
+        const screen = screens[Math.floor(rb() * screens.length)];
+        if (rb() < 0.45 || (d === 0 && at + away > start - 2)) continue;
+        push({ empId: emp.empId, at: ts(d, at, start), source: "aceva", action: "browser", module: screen, target: screen, description: `Left the Aceva tab (another tab came to the front, or the window was minimised) on ${screen}` });
+        push({ empId: emp.empId, at: ts(d, at + away, start), source: "aceva", action: "browser", module: screen, target: screen, description: `Back on the Aceva tab after ${away} min away (${screen})` });
+        // With the browser companion installed, the site that was in front is recorded too (host name only).
+        if (ei % 2 === 0) {
+          const site = DEMO_SITES[Math.floor(rb() * DEMO_SITES.length)];
+          push({ empId: emp.empId, at: ts(d, at, start), source: "aceva", action: "browser", module: "System", target: site, description: `In front: ${site}` });
+          push({ empId: emp.empId, at: ts(d, at + away, start), source: "aceva", action: "browser", module: "System", target: "Aceva", description: "In front: the Aceva tab" });
+        }
+        // With the Windows helper too, the program in front is recorded (its name only).
+        if (ei % 3 === 0) {
+          const [program, title] = DEMO_PROGRAMS[Math.floor(rb() * DEMO_PROGRAMS.length)];
+          push({ empId: emp.empId, at: ts(d, at, start), source: "aceva", action: "browser", module: "System", target: program, description: `In front: ${program} (a program on the computer), window title: ${title}` });
+          push({ empId: emp.empId, at: ts(d, at + away, start), source: "aceva", action: "browser", module: "System", target: "Google Chrome", description: "In front: Google Chrome (a program on the computer)" });
+        }
+      }
+      if ((emp.role === "cto" || emp.role === "owner") && !(d === 0 && start < 80)) {
+        push({ empId: emp.empId, at: ts(d, 70, start), source: "aceva", action: "browser", module: "Activity", target: "Activity", description: "Opened the Alerts tab on Activity" });
       }
       if (emp.departmentId === "dep-sales") {
         const sent = 20 + Math.floor(r() * 20);
@@ -164,11 +200,17 @@ export function seedOnline(events: ActivityEvent[]): OnlineSession[] {
     .filter((e) => !ABSENT_TODAY.includes(e.empId))
     .map((e: Employee, i) => {
       const screens = SCREENS[e.role];
+      const currentScreen = screens[i % screens.length];
+      // A few people have the Aceva tab in the background right now; people on Activity have a tab open.
+      const away = i % 5 === 3;
       return {
         sessionId: `on_${e.empId}`,
         empId: e.empId,
         since: todayLogin(events, e.empId) ?? minutesAgo(200),
-        currentScreen: screens[i % screens.length],
+        currentScreen,
+        ...(currentScreen === "Activity" ? { currentSection: "Online now" } : {}),
+        tab: away ? ("away" as const) : ("front" as const),
+        ...(away ? { awaySince: minutesAgo(4 + (i % 9)) } : {}),
         state: i % 4 === 2 ? ("idle" as const) : ("active" as const),
         device: e.empId === "ACV-0008" ? "Chrome on Android" : DEVICES[i % 3],
         city: e.empId === "ACV-0008" ? "Lahore" : CITIES[i % CITIES.length],

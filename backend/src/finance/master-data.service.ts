@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { AccountView, BankAccountView, ExchangeRateView, FinanceSettingsView, PartyView, FinanceProjectView } from '@aceva/contracts';
+import { SYSTEM_ACCOUNT_ROLE_RULES, systemAccountRoleSchema } from '@aceva/contracts';
+import type { AccountView, BankAccountView, ExchangeRateView, FinanceSettingsView, PartyView, FinanceProjectView, SystemAccountRoleKey, SystemAccountRoleRule, SystemAccountRoleView } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
@@ -11,9 +12,13 @@ import { dayOf, dbDate } from '../common/pakistan-time';
 import type { Currency, LedgerAccount, Party, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { badRequest, conflict, forbidden, notFound } from './finance-errors';
+import type { SystemAccountRole } from './ledger-posting.port';
 import { LedgerQueryService, naturalSign } from './ledger-query.service';
 
 const mask = (last4: string | null | undefined) => (last4 ? `•••• ${last4}` : null);
+
+/** Typed by the posting port: a role the automatic postings use without a rule here does not compile. */
+const ROLE_RULES: Record<SystemAccountRole, SystemAccountRoleRule> = SYSTEM_ACCOUNT_ROLE_RULES;
 
 /**
  * Chart of accounts, bank accounts, clients and vendors, projects, exchange rates, approval limits and finance settings.
@@ -81,6 +86,8 @@ export class MasterDataService {
       if (!parent || parent.archivedAt) throw badRequest('unknown_account', 'The parent account does not exist');
       if (parent.group !== dto.group) throw badRequest('invalid_parent', 'The parent account must be in the same group');
       if (parent._count.lines > 0) throw conflict('parent_has_postings', 'The parent account already has postings; it cannot become a group header');
+      // A group header takes no postings, so an account that automatic postings use cannot become one.
+      if (parent.systemRole) throw conflict('system_account', `Account ${parent.code} is used by automatic postings (${parent.systemRole}); it cannot have sub-accounts`);
     }
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -149,6 +156,70 @@ export class MasterDataService {
     });
     const children = await this.prisma.ledgerAccount.count({ where: { parentId: id, archivedAt: null } });
     return this.accountView(updated, children > 0, (await this.ledger.balances({}, [id])).get(id));
+  }
+
+  // ------------------------------------------------------------------------------------------------- system account roles
+
+  /** Every role the automatic postings use, with the account that holds it (null = still to be assigned). */
+  async systemAccountRoles(): Promise<SystemAccountRoleView[]> {
+    const holders = await this.prisma.ledgerAccount.findMany({ where: { systemRole: { not: null } }, select: { id: true, code: true, name: true, systemRole: true } });
+    return systemAccountRoleSchema.options.map((role) => {
+      const held = holders.find((a) => a.systemRole === role);
+      const rule = ROLE_RULES[role];
+      return { role, label: rule.label, groups: [...rule.groups], carriesBalance: rule.carriesBalance, account: held ? { id: held.id, code: held.code, name: held.name } : null };
+    });
+  }
+
+  /**
+   * Gives a role to an account, or moves it there. A finance-wide setting (decision D26): the Director only
+   * (finance.authority_manage), with "confirm again" and a reason, logged. Existing postings are never changed, and a
+   * move that would split what is still owed or outstanding between two accounts is refused.
+   */
+  async assignSystemAccountRole(actor: Actor, role: SystemAccountRoleKey, dto: { accountId: string; reason: string }, sessionId: string | null, client: RequestInfo): Promise<SystemAccountRoleView[]> {
+    await this.stepUp.require(actor, sessionId, 'finance.account_role.assign', { type: 'settings', id: `account_role:${role}` }, client);
+    const rule = ROLE_RULES[role];
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        // One role change at a time. No journal line is written while the checks below run, and a posting that is already
+        // writing its lines is waited for, so it is counted.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ledger_accounts.system_role'))`;
+        await tx.$executeRaw`LOCK TABLE journal_lines IN SHARE MODE`;
+
+        const target = await tx.ledgerAccount.findUnique({ where: { id: dto.accountId }, include: { children: { where: { archivedAt: null }, select: { id: true }, take: 1 } } });
+        if (!target) throw notFound('Account');
+        if (target.systemRole === role) throw conflict('role_unchanged', `Account ${target.code} already has this role`);
+        if (target.systemRole) throw conflict('account_has_role', `Account ${target.code} already has the role "${target.systemRole}"; an account has one role`);
+        const wrong = (message: string) => badRequest('invalid_account_for_role', `Account ${target.code} cannot be used for "${role}": ${message}`);
+        if (target.archivedAt) throw wrong('it is archived');
+        if (!rule.groups.includes(target.group)) throw wrong(`the role needs an account of the group ${rule.groups.join(' or ')}`);
+        if (target.isBank) throw wrong('it is a bank account');
+        if (target.currency !== 'PKR') throw wrong('it must be a PKR account');
+        if (target.children.length) throw wrong('it groups other accounts and takes no postings');
+
+        const current = await tx.ledgerAccount.findUnique({ where: { systemRole: role }, select: { id: true, code: true } });
+        if (current) {
+          // A rejected entry never counts. A draft or an entry waiting for approval still can be posted later.
+          const blocking = await tx.journalLine.count({
+            where: { accountId: current.id, entry: { status: { in: rule.carriesBalance ? ['draft', 'pending_approval', 'posted'] : ['draft', 'pending_approval'] } } },
+          });
+          if (blocking && rule.carriesBalance) {
+            throw conflict('role_account_in_use', `Account ${current.code} already has entries. Later postings clear what it holds, so the role "${role}" stays on it.`);
+          }
+          if (blocking) throw conflict('account_in_use', `Account ${current.code} is used by entries that are not posted yet; post or reject them first`);
+          // The old account first: a role is on one account at a time (unique in the database).
+          await tx.ledgerAccount.update({ where: { id: current.id }, data: { systemRole: null, updatedBy: actor.id } });
+        }
+        await tx.ledgerAccount.update({ where: { id: target.id }, data: { systemRole: role, updatedBy: actor.id } });
+        await this.audit.record(
+          { actorId: actor.id, action: 'finance.account_role.assigned', targetType: 'ledger_account', targetId: target.code, reason: dto.reason, details: { role, before: { account: current?.code ?? null }, after: { account: target.code } }, ...client },
+          tx,
+        );
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw conflict('state_changed', 'The role changed meanwhile; reload it');
+      throw error;
+    }
+    return this.systemAccountRoles();
   }
 
   // ------------------------------------------------------------------------------------------------- bank accounts
@@ -336,15 +407,21 @@ export class MasterDataService {
   // ------------------------------------------------------------------------------------------------- settings (temporary home until Module 12)
 
   async financeSettings(): Promise<FinanceSettingsView> {
+    const settings = await this.savedFinanceSettings();
+    if (!settings) throw notFound('Finance settings');
+    return settings;
+  }
+
+  /** Null until the first save (a new database has no finance settings row). */
+  private async savedFinanceSettings(): Promise<FinanceSettingsView | null> {
     const s = await this.prisma.financeSetting.findUnique({ where: { id: 1 } });
-    if (!s) throw notFound('Finance settings');
-    return { stepUpAbove: money(s.stepUpAbove), ownerNotifyAbove: money(s.ownerNotifyAbove), financeYearStartMonth: s.financeYearStartMonth };
+    return s ? { stepUpAbove: money(s.stepUpAbove), ownerNotifyAbove: money(s.ownerNotifyAbove), financeYearStartMonth: s.financeYearStartMonth } : null;
   }
 
   async setFinanceSettings(actor: Actor, dto: { stepUpAbove: string; ownerNotifyAbove: string; financeYearStartMonth: number; reason: string }, sessionId: string | null, client: RequestInfo): Promise<FinanceSettingsView> {
     // Decision D26: the Director changes finance-wide settings (permission finance.authority_manage), with "confirm again" and a reason. The Owner only views.
     await this.stepUp.require(actor, sessionId, 'finance.settings.change', { type: 'settings', id: 'finance' }, client);
-    const before = await this.financeSettings();
+    const before = await this.savedFinanceSettings(); // null on the first save
     await this.prisma.$transaction(async (tx) => {
       await tx.financeSetting.upsert({
         where: { id: 1 },
@@ -352,7 +429,7 @@ export class MasterDataService {
         update: { stepUpAbove: dec(dto.stepUpAbove), ownerNotifyAbove: dec(dto.ownerNotifyAbove), financeYearStartMonth: dto.financeYearStartMonth, updatedBy: actor.id },
       });
       await this.audit.record(
-        { actorId: actor.id, action: 'finance.settings.changed', targetType: 'settings', targetId: 'finance', reason: dto.reason, details: { before: { ...before }, after: { stepUpAbove: money(dto.stepUpAbove), ownerNotifyAbove: money(dto.ownerNotifyAbove), financeYearStartMonth: dto.financeYearStartMonth } }, ...client },
+        { actorId: actor.id, action: 'finance.settings.changed', targetType: 'settings', targetId: 'finance', reason: dto.reason, details: { before: before ? { ...before } : null, after: { stepUpAbove: money(dto.stepUpAbove), ownerNotifyAbove: money(dto.ownerNotifyAbove), financeYearStartMonth: dto.financeYearStartMonth } }, ...client },
         tx,
       );
     });

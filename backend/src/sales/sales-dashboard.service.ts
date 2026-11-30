@@ -128,10 +128,12 @@ export class SalesDashboardService {
   private async week(employeeId: string, today: string): Promise<SalesPersonProgressView['week']> {
     const monday = addDays(today, -(isoWeekday(today) - 1));
     const range = { gte: dayRange(monday).gte, lt: dayRange(today).lt };
-    const kinds = await this.prisma.salesActivity.groupBy({ by: ['kind'], where: { actorId: employeeId, occurredAt: range, kind: { in: ['call', 'email_sent', 'reply', 'meeting', 'follow_up'] } }, _count: { _all: true } });
+    const kinds = await this.prisma.salesActivity.groupBy({ by: ['kind'], where: { actorId: employeeId, occurredAt: range, kind: { in: ['meeting', 'follow_up'] } }, _count: { _all: true } });
     const count = (k: string) => kinds.find((x) => x.kind === k)?._count._all ?? 0;
+    // Calls, emails and replies: hand-logged and tool-counted together, never twice (Module 16).
+    const [calls, emailsSent, replies] = await Promise.all((['call', 'email_sent', 'reply'] as const).map((k) => this.metrics.countContacts(employeeId, k, range)));
     const logs = await this.prisma.salesDailyLog.findMany({ where: { employeeId, day: { gte: dbDate(monday), lte: dbDate(today) } }, orderBy: [{ day: 'asc' }, { version: 'desc' }], distinct: ['day'] });
     const selfReported = logs.reduce((n, l) => n + l.linkedin + l.whatsapp + l.fiverr + l.calls + l.fieldVisits, 0);
-    return { calls: count('call'), emailsSent: count('email_sent'), replies: count('reply'), meetings: count('meeting'), followUps: count('follow_up'), selfReported };
+    return { calls, emailsSent, replies, meetings: count('meeting'), followUps: count('follow_up'), selfReported };
   }
 }

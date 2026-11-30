@@ -12,12 +12,14 @@ import { DialogsHost } from "@/components/shared/dialogs";
 import { useHotkeys } from "@/hooks/use-hotkeys";
 import { ApiError } from "@/lib/api/mock";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useBrowserSignals } from "@/hooks/use-browser-signals";
 import { useSessionTimers } from "@/hooks/use-session-timers";
 import { useDirectory } from "@/hooks/use-directory";
 import { API_MODE, isLive } from "@/lib/api/http";
 import { authApi } from "@/features/auth/api";
 import { useCommsRealtime } from "@/features/comms/hooks";
 import { useSession } from "@/lib/auth/session";
+import { useViewer } from "@/lib/auth/viewer";
 import { useUi } from "@/lib/ui-store";
 import { EMPLOYEES } from "@/mocks/seed/people";
 import { AcevaMark } from "./logo";
@@ -93,8 +95,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const setPalette = useUi((s) => s.setPalette);
   const setShortcuts = useUi((s) => s.setShortcuts);
   const timers = useSessionTimers();
-  useDirectory(); // warm the directory cache for EmpChips
+  useBrowserSignals(); // the Aceva tab in front or in the background, and which tab of a screen is open
+  const directory = useDirectory(); // warm the directory cache for EmpChips
   useCommsRealtime(); // Module 14 live: messages, receipts and presence over the WebSocket
+  const viewer = useViewer();
+  const [unreachable, setUnreachable] = React.useState(false);
 
   const viewAs = useSession((s) => s.viewAs);
   React.useEffect(() => {
@@ -116,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     authApi
       .me()
       .then((me) => {
-        useSession.getState().setLiveMe({ empId: me.empId, name: me.name, level: me.level, roleKey: me.roleKey, duties: me.duties });
+        useSession.getState().setLiveMe({ empId: me.empId, name: me.name, level: me.level, roleKey: me.roleKey, duties: me.duties, permissions: me.permissions });
         if (me.stage !== "ok") {
           applyServerStage(me.empId, me.stage);
           router.replace(me.stage === "password_change_required" ? "/first-login" : me.stage === "2fa_required" ? "/login/verify" : "/login/setup");
@@ -127,7 +132,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .catch((error) => {
         // Only a real "not signed in" answer ends the login on this screen. A network problem or a request cut off because the
         // page was left or reloaded must NOT sign anyone out (that used to log people out on a fast navigation).
-        if (!(error instanceof ApiError) || error.status !== 401) return;
+        if (!(error instanceof ApiError) || error.status !== 401) return setUnreachable(true);
         signOutLocal();
         router.replace("/login?expired=1");
       });
@@ -143,10 +148,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     "g l": () => router.push("/leave"),
   });
 
-  if (!hydrated || stage !== "signed_in") {
+  // Real login: no screen is drawn until the server has said who this is (and, with Module 3, who the people are), so
+  // nothing is built from a guess.
+  const waitingForServer = (isLive("m2") && !viewer) || (isLive("m3") && directory.isPending);
+  if (!hydrated || stage !== "signed_in" || waitingForServer) {
     return (
-      <div className="grid min-h-dvh place-content-center">
+      <div className="grid min-h-dvh place-content-center justify-items-center gap-4">
         <AcevaMark size={40} className="animate-pulse" />
+        {hydrated && stage === "signed_in" && unreachable && !viewer && (
+          <>
+            <p className="text-[13px] text-muted-foreground">Can&apos;t reach the server.</p>
+            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+          </>
+        )}
       </div>
     );
   }

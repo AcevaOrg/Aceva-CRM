@@ -16,6 +16,7 @@
     "build": "npm run build:contracts && npm run build -w backend && npm run build -w aceva-digital-system-web",
     "db:migrate": "npm run db:migrate -w backend",
     "db:seed": "npm run db:seed -w backend",
+    "test:extension": "npm test --prefix browser-extension",
     "test:e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "engines": {

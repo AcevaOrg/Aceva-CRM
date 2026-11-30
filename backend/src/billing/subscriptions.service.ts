@@ -14,6 +14,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { NotificationService } from '../notifications/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { nextPeriodStart } from './billing-dates';
+import type { DailyFailure } from './billing-failures';
 
 type Tx = Prisma.TransactionClient;
 type RenewalDecision = z.infer<typeof renewalDecisionSchema>;
@@ -314,33 +315,37 @@ export class SubscriptionsService {
    * Daily job: a subscription whose renewal is inside its alert window gets one alert (unique per subscription and renewal
    * date, a database rule), its responsible person is told, and the renewal_due event is written.
    */
-  async runRenewalAlerts(day: string): Promise<number> {
+  async runRenewalAlerts(day: string, failures: DailyFailure[]): Promise<number> {
     const subs = await this.prisma.subscription.findMany({ where: { status: 'active' }, include: { owner: { select: { empId: true } } } });
     let count = 0;
     for (const s of subs) {
-      const renewal = dayOf(s.renewalDate);
-      if (addDays(renewal, -s.alertDaysBefore) > day) continue;
-      const done = await this.prisma.$transaction(async (tx) => {
-        const now = this.clock.now();
-        const rows = await tx.$queryRaw<Array<{ id: string }>>`
-          INSERT INTO subscription_renewal_events (subscription_id, kind, renewal_date, created_at)
-          VALUES (${s.id}::uuid, 'alert', ${renewal}::date, ${now})
-          ON CONFLICT (subscription_id, renewal_date) WHERE kind = 'alert' DO NOTHING
-          RETURNING id`;
-        if (!rows.length) return false;
-        const passed = renewal < day;
-        await this.notifications.create(tx, {
-          recipientId: s.ownerId,
-          type: 'renewal_due',
-          title: passed ? `${s.vendor} ${s.product} renewal date has passed` : `${s.vendor} ${s.product} renews on ${renewal}`,
-          body: `${s.plan}: ${s.currency} ${money(s.cost)}. Record whether it is renewed, changed or cancelled.`,
-          link: '/billing/subscriptions',
-          dedupeKey: `renewal:${s.id}:${renewal}`,
+      try {
+        const renewal = dayOf(s.renewalDate);
+        if (addDays(renewal, -s.alertDaysBefore) > day) continue;
+        const done = await this.prisma.$transaction(async (tx) => {
+          const now = this.clock.now();
+          const rows = await tx.$queryRaw<Array<{ id: string }>>`
+            INSERT INTO subscription_renewal_events (subscription_id, kind, renewal_date, created_at)
+            VALUES (${s.id}::uuid, 'alert', ${renewal}::date, ${now})
+            ON CONFLICT (subscription_id, renewal_date) WHERE kind = 'alert' DO NOTHING
+            RETURNING id`;
+          if (!rows.length) return false;
+          const passed = renewal < day;
+          await this.notifications.create(tx, {
+            recipientId: s.ownerId,
+            type: 'renewal_due',
+            title: passed ? `${s.vendor} ${s.product} renewal date has passed` : `${s.vendor} ${s.product} renews on ${renewal}`,
+            body: `${s.plan}: ${s.currency} ${money(s.cost)}. Record whether it is renewed, changed or cancelled.`,
+            link: '/billing/subscriptions',
+            dedupeKey: `renewal:${s.id}:${renewal}`,
+          });
+          await this.outbox.emit({ type: 'billing.subscription.renewal_due', actor: 'system', payload: { subscriptionNumber: s.number, renewsOn: renewal, ownerEmpId: s.owner.empId } }, tx);
+          return true;
         });
-        await this.outbox.emit({ type: 'billing.subscription.renewal_due', actor: 'system', payload: { subscriptionNumber: s.number, renewsOn: renewal, ownerEmpId: s.owner.empId } }, tx);
-        return true;
-      });
-      if (done) count++;
+        if (done) count++;
+      } catch (error) {
+        failures.push({ step: 'renewal_alert', targetType: 'subscription', targetId: s.number, key: dayOf(s.renewalDate), what: `the renewal alert of ${s.vendor} ${s.product} (${s.number})`, error });
+      }
     }
     return count;
   }

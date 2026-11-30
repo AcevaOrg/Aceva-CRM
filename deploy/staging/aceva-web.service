@@ -1,0 +1,19 @@
+[Unit]
+Description=Aceva website
+After=network-online.target
+
+[Service]
+User=aceva-web
+Group=aceva-web
+WorkingDirectory=/home/aceva/Aceva-CRM/frontend
+Environment=NODE_ENV=production
+ExecStart=/opt/aceva-node24/bin/node /home/aceva/Aceva-CRM/frontend/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

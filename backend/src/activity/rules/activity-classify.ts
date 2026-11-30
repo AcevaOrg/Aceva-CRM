@@ -31,6 +31,7 @@ const MODULE_BY_PREFIX: Array<[string, string]> = [
   ['/activity', 'Activity'],
   ['/sessions', 'Activity'],
   ['/accounts', 'Activity'],
+  ['/login-accounts', 'People'], // the login accounts list (GET /login-accounts); /accounts itself is the M9 chart of accounts
   ['/tasks', 'Tasks'],
   ['/projects', 'Tasks'],
   ['/performance', 'Performance'],
@@ -200,6 +201,22 @@ const ROUTES: Record<string, RouteText> = {
   'POST /sessions/:id/force-logout': { action: 'security', done: 'Signed out a session', tried: 'sign out a session' },
   'POST /employees/:empId/lock': { action: 'security', done: 'Locked the account of :empId', tried: 'lock the account of :empId' },
   'POST /employees/:empId/unlock': { action: 'security', done: 'Unlocked the account of :empId', tried: 'unlock the account of :empId' },
+  // Module 16: a changed key, login or connection is a security event (plan section 21)
+  'POST /integrations/:tool/key': { action: 'security', done: 'Saved a new key for the :tool connection', tried: 'change the key of the :tool connection' },
+  'PATCH /integrations/:tool': { action: 'security', done: 'Changed the :tool connection', tried: 'change the :tool connection' },
+  'DELETE /integrations/:tool': { action: 'security', done: 'Removed the :tool connection', tried: 'remove the :tool connection' },
+  'POST /integrations/:tool/test': { action: 'submit', done: 'Tested the :tool connection', tried: 'test the :tool connection' },
+  'POST /integrations/:tool/sync-now': { action: 'submit', done: 'Started a sync of :tool', tried: 'start a sync of :tool' },
+  'PUT /integrations/:tool/users/:externalUserId': { action: 'assign', done: 'Changed which employee a :tool user is linked to', tried: 'link a :tool user' },
+  'POST /integrations/mailboxes': { action: 'security', done: 'Added an outreach mailbox', tried: 'add an outreach mailbox' },
+  'PATCH /integrations/mailboxes/:id': { action: 'edit', done: 'Changed an outreach mailbox', tried: 'change an outreach mailbox' },
+  'PUT /integrations/mailboxes/:id/password': { action: 'security', done: 'Changed the login of an outreach mailbox', tried: 'change the login of an outreach mailbox' },
+  'DELETE /integrations/mailboxes/:id': { action: 'security', done: 'Removed an outreach mailbox', tried: 'remove an outreach mailbox' },
+  'POST /integrations/mailboxes/:id/test': { action: 'submit', done: 'Tested an outreach mailbox', tried: 'test an outreach mailbox' },
+  'POST /sales/leads/verify/preview': { action: 'submit', done: 'Checked what an email verification would cost', tried: 'check email verification' },
+  'POST /sales/leads/verify': { action: 'submit', done: 'Sent lead emails to MillionVerifier', tried: 'verify lead emails' },
+  'POST /sales/tool-activity/:id/flag': { action: 'submit', done: 'Flagged a synced sales count as wrong', tried: 'flag a synced sales count' },
+  'POST /sales/tool-activity/flags/:id/resolve': { action: 'approve', done: 'Decided a flagged sales count', tried: 'decide a flagged sales count' },
 };
 
 /** For a route not in the table: the last path word decides (POST /tasks/:id/approve is an approval). */

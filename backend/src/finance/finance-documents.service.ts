@@ -36,7 +36,9 @@ type Tx = Prisma.TransactionClient;
 /**
  * Client invoices, vendor bills (with the receipt uploaded), payments received and made, and transfers between bank
  * accounts (plan section 13). Each one creates its ledger entry and submits it: it waits for approval like every entry.
- * Paid / part paid / unpaid is calculated from the allocations of payments whose entries are POSTED, never stored.
+ * Paid / part paid / unpaid is calculated from the allocations of payments whose entries are POSTED and not taken back by a
+ * posted reversing entry (LedgerQueryService.allocationTotals), never stored. After such a reversal the document is open
+ * again and can take a replacement payment.
  */
 @Injectable()
 export class FinanceDocumentsService {

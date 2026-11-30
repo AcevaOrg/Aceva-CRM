@@ -30,6 +30,10 @@ describe('which module a request belongs to', () => {
     expect(moduleOf('/api/v1/finance/somewhere-new')).toBe('Finance');
     expect(moduleOf('/api/v1/tasks/:id/approve')).toBe('Tasks');
     expect(moduleOf('/api/v1/new-thing/:id')).toBe('New thing'); // a module not listed yet still gets a readable name
+    // the login accounts list belongs to People; /accounts (the M9 chart of accounts) and the locked-accounts list are untouched
+    expect(moduleOf('/api/v1/login-accounts')).toBe('People');
+    expect(moduleOf('/api/v1/accounts')).toBe('Activity');
+    expect(moduleOf('/api/v1/accounts/locked')).toBe('Activity');
     expect(withoutPrefix('/api/v1')).toBe('/');
   });
 

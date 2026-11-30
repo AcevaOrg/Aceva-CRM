@@ -15,6 +15,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:passwords": "tsx prisma/seed-dev-passwords.ts",
+    "db:bootstrap": "tsx prisma/bootstrap-production.ts",
     "db:reset": "prisma migrate reset --force"
   },
   "dependencies": {

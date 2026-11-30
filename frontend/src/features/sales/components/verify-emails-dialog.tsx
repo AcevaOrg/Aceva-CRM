@@ -5,10 +5,17 @@ import { Coins, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/misc";
+import { ErrorState } from "@/components/shared/states";
 import { useVerifyEmails, useVerifyPreview } from "../hooks";
 import type { VerifyResult } from "../types";
 
-/** Sends emails to MillionVerifier through Aceva (plan §21): 1 credit each, 90-day skip rule. */
+const STOPPED: Record<NonNullable<VerifyResult["stopped"]>, string> = {
+  no_credits: "It stopped early: MillionVerifier has no credits left. Ask the CTO or the Director to top it up.",
+  bad_key: "It stopped early: MillionVerifier did not accept the key. Tell the CTO.",
+  tool_unavailable: "It stopped early: MillionVerifier is not answering. Try the rest again later.",
+};
+
+/** Sends emails to MillionVerifier through Aceva (plan §21): 1 credit each, recently checked emails are skipped. */
 export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const preview = useVerifyPreview(open);
   const verify = useVerifyEmails();
@@ -16,7 +23,9 @@ export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOp
   const [result, setResult] = React.useState<VerifyResult | null>(null);
 
   const p = preview.data;
-  const enough = p ? p.creditsLeft >= p.toCheck : false;
+  const days = p?.recheckDays ?? 90;
+  const connected = p?.connected !== false;
+  const enough = p ? p.creditsLeft === null || p.creditsLeft >= p.toCheck : false;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -44,15 +53,24 @@ export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOp
               ))}
             </dl>
             <p className="text-[12.5px] text-muted-foreground">
-              {result.skippedRecent} checked in the last 90 days were skipped. {result.creditsLeft.toLocaleString()} credits left.
+              {result.skippedRecent} checked recently kept their saved result (no credit used).
+              {result.creditsLeft !== null ? ` ${result.creditsLeft.toLocaleString()} credits left.` : ""}
             </p>
+            {!!result.failed && <p className="text-[12.5px] text-muted-foreground">{result.failed} could not be checked and stay unchecked.</p>}
+            {result.stopped && <p className="text-[12.5px] text-danger">{STOPPED[result.stopped]}</p>}
           </div>
+        ) : preview.isError ? (
+          <ErrorState error={preview.error} onRetry={() => preview.refetch()} />
         ) : !p ? (
           <Skeleton className="h-32" />
+        ) : !connected ? (
+          <p className="text-[13px] text-muted-foreground">MillionVerifier is not connected yet. The CTO or the Director connects it under Integrations.</p>
         ) : (
           <div className="grid gap-2 text-[13px]">
             <Row label="Emails to check" value={p.toCheck} />
-            <Row label="Checked in the last 90 days, skipped" value={p.skippedRecent} muted />
+            <Row label={`Checked in the last ${days} days, skipped`} value={p.skippedRecent} muted />
+            {!!p.noEmail && <Row label="Leads without an email" value={p.noEmail} muted />}
+            {!!p.notAllowed && <Row label="Not yours to change, or archived" value={p.notAllowed} muted />}
             <div className="my-1 h-px bg-border" />
             <Row label="Credits this will use" value={p.toCheck} icon />
             <Row label="Credits left on MillionVerifier" value={p.creditsLeft} />
@@ -68,7 +86,7 @@ export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOp
                 Cancel
               </Button>
               <Button
-                disabled={!p || !p.toCheck || !enough}
+                disabled={!p || !connected || !p.toCheck || !enough}
                 loading={verify.isPending}
                 onClick={() =>
                   verify.mutate(undefined, {
@@ -90,13 +108,13 @@ export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOp
   );
 }
 
-function Row({ label, value, muted, icon }: { label: string; value: number; muted?: boolean; icon?: boolean }) {
+function Row({ label, value, muted, icon }: { label: string; value: number | null; muted?: boolean; icon?: boolean }) {
   return (
     <div className="flex items-center justify-between">
       <span className={muted ? "text-muted-foreground" : ""}>{label}</span>
       <span className="flex items-center gap-1.5 font-mono font-semibold tabular">
         {icon && <Coins className="size-3.5 text-[oklch(0.65_0.14_75)]" />}
-        {value.toLocaleString()}
+        {value === null ? "Not known yet" : value.toLocaleString()}
       </span>
     </div>
   );

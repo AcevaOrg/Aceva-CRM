@@ -2,10 +2,12 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import {
+  type BrowserSignalRequest,
   activityEventsQuerySchema,
   alertsQuerySchema,
   checkAlertRequestSchema,
   controlReasonRequestSchema,
+  browserSignalRequestSchema,
   exportLogRequestSchema,
   heartbeatRequestSchema,
   screenViewRequestSchema,
@@ -23,6 +25,10 @@ import { ActivityService } from './activity.service';
 
 class HeartbeatDto extends createZodDto(heartbeatRequestSchema) {}
 class ScreenViewDto extends createZodDto(screenViewRequestSchema) {}
+/** The browser signal is one of three shapes (a union): the global validation pipe reads `schema` from this class, as it does for createZodDto classes. */
+class BrowserSignalDto {
+  static readonly schema = browserSignalRequestSchema;
+}
 class EventsQueryDto extends createZodDto(activityEventsQuerySchema) {}
 class SummariesQueryDto extends createZodDto(summariesQuerySchema) {}
 class TimelineQueryDto extends createZodDto(timelineQuerySchema) {}
@@ -36,6 +42,8 @@ class UnlockDto extends createZodDto(unlockAccountRequestSchema) {}
 const usedThisMinute = (request: Request) => (request.body as { active?: unknown } | undefined)?.active === true;
 /** Screens that refresh themselves (polling) must not keep an unused session alive. */
 const never = () => false;
+/** Opening a tab of a screen is a click, so it is use; leaving or coming back to the browser tab is not. */
+const openedTab = (request: Request) => (request.body as { kind?: unknown } | undefined)?.kind === 'section';
 
 const signalInfo = (request: Request) => ({ ip: request.ip ?? null, requestId: request.requestId ?? null });
 
@@ -67,6 +75,16 @@ export class ActivityController {
   @ApiOperation({ summary: 'A screen was opened (its label and page path). A finance screen opened without permission is recorded as a blocked attempt.' })
   screen(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Body() body: ScreenViewDto, @Req() request: Request) {
     return this.activity.screen(actor, sessionId, body, signalInfo(request));
+  }
+
+  @Post('browser')
+  @Authenticated()
+  @NotRecorded()
+  @CountsAsActivityWhen(openedTab)
+  @HttpCode(200)
+  @ApiOperation({ summary: 'What the browser tab does inside Aceva: it went to the background (kind away), came back (kind back, with how long it was away), another tab of the screen was opened (kind section), the browser companion reports which website is in front (kind site: its host name only, or null), or its Windows helper reports which program is in front (kind app: the program name only, or null). Only labels, durations, host names and program names: no page content, window or page titles, addresses or keystrokes. At most 30 a minute per session (20 each for site and app); more answer recorded: false.' })
+  browser(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Body() body: BrowserSignalDto, @Req() request: Request) {
+    return this.activity.browser(actor, sessionId, body as BrowserSignalRequest, signalInfo(request));
   }
 
   @Post('export')

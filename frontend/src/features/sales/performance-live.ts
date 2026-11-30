@@ -3,7 +3,8 @@
  * person's progress, straight from the server (plan section 20). These screens use the server's shapes as they are; the
  * demo-data screens keep their own (mock mode only).
  *
- * Rules the screens keep (approved): emails checked is "Not measured yet" (never 0) until Module 16; a day is met only when
+ * Rules the screens keep (approved): emails checked is "Not measured yet" (never 0) until MillionVerifier is connected (the
+ * server says per day whether it is measured); a day is met only when
  * every target that is set and measured is met, and a day with none set has no result; money is shown per currency (USD
  * and PKR apart), never converted.
  */

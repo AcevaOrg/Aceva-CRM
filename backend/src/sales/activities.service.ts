@@ -23,6 +23,26 @@ import { person } from './sales-views';
 
 type Tx = Prisma.TransactionClient;
 
+/** One thing a connected tool saw (Module 16), already matched to a lead and to the salesperson who did it. */
+export interface ToolActivityEntry {
+  leadId: string;
+  actorId: string;
+  kind: 'email_sent' | 'reply' | 'bounce' | 'call' | 'email_check';
+  source: Exclude<SalesActivitySource, 'manual'>;
+  /** The tool's own id: unique per source, so it can never be written twice. */
+  externalId: string;
+  at: Date;
+  /** Our own words ("Email sent (Apollo)"): never anything the message said. */
+  summary: string;
+}
+
+export interface ToolActivityWritten {
+  activityId: string;
+  leadOwnerId: string;
+  leadName: string;
+  stageChange: { from: SalesDealStage; to: SalesDealStage } | null;
+}
+
 /** How long ahead of the server's clock an activity's time may be (a phone's clock running a little fast). */
 const FUTURE_SLACK_MS = 5 * 60_000;
 
@@ -70,7 +90,7 @@ const order = (s: SalesDealStage) => SALES_DEAL_STAGES.indexOf(s);
 
 /**
  * Module 15.3 activity timeline (plan section 20): every contact on a lead (and a deal), in time order, with who did it,
- * when and where it came from (typed in by hand here; Module 16 adds tool entries later). Insert-only.
+ * when and where it came from (typed in by hand, or from a connected tool through recordFromTool, Module 16). Insert-only.
  *
  * Who logs: the lead's owner, or the sales manager for their team. Who reads: whoever sees the lead (or the deal) in full;
  * someone who only sees "it exists, owned by" gets nothing from the timeline.
@@ -169,11 +189,54 @@ export class ActivitiesService {
         include: activityInclude,
       });
       await this.touchLead(tx, leadId, dto.kind, at);
-      const moved = locked ? await this.moveForward(tx, actor, locked, target_stage, dto.kind, dto.proposalUrl ?? null, client) : { stageChange: null, stageNotChanged: null };
+      const moved = locked ? await this.moveForward(tx, actor.id, locked, target_stage, dto.kind, dto.proposalUrl ?? null, client) : { stageChange: null, stageNotChanged: null };
       return { activity: activityView(row), ...moved };
     });
     noteActivity({ target: deal?.number ?? lead.fullName, description: `Logged ${LABEL[dto.kind]} on ${deal?.number ?? `the lead ${lead.fullName}`}` });
     return result;
+  }
+
+  /**
+   * Module 16: a connected tool's item on the lead's timeline, inside the caller's transaction. The same rules as a
+   * logged contact apply: it moves an open deal forward only (the lead's open deal of the salesperson who did it, or its
+   * only open deal). A bounce and an email check are not contacts, so they move nothing. Null when the lead is archived.
+   * It records what happened: also on a do-not-contact lead (the block is on what a person logs as planned contact).
+   */
+  async recordFromTool(tx: Tx, entry: ToolActivityEntry): Promise<ToolActivityWritten | null> {
+    const live = await tx.$queryRaw<Array<{ owner_id: string; full_name: string; archived_at: Date | null }>>`
+      SELECT owner_id, full_name, archived_at FROM sales_leads WHERE id = ${entry.leadId}::uuid FOR SHARE`;
+    const lead = live[0];
+    if (!lead || lead.archived_at) return null;
+    const contact = entry.kind === 'email_sent' || entry.kind === 'reply' || entry.kind === 'call';
+    const open = contact
+      ? await tx.salesDeal.findMany({
+          where: { leadId: entry.leadId, archivedAt: null, stage: { notIn: ['won', 'lost'] } },
+          select: { id: true, ownerId: true },
+          orderBy: { createdAt: 'desc' },
+        })
+      : [];
+    const deal = open.find((d) => d.ownerId === entry.actorId) ?? (open.length === 1 ? open[0] : null);
+    const locked = deal ? await this.lockDeal(tx, deal.id) : null;
+    const row = await tx.salesActivity.create({
+      data: {
+        leadId: entry.leadId,
+        dealId: deal?.id ?? null,
+        actorId: entry.actorId,
+        kind: entry.kind,
+        source: entry.source,
+        externalId: entry.externalId,
+        occurredAt: entry.at,
+        summary: entry.summary,
+      },
+      select: { id: true },
+    });
+    if (contact) await this.touchLead(tx, entry.leadId, entry.kind, entry.at);
+    let stageChange: ToolActivityWritten['stageChange'] = null;
+    if (locked) {
+      const kind = entry.kind as LogSalesActivityData['kind'];
+      stageChange = (await this.moveForward(tx, entry.actorId, locked, stageFor({ kind }), kind, null, { ip: null, userAgent: null })).stageChange;
+    }
+    return { activityId: row.id, leadOwnerId: lead.owner_id, leadName: lead.full_name, stageChange };
   }
 
   // ---------------------------------------------------------------------------------------------------------- helpers
@@ -201,7 +264,7 @@ export class ActivitiesService {
   /** The forward-only move a logged activity brings, on the locked deal. */
   private async moveForward(
     tx: Tx,
-    actor: Actor,
+    actorId: string,
     deal: { id: string; number: string; stage: SalesDealStage; won_status: string; version: number },
     to: SalesDealStage | null,
     kind: LogSalesActivityData['kind'],
@@ -215,15 +278,15 @@ export class ActivitiesService {
     // A reply moves Contacted to Replied only: on a New deal it is kept, and the stage waits for the first contact.
     const from = SALES_ACTIVITY_MOVES_FROM[kind];
     if (forward && from && !from.includes(deal.stage)) return { stageChange: null, stageNotChanged: 'needs_contacted' };
-    const data: Prisma.SalesDealUncheckedUpdateManyInput = { version: { increment: 1 }, updatedBy: actor.id };
+    const data: Prisma.SalesDealUncheckedUpdateManyInput = { version: { increment: 1 }, updatedBy: actorId };
     if (proposalUrl) data.proposalUrl = proposalUrl;
     if (forward) data.stage = to;
     if (!forward && !proposalUrl) return { stageChange: null, stageNotChanged: 'not_forward' };
     const { count } = await tx.salesDeal.updateMany({ where: { id: deal.id, version: deal.version, wonStatus: 'none' }, data });
     if (!count) throw new Error('A locked deal changed under its lock');
     if (!forward) return { stageChange: null, stageNotChanged: 'not_forward' };
-    await tx.salesDealHistory.create({ data: { dealId: deal.id, event: 'stage_changed', fromStage: deal.stage, toStage: to, actorId: actor.id, note: 'Moved by a logged activity' } });
-    await this.audit.record({ actorId: actor.id, action: 'sales.deal.moved', targetType: 'sales_deal', targetId: deal.number, details: { from: deal.stage, to, by: 'activity' }, ...client }, tx);
+    await tx.salesDealHistory.create({ data: { dealId: deal.id, event: 'stage_changed', fromStage: deal.stage, toStage: to, actorId, note: 'Moved by a logged activity' } });
+    await this.audit.record({ actorId, action: 'sales.deal.moved', targetType: 'sales_deal', targetId: deal.number, details: { from: deal.stage, to, by: 'activity' }, ...client }, tx);
     return { stageChange: { from: deal.stage, to }, stageNotChanged: null };
   }
 }

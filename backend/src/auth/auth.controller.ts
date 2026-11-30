@@ -139,9 +139,9 @@ export class AuthController {
 
   @Post('password/change')
   @Authenticated()
-  @AllowIncomplete()
+  @AllowIncomplete() // only for the "choose a new password" step: the service refuses it at the "enter your code" step
   @HttpCode(200)
-  @ApiOperation({ summary: 'Change my password. Ends my sessions on every device and starts a fresh one here.' })
+  @ApiOperation({ summary: 'Change my password. Ends my sessions on every device and starts a fresh one here. Not while the 2FA code is still to come.' })
   async changePassword(
     @CurrentActor() actor: Actor,
     @CurrentSessionId() sessionId: string | null,
@@ -208,20 +208,22 @@ export class AuthController {
   @Post('employees/:empId/unlock')
   @RequirePermission('auth.unlock_account')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Unlock a locked account (someone above them in the reporting line, or HR)' })
-  async unlock(@CurrentActor() actor: Actor, @Param('empId') empId: string, @Body() body: AdminActionDto, @ClientInfo() client: RequestInfo) {
-    await this.auth.unlock(actor, empId, body.reason, client);
+  @ApiOperation({ summary: 'Unlock a locked account (someone above them in the reporting line, or HR). Needs a recent confirm-again.' })
+  async unlock(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Param('empId') empId: string, @Body() body: AdminActionDto, @ClientInfo() client: RequestInfo) {
+    await this.auth.unlock(actor, empId, body.reason, client, { sessionId });
     return { ok: true };
   }
 
   @Post('employees/:empId/force-logout')
   @RequirePermission('session.force_logout')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Log someone below me out on every device, at once' })
-  forceLogout(@CurrentActor() actor: Actor, @Param('empId') empId: string, @Body() body: AdminActionDto, @ClientInfo() client: RequestInfo) {
-    return this.auth.forceLogout(actor, empId, body.reason, client);
+  @ApiOperation({ summary: 'Log someone below me out on every device, at once. Needs a recent confirm-again.' })
+  forceLogout(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Param('empId') empId: string, @Body() body: AdminActionDto, @ClientInfo() client: RequestInfo) {
+    return this.auth.forceLogout(actor, sessionId, empId, body.reason, client);
   }
 
+  // No confirm-again here (yet): the live "Reset authenticator" dialog on the profile screen posts straight to this route
+  // and cannot answer a step_up_required refusal. Add StepUpService once that dialog asks for the confirm-again first.
   @Post('employees/:empId/reset-2fa')
   @RequirePermission('auth.reset_two_factor')
   @HttpCode(200)
@@ -233,8 +235,8 @@ export class AuthController {
   @Post('employees/:empId/temporary-password')
   @RequirePermission('auth.set_temporary_password')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Director or HR: set a temporary password for someone with no official email (shown once)' })
-  setTemporaryPassword(@CurrentActor() actor: Actor, @Param('empId') empId: string, @Body() body: AdminActionDto, @ClientInfo() client: RequestInfo) {
-    return this.auth.setTemporaryPassword(actor, empId, body.reason, client);
+  @ApiOperation({ summary: 'Director or HR: set a temporary password for someone with no official email (shown once). Needs a recent confirm-again.' })
+  setTemporaryPassword(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Param('empId') empId: string, @Body() body: AdminActionDto, @ClientInfo() client: RequestInfo) {
+    return this.auth.setTemporaryPassword(actor, sessionId, empId, body.reason, client);
   }
 }

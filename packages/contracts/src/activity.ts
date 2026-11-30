@@ -38,6 +38,7 @@ export const ACTIVITY_ACTIONS = [
   'bounce',
   'call',
   'email_check',
+  'browser',
 ] as const;
 export const activityActionSchema = z.enum(ACTIVITY_ACTIONS);
 export type ActivityActionName = z.infer<typeof activityActionSchema>;
@@ -111,6 +112,99 @@ export const screenViewRequestSchema = z
   })
   .strict();
 export type ScreenViewRequest = z.infer<typeof screenViewRequestSchema>;
+
+/**
+ * How the Aceva tab left the front: `tab` = another browser tab came up or the window was minimised (the page is hidden),
+ * `window` = the tab is still visible but another window or app has the keyboard focus. The browser never says WHICH tab
+ * or app: nothing outside Aceva is ever sent.
+ */
+export const AWAY_HOWS = ['tab', 'window'] as const;
+export type AwayHow = (typeof AWAY_HOWS)[number];
+
+const browserScreen = z.string().trim().min(1).max(120);
+const browserPath = z.string().trim().max(300).regex(/^\//, 'A page path starts with /');
+/** The label of a tab inside a screen (for example "Alerts" on Activity). Interface text only, never page content. */
+const browserSection = z.string().trim().min(1).max(60);
+
+/**
+ * The host name of the website that is in front, the way the address bar shows it ("github.com"): letters, digits, dots and
+ * dashes. A web address with a path, a query, a port or a scheme is refused, so a page title or a private link can never
+ * be stored by accident. Only the Aceva browser companion (an extension the person installs) can see it.
+ */
+export const siteHostSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(253)
+  .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, 'A site is only its host name, for example github.com');
+
+/**
+ * The name of the program that is in front on the computer, as the program calls itself ("Microsoft Excel", "Visual Studio
+ * Code"): letters, digits, spaces and a few marks. No path, no address, no window title: a value with a slash, a colon, an
+ * at sign or anything else outside that is refused, so a document name or an email subject cannot get into the NAME. (The
+ * window title travels separately, as `title`, and is cleaned.) Only the Windows helper of the browser companion can see it.
+ */
+export const appNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N} .,_+()&'-]*$/u, 'A program is only its name, for example Microsoft Excel');
+
+/** The longest window title that is kept (after cleaning). */
+export const WINDOW_TITLE_MAX = 150;
+
+/**
+ * Programs whose window titles are NEVER recorded: browsers (their window title is the page title, which the system promises
+ * never to record: the website's name is reported separately) and password managers. Matched against the program's name, on
+ * the server as well as in the Windows helper, so a modified helper cannot send them.
+ */
+const PRIVATE_TITLE_PROGRAMS = /\b(?:chrome|chromium|edge|firefox|brave|opera|vivaldi|safari|browser)\b|keepass|1password|bitwarden|lastpass|dashlane|enpass|nordpass|password/i;
+
+/**
+ * Makes a window title safe to keep: control characters become spaces, web links, email addresses and any number of eight or
+ * more digits (a phone, card or ID number; spaces and dashes inside it count) are replaced by [link], [email] and [number],
+ * spaces are collapsed, and the result is cut to WINDOW_TITLE_MAX. Null when nothing is left. This is the one rule the
+ * server applies to every title it receives; the Windows helper applies the same rule first.
+ */
+export function cleanWindowTitle(raw: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  let title = raw.replace(/[\u0000-\u001f\u007f-\u009f\u{2028}\u{2029}]/gu, ' ');
+  title = title.replace(/\b(?:https?|ftp|file):\/\/\S+|\bwww\.\S+/gi, '[link]');
+  title = title.replace(/[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;]+\.[^\s@<>()[\]"',;]+/g, '[email]');
+  title = title.replace(/\d(?:[ -]?\d){7,}/g, '[number]');
+  title = title.replace(/\s+/g, ' ').trim();
+  if (title.length > WINDOW_TITLE_MAX) title = title.slice(0, WINDOW_TITLE_MAX).trimEnd();
+  return title.length ? title : null;
+}
+
+/** The window title to keep for a program: cleaned, and none at all for browsers and password managers (or when there is no program). */
+export function usableWindowTitle(app: string | null, title: string | null | undefined): string | null {
+  if (app === null || title === null || title === undefined || PRIVATE_TITLE_PROGRAMS.test(app)) return null;
+  return cleanWindowTitle(title);
+}
+
+/**
+ * POST /activity/browser: what the browser tab is doing inside Aceva. Five kinds of signal; only labels, a duration, a
+ * site's host name or a program's name (no page content, no page title, no window title, no address path, no keystrokes):
+ *   away     the Aceva tab went to the background (after a few seconds, so a quick glance elsewhere is not recorded)
+ *   back     it came back to the front; `awaySeconds` is how long it was away
+ *   section  the person opened another tab inside the current screen
+ *   site     the browser companion says which website is in front now (`host`), or that none is (`host: null`: another
+ *            app, or a browser page that is not a website). `own` is the Aceva site itself.
+ *   app      the Windows helper of the companion says which program is in front now (`app`), or that none is
+ *            (`app: null`: the screen is locked, or a system window), and optionally the program's window `title` (the
+ *            server cleans it: see cleanWindowTitle, and drops it for browsers and password managers)
+ */
+export const browserSignalRequestSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('away'), how: z.enum(AWAY_HOWS), screen: browserScreen, path: browserPath.optional(), section: browserSection.optional() }).strict(),
+  z.object({ kind: z.literal('back'), awaySeconds: z.number().int().min(0).max(86_400), screen: browserScreen, path: browserPath.optional(), section: browserSection.optional() }).strict(),
+  z.object({ kind: z.literal('section'), section: browserSection, screen: browserScreen, path: browserPath.optional() }).strict(),
+  z.object({ kind: z.literal('site'), host: siteHostSchema.nullable(), own: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal('app'), app: appNameSchema.nullable(), title: z.string().max(500).optional() }).strict(),
+]);
+export type BrowserSignalRequest = z.infer<typeof browserSignalRequestSchema>;
 
 /**
  * GET /activity/events: activity search. Dates are days in Pakistan time (YYYY-MM-DD), both ends included. At most 2000
@@ -200,6 +294,16 @@ export interface OnlineSessionView {
   empId: string;
   since: string;
   currentScreen: string;
+  /** The tab open inside the current screen, when the screen has tabs and the person opened one. */
+  currentSection?: string;
+  /** Is the Aceva tab in front (default) or in the background? Only the browser's own report; never which other tab or app. */
+  tab?: 'front' | 'away';
+  /** When the Aceva tab went to the background (only with tab: away). */
+  awaySince?: string;
+  /** The website in front now, from the browser companion (host name only; `host: null` = another app or a browser page). Missing when the companion is not installed. */
+  site?: { host: string | null; own?: boolean; since: string };
+  /** The program in front now, from the Windows helper of the companion (its name only; `name: null` = the screen is locked or a system window). Missing without the helper. */
+  app?: { name: string | null; title?: string; since: string };
   state: 'active' | 'idle';
   device: string;
   city: string;
@@ -250,10 +354,29 @@ export interface AccountLockView {
   reason: string;
 }
 
+/** Where the browser tab spent the day (from its own signals). Time on screens is approximate: counted from one screen to the next, minus time away. */
+export interface BrowserDayView {
+  /** Minutes the Aceva tab was in the background (another tab or window in front). */
+  awayMinutes: number;
+  /** How many times it left the front. */
+  awayCount: number;
+  longestAwayMinutes: number;
+  /** Minutes in front per screen, most first. */
+  screens: Array<{ screen: string; minutes: number }>;
+  /** From the browser companion: minutes each website was in front (host name only), most first. `own` is the Aceva site. Missing without the companion. */
+  sites?: Array<{ host: string; minutes: number; own?: boolean }>;
+  /** From the companion: minutes another window or app, or a page that is not a website, was in front. */
+  elsewhereMinutes?: number;
+  /** From the Windows helper of the companion: minutes each program was in front (its name only), most first. Missing without the helper. */
+  apps?: Array<{ app: string; minutes: number; /** The window titles seen for this program (cleaned), longest first, at most 5. */ titles?: Array<{ title: string; minutes: number }> }>;
+}
+
 export interface TimelineResponse {
   summary?: DailySummaryView;
   /** null when the caller may see the person's daily summary but not the full timeline. */
   events: ActivityEventView[] | null;
+  /** The day's browser-tab picture (only with the full timeline, and only when the browser sent signals). */
+  browser?: BrowserDayView;
 }
 
 export interface MyActivityResponse {

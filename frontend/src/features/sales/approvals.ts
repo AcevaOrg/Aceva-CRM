@@ -3,6 +3,7 @@
  *  - won deals marked by a salesperson wait for the Director (sales manager);
  *  - commission lines wait for the Director, then go to payroll (plan §20).
  * The CEO / Founder / Owner sees both lists on the sales screens but approves nothing here.
+ * Mock mode only: with Module 15 live both kinds come from the server's approvals inbox, and this gives none.
  */
 import type { ApprovalItem, ApprovalProvider } from "@/features/approvals/types";
 import { isLive } from "@/lib/api/http";
@@ -36,7 +37,8 @@ export const salesApprovals: ApprovalProvider = {
           });
         });
     }
-    if (viewer.can("sales.commission_approve")) {
+    // Live (m15): commission lines also come from the server's inbox only; the demo lines are never shown.
+    if (viewer.can("sales.commission_approve") && !isLive("m15")) {
       commissionLines()
         .filter((c) => canDecideCommission(viewer, c))
         .forEach((c) =>
@@ -58,6 +60,7 @@ export const salesApprovals: ApprovalProvider = {
     return items;
   },
   decide: (item, decision, viewer, opts) => {
+    if (isLive("m15")) return; // decided on the server (features/approvals/api.ts)
     const me = viewer.employee.empId;
     const now = new Date().toISOString();
     if (item.type === "won_deal") {

@@ -170,7 +170,7 @@ export function seedAnnouncements(): Announcement[] {
     {
       id: "an2", title: "What the system records (tracking policy)", author: "ACV-0003", pinned: true, requiresAck: true, at: daysFromNow(-3, "09:30"),
       audience: { all: true, departmentIds: [] },
-      body: "We record logins, active and idle time inside the app, screens you open and changes you make. We never record your screen, keystrokes, camera, email text or personal accounts. You can see your own history any time under Activity.",
+      body: "We record logins, active and idle time inside the app, screens you open, whether the Aceva browser tab is in front or in the background, and changes you make. We never record your screen, keystrokes, camera, email text, personal accounts, or which other websites or apps you use. You can see your own history any time under Activity.",
       ackEmpIds: ["ACV-0001", "ACV-0003", "ACV-0004", "ACV-0006", "ACV-0007", "ACV-0008", "ACV-0010", "ACV-0011", "ACV-0014"],
     },
     {

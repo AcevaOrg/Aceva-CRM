@@ -15,8 +15,9 @@ import { useViewer } from "@/lib/auth/viewer";
 import { formatTime, formatWeekdayLong, isoDay } from "@/lib/dates";
 import { minutesToHours } from "@/lib/format";
 import { useTimeline } from "../hooks";
-import type { ActivityEvent, DailySummary } from "../types";
-import { ACTION_META, SourceChip } from "./activity-bits";
+import { groupEvents, type EventGroup } from "../group";
+import type { ActivityEvent, BrowserDay, DailySummary } from "../types";
+import { ACTION_META, CountBadge, SourceChip, TimesList } from "./activity-bits";
 
 /** One person, one day, in order (plan §8 "Employee timeline"). */
 export function TimelinePanel() {
@@ -59,6 +60,16 @@ export function TimelinePanel() {
                 {query.data.summary ? <SummaryBlock s={query.data.summary} /> : <p className="text-[13px] text-muted-foreground">No activity on this day.</p>}
               </CardContent>
             </Card>
+            {query.data.browser && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Browser and programs</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <BrowserDayBlock b={query.data.browser} />
+                </CardContent>
+              </Card>
+            )}
           </div>
           <Card>
             <CardHeader>
@@ -112,6 +123,105 @@ export function SummaryBlock({ s }: { s: DailySummary }) {
   );
 }
 
+/** Where the Aceva tab spent the day: time in the background, and about how long each screen was in front. */
+export function BrowserDayBlock({ b }: { b: BrowserDay }) {
+  const most = Math.max(1, ...b.screens.map((x) => x.minutes));
+  // A short absence rounds to 0 minutes: say "under 1 min" rather than "0m" next to "Times away: 1".
+  const away = (m: number) => (m === 0 && b.awayCount > 0 ? "under 1 min" : minutesToHours(m));
+  const durationLabel = (m: number) => (m === 0 ? "under 1 min" : minutesToHours(m));
+  const mostSite = Math.max(1, b.elsewhereMinutes ?? 0, ...(b.sites ?? []).map((x) => x.minutes));
+  const hasSites = Boolean(b.sites?.length || b.elsewhereMinutes);
+  const hasApps = Boolean(b.apps?.length);
+  const mostApp = Math.max(1, ...(b.apps ?? []).map((x) => x.minutes));
+  return (
+    <div className="grid gap-4">
+      <dl className="grid grid-cols-3 gap-x-4 gap-y-3 text-[13px]">
+        {[
+          ["Away from the tab", away(b.awayMinutes)],
+          ["Times away", String(b.awayCount)],
+          ["Longest away", away(b.longestAwayMinutes)],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <dt className="text-[11.5px] font-medium uppercase tracking-wider text-muted-foreground">{k}</dt>
+            <dd className="font-mono tabular">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {b.screens.length > 0 && (
+        <div>
+          <p className="mb-2 text-[11.5px] font-medium uppercase tracking-wider text-muted-foreground">Time on each screen (tab in front)</p>
+          <ul className="grid gap-1.5">
+            {b.screens.slice(0, 8).map((x) => (
+              <li key={x.screen} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3.5rem] items-center gap-2 text-[12.5px]">
+                <span className="truncate">{x.screen}</span>
+                <span className="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${x.screen}: ${minutesToHours(x.minutes)}`}>
+                  <span className="block h-full rounded-full bg-zone-control" style={{ width: `${Math.max(4, (x.minutes / most) * 100)}%` }} />
+                </span>
+                <span className="text-right font-mono tabular text-muted-foreground">{minutesToHours(x.minutes)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {hasSites && (
+        <div>
+          <p className="mb-2 text-[11.5px] font-medium uppercase tracking-wider text-muted-foreground">Websites in front (browser companion)</p>
+          <ul className="grid gap-1.5">
+            {(b.sites ?? []).slice(0, 8).map((x) => (
+              <li key={x.host} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_4.5rem] items-center gap-2 text-[12.5px]">
+                <span className="truncate">{x.own ? "Aceva" : x.host}</span>
+                <span className="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${x.own ? "Aceva" : x.host}: ${durationLabel(x.minutes)}`}>
+                  <span className={`block h-full rounded-full ${x.own ? "bg-zone-control" : "bg-warning"}`} style={{ width: `${Math.max(4, (x.minutes / mostSite) * 100)}%` }} />
+                </span>
+                <span className="text-right font-mono tabular text-muted-foreground">{durationLabel(x.minutes)}</span>
+              </li>
+            ))}
+            {b.elsewhereMinutes ? (
+              <li className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_4.5rem] items-center gap-2 text-[12.5px]">
+                <span className="truncate text-muted-foreground">Another app or browser page</span>
+                <span className="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Another app or browser page: ${durationLabel(b.elsewhereMinutes)}`}>
+                  <span className="block h-full rounded-full bg-muted-foreground/50" style={{ width: `${Math.max(4, (b.elsewhereMinutes / mostSite) * 100)}%` }} />
+                </span>
+                <span className="text-right font-mono tabular text-muted-foreground">{durationLabel(b.elsewhereMinutes)}</span>
+              </li>
+            ) : null}
+          </ul>
+        </div>
+      )}
+      {hasApps && (
+        <div>
+          <p className="mb-2 text-[11.5px] font-medium uppercase tracking-wider text-muted-foreground">Programs in front (Windows helper)</p>
+          <ul className="grid gap-1.5">
+            {(b.apps ?? []).slice(0, 8).map((x) => (
+              <li key={x.app} className="grid gap-1">
+                <div className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_4.5rem] items-center gap-2 text-[12.5px]">
+                  <span className="truncate">{x.app}</span>
+                  <span className="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${x.app}: ${durationLabel(x.minutes)}`}>
+                    <span className="block h-full rounded-full bg-zone-sales" style={{ width: `${Math.max(4, (x.minutes / mostApp) * 100)}%` }} />
+                  </span>
+                  <span className="text-right font-mono tabular text-muted-foreground">{durationLabel(x.minutes)}</span>
+                </div>
+                {x.titles?.map((t) => (
+                  <div key={t.title} className="grid grid-cols-[minmax(0,1fr)_4.5rem] gap-2 pl-4 text-[12px] text-muted-foreground">
+                    <span className="truncate" title={t.title}>{t.title}</span>
+                    <span className="text-right font-mono tabular">{durationLabel(t.minutes)}</span>
+                  </div>
+                ))}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[11.5px] text-muted-foreground">Program names and window titles come from the Windows helper on this person&apos;s computer. Email addresses, links and long numbers in a title are hidden, and browsers and password managers never have a title. Never the content of a window.</p>
+        </div>
+      )}
+      <p className="text-[11.5px] text-muted-foreground">
+        {hasSites
+          ? "Websites come from the Aceva browser companion on this person's computer. Only the site's name is recorded: never the page, its title or what was typed. Time is approximate."
+          : "Without the Aceva browser companion on this person's computer, the page can only report that the Aceva tab was in the background, not which site was in front. Time on screens is approximate."}
+      </p>
+    </div>
+  );
+}
+
 /** 08:00–20:00 strip: signed-in time in the zone colour, idle spans hatched. */
 function DayStrip({ s }: { s: DailySummary }) {
   const [now] = React.useState(() => Date.now());
@@ -153,14 +263,24 @@ function DayStrip({ s }: { s: DailySummary }) {
   );
 }
 
-export function eventItem(e: ActivityEvent): TimelineItem {
+/**
+ * One row of a list of activity. Something done several times that day is ONE row: "N times" next to its words, the time of
+ * the newest one on the right, and every time listed under it.
+ */
+export function eventItem(g: EventGroup): TimelineItem {
+  const e = g.event;
   const m = ACTION_META[e.action];
   const Icon = m.icon;
   return {
-    id: e.id,
+    id: g.id,
     icon: <Icon />,
     color: m.color,
-    title: e.description,
+    title: (
+      <>
+        {e.description}
+        <CountBadge count={g.count} />
+      </>
+    ),
     meta: (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         {m.label}{e.module !== m.label ? ` · ${e.module}` : ""}
@@ -177,8 +297,13 @@ export function eventItem(e: ActivityEvent): TimelineItem {
           </span>
         ))}
       </span>
+    ) : g.count > 1 ? (
+      <span className="text-[12.5px] text-muted-foreground">
+        <span className="font-medium text-foreground">{g.count} times</span> at <TimesList times={g.times} />
+      </span>
     ) : undefined,
-    time: formatTime(e.at),
+    // The newest time (a repeated item also lists every time under it).
+    time: g.count > 1 ? `last ${formatTime(e.at)}` : formatTime(e.at),
   };
 }
 
@@ -193,5 +318,6 @@ function buildItems(events: ActivityEvent[], s?: DailySummary): TimelineItem[] {
     time: formatTime(i.from),
     muted: true,
   }));
-  return [...events.map((e) => ({ ...eventItem(e), at: e.at })), ...idle].sort((a, b) => a.at.localeCompare(b.at));
+  // Repeats are one row each (see ../group.ts), placed at their newest time.
+  return [...groupEvents(events, "asc").map((g) => ({ ...eventItem(g), at: g.event.at })), ...idle].sort((a, b) => a.at.localeCompare(b.at));
 }

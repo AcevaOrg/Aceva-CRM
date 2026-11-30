@@ -529,8 +529,13 @@ export interface SalesPipelineSummaryView {
 export const SALES_MANUAL_ACTIVITY_KINDS = ['call', 'email_sent', 'reply', 'meeting', 'linkedin', 'whatsapp', 'fiverr', 'proposal', 'note'] as const;
 export const salesManualActivityKindSchema = z.enum(SALES_MANUAL_ACTIVITY_KINDS);
 export type SalesManualActivityKind = z.infer<typeof salesManualActivityKindSchema>;
-/** Every kind on the timeline: the manual ones and a completed follow-up (written by POST /sales/deals/:id/follow-up). */
-export const SALES_ACTIVITY_KINDS = [...SALES_MANUAL_ACTIVITY_KINDS, 'follow_up'] as const;
+/** Written only by Module 16 from a connected tool, never typed in by hand. */
+export const SALES_TOOL_ACTIVITY_KINDS = ['bounce', 'email_check'] as const;
+/**
+ * Every kind on the timeline: the manual ones, a completed follow-up (written by POST /sales/deals/:id/follow-up) and
+ * the two only a connected tool reports (Module 16).
+ */
+export const SALES_ACTIVITY_KINDS = [...SALES_MANUAL_ACTIVITY_KINDS, 'follow_up', ...SALES_TOOL_ACTIVITY_KINDS] as const;
 export type SalesActivityKind = (typeof SALES_ACTIVITY_KINDS)[number];
 
 /** Where an activity came from: typed in by hand, or (Module 16, later) a connected tool. Shown on every entry. */
@@ -862,7 +867,9 @@ export type DecideSalesWonExceptionRequest = z.infer<typeof decideSalesWonExcept
  * follow-ups done) and for each month (meetings booked, proposals sent and deals won)". "Manual daily log ... marked
  * self-reported." "Daily sales report: built automatically every night for each salesperson ... and compared with that
  * day's targets." Approved rules (decisions 10-16 and the M15.6 answers):
- *  - emails sent = hand-logged "email sent" activities until Module 16; emails checked is "not measured yet" (never 0);
+ *  - emails sent = what the connected tools counted (Module 16) plus hand-logged "email sent" activities the tools did
+ *    not count for that lead that day; emails checked is measured once MillionVerifier is connected, else "not measured
+ *    yet" (never 0);
  *  - a day is met only when every target that is set and measurable is met; unmeasured ones are left out and named; a day
  *    with no measurable target set has no result (null);
  *  - the deals-won target has an amount and a currency (USD or PKR); only deals in that currency count, others are shown
@@ -878,7 +885,10 @@ export type DecideSalesWonExceptionRequest = z.infer<typeof decideSalesWonExcept
 /** The daily target metrics, in the plan's order. */
 export const SALES_DAILY_METRICS = ['leadsAdded', 'emailsChecked', 'emailsSent', 'followUpsDone'] as const;
 export type SalesDailyMetric = (typeof SALES_DAILY_METRICS)[number];
-/** Metrics with no source yet: shown as "not measured yet", never as zero, and left out of "met" (Module 16 measures them). */
+/**
+ * Metrics only a connected tool can measure (Module 16: emails checked, through MillionVerifier). On a day without that
+ * tool they are shown as "not measured yet", never as zero, and left out of "met".
+ */
 export const SALES_UNMEASURED_METRICS = ['emailsChecked'] as const satisfies readonly SalesDailyMetric[];
 /** The monthly target metrics. */
 export const SALES_MONTHLY_METRICS = ['meetingsBooked', 'proposalsSent', 'wonValue'] as const;

@@ -284,6 +284,42 @@ export interface ApproveHireResponse {
   welcomeEmailSent: boolean;
 }
 
+// ---------- login accounts (the Accounts screen) ----------
+
+/**
+ * Where a login account stands: `new` = created by the Director and nobody has signed in yet, `active` = in use,
+ * `locked` = locked (too many wrong passwords, or by a manager), `disabled` = the person left and the login is closed.
+ */
+export const LOGIN_ACCOUNT_STATUSES = ['new', 'active', 'locked', 'disabled'] as const;
+export type LoginAccountStatus = (typeof LOGIN_ACCOUNT_STATUSES)[number];
+
+/**
+ * One employee's login account, for the Director and the CEO / Founder / Owner (GET /accounts). Never carries a password,
+ * a hash or a temporary password: only where the account stands.
+ */
+export interface LoginAccountView {
+  empId: string;
+  name: string;
+  designation: string;
+  departmentId: string;
+  level: number;
+  roleKey: string;
+  officialEmail: string | null;
+  /** The person's employment: active, on notice, or left. */
+  employment: 'active' | 'on_notice' | 'left';
+  status: LoginAccountStatus;
+  /** True while the person still has a temporary password and must choose their own at the next sign-in. */
+  mustChangePassword: boolean;
+  /** `reset_required`: the authenticator was reset and a fresh one must be set up at the next sign-in. */
+  twoFactor: 'on' | 'off' | 'reset_required';
+  lastSignInAt: string | null;
+  lockedAt: string | null;
+  /** When the account was created. */
+  createdAt: string;
+  /** The Emp-ID of whoever created it (the Director), when known. */
+  createdBy: string | null;
+}
+
 export interface OffboardResponse {
   empId: string;
   lastWorkingDay: string;

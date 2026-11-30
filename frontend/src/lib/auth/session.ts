@@ -26,13 +26,15 @@ interface DayCheck {
   out?: string;
 }
 
-/** Live mode: who the server says is signed in (no tokens). Lets people hired after the demo roster use the app. */
+/** Live mode: who the server says is signed in (no tokens). The viewer is built from this, never from the demo roster. */
 export interface LiveMe {
   empId: string;
   name: string;
   level: number;
   roleKey: string;
   duties: string[];
+  /** The server's effective permissions (role plus duties). */
+  permissions: string[];
 }
 
 interface SessionState {
@@ -133,11 +135,11 @@ export const useSession = create<SessionState>()(
       },
       signOut: () => {
         endServerSession({});
-        set({ empId: null, stage: "signed_out", signedInAt: null });
+        set({ empId: null, liveMe: null, stage: "signed_out", signedInAt: null });
       },
       signOutIdle: (financeScreen) => {
         endServerSession({ reason: "idle_timeout", financeScreen });
-        set({ empId: null, stage: "signed_out", signedInAt: null });
+        set({ empId: null, liveMe: null, stage: "signed_out", signedInAt: null });
       },
       checkIn: () => {
         const { empId, checks } = get();

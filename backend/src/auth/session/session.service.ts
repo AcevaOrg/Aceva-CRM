@@ -141,6 +141,17 @@ export class SessionService {
     if (!session) session = await this.restoreFromDatabase(tokenHash);
     if (!session) return { ok: false, reason: 'invalid' };
 
+    // A failed cache deletion or an in-flight request can leave a revoked session
+    // in Redis. Check the permanent record even for requests that do not touch it.
+    const live = await this.prisma.session.findFirst({
+      where: { id: session.id, tokenHash, revokedAt: null },
+      select: { id: true },
+    });
+    if (!live) {
+      await this.store.delete(tokenHash);
+      return { ok: false, reason: 'invalid' };
+    }
+
     const touch = options.touch !== false;
     const idleLimit = touch
       ? options.financeScreen ? FINANCE_IDLE_LIMIT_MS : IDLE_LIMIT_MS
@@ -173,7 +184,7 @@ export class SessionService {
   }
 
   private async endIfExpired(session: CachedSession, now: number, idleLimit: number): Promise<SessionCheck | null> {
-    if (now > session.absoluteExpiresAt) {
+    if (now >= session.absoluteExpiresAt) {
       await this.end(session.id, 'max_duration');
       return { ok: false, reason: 'expired' };
     }

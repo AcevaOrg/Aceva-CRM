@@ -1,0 +1,21 @@
+[Unit]
+Description=Aceva API
+After=network-online.target redis-server.service clamav-daemon.service
+Wants=network-online.target
+
+[Service]
+User=aceva-api
+Group=aceva-api
+WorkingDirectory=/home/aceva/Aceva-CRM/backend
+EnvironmentFile=/etc/aceva/api.env
+ExecStart=/opt/aceva-node24/bin/node dist/main.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/aceva/files
+
+[Install]
+WantedBy=multi-user.target

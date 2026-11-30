@@ -23,6 +23,7 @@ import { isUniqueViolation, withDbRules } from '../common/db-rules';
 import { dec, money, round2 } from '../common/money';
 import { dayOf, dbDate, firstDayOfMonth, lastDayOfMonth, monthOf, pkDate } from '../common/pakistan-time';
 import { OutboxService } from '../events/outbox.service';
+import { startsLikeFormula } from '../finance/finance-export.service';
 import { LedgerPostingPort, SYSTEM_ACCOUNT_ROLES, type SystemEntryLine, type SystemEntryResult } from '../finance/ledger-posting.port';
 import type { PayrollLine, PayrollRun, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -726,10 +727,10 @@ function lineView(
   };
 }
 
-/** A CSV cell: quoted when needed; a leading formula character is neutralised (CSV injection). */
+/** A CSV cell: quoted when needed; a value that could run as a formula is neutralised (CSV injection, startsLikeFormula). */
 function csvCell(value: string): string {
   let v = value;
-  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+  if (startsLikeFormula(v)) v = `'${v}`;
   return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
