@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Clock } from '../common/clock';
+import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+
+type Db = PrismaService | Prisma.TransactionClient;
 
 /** Too many failed logins from one internet address: first slow down, then block for a while. */
 export const SLOW_AFTER_FAILURES = 5; // within SLOW_WINDOW_MS
@@ -62,8 +65,9 @@ export class LoginThrottleService {
     return { blocked: false, delayMs };
   }
 
-  async record(attempt: AttemptRecord): Promise<void> {
-    await this.prisma.loginAttempt.create({
+  /** Pass `db` to write the attempt in the same transaction as the check it belongs to. */
+  async record(attempt: AttemptRecord, db: Db = this.prisma): Promise<void> {
+    await db.loginAttempt.create({
       data: {
         empIdAttempted: attempt.empIdAttempted.slice(0, 40),
         employeeId: attempt.employeeId,
@@ -76,14 +80,30 @@ export class LoginThrottleService {
     });
   }
 
-  /** Wrong authenticator codes for one person in the last 15 minutes. */
-  async recentTwoFactorFailures(employeeId: string): Promise<number> {
-    return this.prisma.loginAttempt.count({
+  /** Wrong authenticator codes (and wrong "confirm again" answers) for one person in the last 15 minutes. */
+  async recentTwoFactorFailures(employeeId: string, db: Db = this.prisma): Promise<number> {
+    return db.loginAttempt.count({
       where: {
         employeeId,
         failureReason: 'two_factor_failed',
         createdAt: { gte: new Date(this.clock.now().getTime() - BLOCK_WINDOW_MS) },
       },
     });
+  }
+
+  /**
+   * Seconds until this person may give an authenticator code again: 0 while fewer than `limit` wrong answers were
+   * recorded in the last 15 minutes, otherwise until the oldest of the last `limit` is 15 minutes old.
+   */
+  async twoFactorRetryAfterSec(employeeId: string, limit: number): Promise<number> {
+    const now = this.clock.now().getTime();
+    const failures = await this.prisma.loginAttempt.findMany({
+      where: { employeeId, failureReason: 'two_factor_failed', createdAt: { gte: new Date(now - BLOCK_WINDOW_MS) } },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      select: { createdAt: true },
+    });
+    if (failures.length < limit) return 0;
+    return Math.max(1, Math.ceil((failures[limit - 1].createdAt.getTime() + BLOCK_WINDOW_MS - now) / 1000));
   }
 }

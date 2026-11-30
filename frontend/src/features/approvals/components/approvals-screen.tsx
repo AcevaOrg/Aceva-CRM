@@ -141,15 +141,25 @@ function ApprovalRow({ item }: { item: ApprovalItem }) {
         <p className="text-[11.5px] text-muted-foreground">waiting {formatRelative(item.createdAt).replace(" ago", "")}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <Button size="sm" variant="outline" onClick={reject} disabled={busy}>
-          <X /> {item.rejectLabel ?? "Reject"}
-        </Button>
-        {item.needsRating ? (
-          <ReviewApprove item={item} busy={busy} onApprove={(r) => approve(r)} />
-        ) : (
-          <Button size="sm" onClick={() => approve()} loading={busy}>
-            {item.needsStepUp ? <Lock /> : <Check />} {item.approveLabel ?? "Approve"}
+        {item.decideOnPage ? (
+          <Button size="sm" asChild>
+            <Link href={item.href}>
+              <Lock /> Open to decide
+            </Link>
           </Button>
+        ) : (
+          <>
+            <Button size="sm" variant="outline" onClick={reject} disabled={busy}>
+              <X /> {item.rejectLabel ?? "Reject"}
+            </Button>
+            {item.needsRating ? (
+              <ReviewApprove item={item} busy={busy} onApprove={(r) => approve(r)} />
+            ) : (
+              <Button size="sm" onClick={() => approve()} loading={busy}>
+                {item.needsStepUp ? <Lock /> : <Check />} {item.approveLabel ?? "Approve"}
+              </Button>
+            )}
+          </>
         )}
       </div>
     </li>

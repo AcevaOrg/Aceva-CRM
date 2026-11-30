@@ -300,9 +300,10 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
     const sessionIds = sessions.map((s) => s.id);
     const [beats, uses, events] = await Promise.all([
       sessionIds.length ? this.prisma.activityHeartbeat.findMany({ where: { sessionId: { in: sessionIds } }, select: { sessionId: true, at: true, active: true } }) : [],
-      // What the person did in a session (screens, actions, refused attempts) is use too. Logins and logouts are not.
+      // What the person did in a session (screens, actions, refused attempts) is use too. Logins and logouts are not, and
+      // neither are browser-tab signals (the tab left the front, came back): the heartbeat says whether the mouse or keyboard was used.
       sessionIds.length
-        ? this.prisma.activityEvent.findMany({ where: { sessionId: { in: sessionIds }, action: { notIn: ['login', 'logout'] } }, select: { sessionId: true, occurredAt: true } })
+        ? this.prisma.activityEvent.findMany({ where: { sessionId: { in: sessionIds }, action: { notIn: ['login', 'logout', 'browser'] } }, select: { sessionId: true, occurredAt: true } })
         : [],
       this.prisma.activityEvent.findMany({
         where: { employeeId: { in: employeeIds }, occurredAt: { gte: from, lt: to } },

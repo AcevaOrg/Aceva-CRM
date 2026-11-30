@@ -67,6 +67,15 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
 
 export const TOOL_ORDER: ToolId[] = ["apollo", "millionverifier", "mailboxes", "salesforce"];
 
+/** What one synced item records. */
+export const ACTIVITY_KIND_TEXT: Record<UnmatchedItem["kind"], string> = {
+  email_sent: "Email sent",
+  reply: "Reply received",
+  bounce: "Email bounced",
+  call: "Call made",
+  email_check: "Email checked",
+};
+
 export const BOUNCE_LIMIT_PCT = 3;
 
 export const rate = (part: number, total: number) => (total > 0 ? (part / total) * 100 : 0);
@@ -96,7 +105,7 @@ export function buildAlerts(connections: ToolConnection[], mailboxes: MailboxSta
   const alerts: IntegrationAlert[] = [];
   for (const c of connections) {
     if (c.status === "failing" && c.failingSince && Date.now() - new Date(c.failingSince).getTime() > 60 * 60_000)
-      alerts.push({ id: `fail_${c.tool}`, tool: c.tool, severity: "danger", title: `${TOOL_META[c.tool].name} has been failing for over an hour`, detail: c.lastError ?? "Check the key and the tool's status page." });
+      alerts.push({ id: `fail_${c.tool}`, tool: c.tool, kind: "failing", severity: "danger", title: `${TOOL_META[c.tool].name} has been failing for over an hour`, detail: c.lastError ?? "Check the key and the tool's status page." });
     if (c.tool === "millionverifier" && c.creditsLeft !== undefined && c.creditAlertAt !== undefined && c.creditsLeft <= c.creditAlertAt * 1.5)
       alerts.push({
         id: "mv_credits",
@@ -113,7 +122,7 @@ export function buildAlerts(connections: ToolConnection[], mailboxes: MailboxSta
   }
   for (const name of unmatchedUsers) {
     const n = unmatched.filter((u) => u.userName === name).length;
-    alerts.push({ id: `unmatched_${name}`, tool: "apollo", severity: "warning", title: `New Apollo user not linked: ${name}`, detail: `${n} item${n === 1 ? "" : "s"} waiting and not counted for anyone until linked to an Emp-ID.` });
+    alerts.push({ id: `unmatched_${name}`, tool: "apollo", kind: "unlinked_user", severity: "warning", title: `New Apollo user not linked: ${name}`, detail: `${n} item${n === 1 ? "" : "s"} waiting and not counted for anyone until linked to an Emp-ID.` });
   }
   return alerts;
 }

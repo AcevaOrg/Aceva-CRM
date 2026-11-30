@@ -169,7 +169,9 @@ test('ordinary staff opening Tasks and Performance leave no blocked attempts', a
   const events = (await res.json()) as Array<{ at: string; description: string; target?: string }>;
   // Earlier tests in this file make the developer try forbidden things on purpose (such as assigning a task);
   // only the window of this test counts.
-  const fresh = events.filter((e) => new Date(e.at).getTime() >= startedAt - 1_000);
+  // No grace before the start: an event carries the time of its request, and the earlier forbidden attempt can be less
+  // than a second old when the tests run quickly.
+  const fresh = events.filter((e) => new Date(e.at).getTime() >= startedAt);
   expect(fresh, 'opening Tasks or Performance must not request anything the server refuses').toEqual([]);
 });
 

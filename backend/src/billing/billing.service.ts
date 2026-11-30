@@ -28,10 +28,11 @@ import { addDays, dayOf, dbDate, monthOf, pkDate } from '../common/pakistan-time
 import { OutboxService } from '../events/outbox.service';
 import { badRequest, conflict, notFound } from '../finance/finance-errors';
 import { csvCell } from '../finance/finance-export.service';
+import type { DailyFailure } from './billing-failures';
 import { FinanceDocumentsService } from '../finance/finance-documents.service';
 import { shownStatus } from '../finance/finance-views';
 import { InvoiceLifecycleService, type InvoiceLineInput } from '../finance/invoice-lifecycle.service';
-import { LedgerQueryService } from '../finance/ledger-query.service';
+import { entryStandings, LedgerQueryService } from '../finance/ledger-query.service';
 import { MasterDataService } from '../finance/master-data.service';
 import type { BillingPeriod, Prisma } from '../generated/prisma/client';
 import { NotificationService } from '../notifications/notification.service';
@@ -45,6 +46,9 @@ type Db = Tx | PrismaService;
 export const BILLING_SETTINGS = 'billing';
 /** At most this many recurring periods are created for one rule in one run (a server that was down catches up slowly). */
 const MAX_PERIODS_PER_RUN = 12;
+/** Why a reminder was skipped for a payment: these come back if the receipt is later reversed (reopenAfterReversal). */
+export const ALREADY_PAID = 'Already paid';
+export const PAYMENT_WAITS = 'A payment is recorded and waits for approval';
 
 const invoiceInclude = { party: { select: { name: true } }, lines: { orderBy: { lineNo: 'asc' } }, recurringRule: { select: { period: true } } } as const satisfies Prisma.InvoiceInclude;
 type InvoiceRow = Prisma.InvoiceGetPayload<{ include: typeof invoiceInclude }>;
@@ -439,6 +443,22 @@ export class BillingService {
     await tx.billingCustomerEmail.updateMany({ where: { invoiceId, status: 'pending' }, data: { status: 'skipped', note: reason } });
   }
 
+  /**
+   * An approved reversing entry took a receipt back and the invoice is open again: "invoice paid" can be sent again when it
+   * is really paid, and the reminders still ahead that a payment had stopped come back (as after a restore, the ones whose
+   * day passed stay skipped; one whose client email was already queued is left as it is).
+   */
+  async reopenAfterReversal(tx: Tx, invoice: { id: string; number: string }, reversalNumber: string): Promise<void> {
+    const { count: wasPaid } = await tx.invoice.updateMany({ where: { id: invoice.id, paidEventAt: { not: null } }, data: { paidEventAt: null } });
+    const { count: restored } = await tx.invoiceReminder.updateMany({
+      where: { invoiceId: invoice.id, status: 'skipped', reason: { in: [ALREADY_PAID, PAYMENT_WAITS] }, customerEmailId: null, scheduledFor: { gte: dbDate(this.today()) } },
+      data: { status: 'scheduled', reason: null },
+    });
+    if (wasPaid || restored) {
+      await this.audit.record({ actorId: null, action: 'billing.invoice.reopened', targetType: 'invoice', targetId: invoice.number, details: { reversal: reversalNumber, wasPaid: wasPaid > 0, remindersRestored: restored } }, tx);
+    }
+  }
+
   async restoreInvoice(actor: Actor, id: string, client: RequestInfo): Promise<BillingInvoiceDetailView> {
     await withDbRules(() =>
       this.prisma.$transaction(async (tx) => {
@@ -539,8 +559,14 @@ export class BillingService {
     const s = await this.settingsValue();
     const invoices = await this.prisma.invoice.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, status: 'issued' }, select: { id: true, partyId: true, total: true } });
     const alloc = await this.ledger.allocationTotals('invoice', invoices.map((i) => i.id));
-    const lastPayments = await this.prisma.payment.groupBy({ by: ['partyId'], where: { direction: 'received', partyId: { in: parties.map((p) => p.id) } }, _max: { paymentDate: true } });
-    const last = new Map(lastPayments.map((p) => [p.partyId, p._max.paymentDate]));
+    // The latest receipt of each client, leaving out the ones that were rejected or reversed.
+    const receipts = await this.prisma.payment.findMany({ where: { direction: 'received', partyId: { in: parties.map((p) => p.id) } }, select: { partyId: true, paymentDate: true, journalEntryId: true }, orderBy: { paymentDate: 'desc' } });
+    const standings = await entryStandings(this.prisma, receipts.map((r) => r.journalEntryId).filter((x): x is string => !!x));
+    const last = new Map<string, Date>();
+    for (const r of receipts) {
+      const standing = standings.get(r.journalEntryId ?? '')?.standing;
+      if (standing !== 'rejected' && standing !== 'reversed' && !last.has(r.partyId)) last.set(r.partyId, r.paymentDate);
+    }
     return parties.map((p) => {
       const mine = invoices.filter((i) => i.partyId === p.id);
       const billed = sum(mine.map((i) => dec(i.total)));
@@ -614,11 +640,10 @@ export class BillingService {
       where: { invoiceId: { not: null }, payment: { direction: 'received', paymentDate: { gte: dbDate(`${months[0]}-01`) } } },
       select: { amount: true, payment: { select: { paymentDate: true, exchangeRate: true, journalEntryId: true } } },
     });
-    const postedIds = new Set(
-      (await this.prisma.journalEntry.findMany({ where: { id: { in: received.map((r) => r.payment.journalEntryId!).filter(Boolean) }, status: 'posted' }, select: { id: true } })).map((e) => e.id),
-    );
+    // A reversed receipt was never collected: it leaves the month of its payment date, whenever it was reversed.
+    const standings = await entryStandings(this.prisma, received.map((r) => r.payment.journalEntryId!).filter(Boolean));
     const collectedIn = (m: string) =>
-      sum(received.filter((r) => postedIds.has(r.payment.journalEntryId ?? '') && monthOf(dayOf(r.payment.paymentDate)) === m).map((r) => round2(dec(r.amount).times(r.payment.exchangeRate))));
+      sum(received.filter((r) => standings.get(r.payment.journalEntryId ?? '')?.standing === 'posted' && monthOf(dayOf(r.payment.paymentDate)) === m).map((r) => round2(dec(r.amount).times(r.payment.exchangeRate))));
     const billedIn = (m: string) => sum(live.filter((v) => monthOf(v.issueDate) === m).map((v) => base(v, v.total)));
     const rate = await this.prisma.exchangeRate.findFirst({ where: { currency: 'USD' }, orderBy: { rateDate: 'desc' } });
     const s = await this.settingsValue();
@@ -678,68 +703,76 @@ export class BillingService {
 
   /**
    * Daily job, step 1: each active rule whose next period has started gets one draft for that period (unique per rule and
-   * period start, so a re-run or a second server adds nothing) and the assigned person is told to check it.
+   * period start, so a re-run or a second server adds nothing) and the assigned person is told to check it. A rule that
+   * fails (for example, its client was archived) is added to `failures` and stays on its period, so a later run tries it
+   * again; the other rules are still billed.
    */
-  async generateRecurring(day: string): Promise<number> {
+  async generateRecurring(day: string, failures: DailyFailure[]): Promise<number> {
     let created = 0;
-    const due = await this.prisma.recurringBillingRule.findMany({ where: { status: 'active', nextPeriodStart: { lte: dbDate(day) } }, select: { id: true } });
-    for (const { id } of due) {
-      for (let i = 0; i < MAX_PERIODS_PER_RUN; i++) {
-        const made = await withDbRules(() =>
-          this.prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT id FROM recurring_billing_rules WHERE id = ${id}::uuid FOR UPDATE`;
-            const rule = await tx.recurringBillingRule.findUniqueOrThrow({ where: { id } });
-            const start = dayOf(rule.nextPeriodStart);
-            if (rule.status !== 'active' || start > day) return 'stop' as const;
-            const end = rule.endDate ? dayOf(rule.endDate) : null;
-            if (end && start > end) {
-              await tx.recurringBillingRule.update({ where: { id }, data: { status: 'ended', endedAt: this.clock.now(), endReason: 'The last period was billed' } });
-              return 'stop' as const;
-            }
-            const next = periodAfter(dayOf(rule.startDate), start, rule.period);
-            let periodEnd = addDays(next, -1);
-            if (end && end < periodEnd) periodEnd = end;
-            const exists = await tx.invoice.findFirst({ where: { recurringRuleId: id, periodStart: dbDate(start) }, select: { id: true } });
-            let draftId = exists?.id ?? null;
-            if (!exists) {
-              const draft = await this.lifecycle.createDraftTx(
-                tx,
-                null,
-                {
-                  partyId: rule.partyId,
-                  kind: rule.kind,
-                  issueDate: start,
-                  termsDays: rule.termsDays,
-                  currency: rule.currency,
-                  notes: rule.notes,
-                  lines: rule.lines as unknown as InvoiceLineInput[],
-                  periodStart: start,
-                  periodEnd,
-                  recurringRuleId: id,
-                  reminderOffsets: rule.reminderOffsets,
-                  assignedToId: rule.assignedToId,
-                },
-                {},
-              );
-              draftId = draft.id;
-              if (rule.assignedToId) {
-                await this.notifications.create(tx, {
-                  recipientId: rule.assignedToId,
-                  type: 'invoice_draft_ready',
-                  title: 'A recurring invoice is ready to check',
-                  body: `The ${rule.kind === 'rental' ? 'rental' : 'recurring'} invoice for ${start} to ${periodEnd} was created as a draft. Check it and issue it.`,
-                  link: `/billing/invoices/${draft.id}`,
-                  dedupeKey: `recurring:${id}:${start}`,
-                });
+    const due = await this.prisma.recurringBillingRule.findMany({ where: { status: 'active', nextPeriodStart: { lte: dbDate(day) } }, select: { id: true, nextPeriodStart: true, party: { select: { name: true } } }, orderBy: { createdAt: 'asc' } });
+    for (const { id, nextPeriodStart: firstStart, party } of due) {
+      let attempted = dayOf(firstStart); // the period start being billed, for the failure report
+      try {
+        for (let i = 0; i < MAX_PERIODS_PER_RUN; i++) {
+          const made = await withDbRules(() =>
+            this.prisma.$transaction(async (tx) => {
+              await tx.$queryRaw`SELECT id FROM recurring_billing_rules WHERE id = ${id}::uuid FOR UPDATE`;
+              const rule = await tx.recurringBillingRule.findUniqueOrThrow({ where: { id } });
+              const start = dayOf(rule.nextPeriodStart);
+              attempted = start;
+              if (rule.status !== 'active' || start > day) return 'stop' as const;
+              const end = rule.endDate ? dayOf(rule.endDate) : null;
+              if (end && start > end) {
+                await tx.recurringBillingRule.update({ where: { id }, data: { status: 'ended', endedAt: this.clock.now(), endReason: 'The last period was billed' } });
+                return 'stop' as const;
               }
-            }
-            const ended = !!end && next > end;
-            await tx.recurringBillingRule.update({ where: { id }, data: { nextPeriodStart: dbDate(next), ...(ended ? { status: 'ended', endedAt: this.clock.now(), endReason: 'The last period was billed' } : {}) } });
-            return draftId && !exists ? ('created' as const) : ('advanced' as const);
-          }),
-        );
-        if (made === 'stop') break;
-        if (made === 'created') created++;
+              const next = periodAfter(dayOf(rule.startDate), start, rule.period);
+              let periodEnd = addDays(next, -1);
+              if (end && end < periodEnd) periodEnd = end;
+              const exists = await tx.invoice.findFirst({ where: { recurringRuleId: id, periodStart: dbDate(start) }, select: { id: true } });
+              let draftId = exists?.id ?? null;
+              if (!exists) {
+                const draft = await this.lifecycle.createDraftTx(
+                  tx,
+                  null,
+                  {
+                    partyId: rule.partyId,
+                    kind: rule.kind,
+                    issueDate: start,
+                    termsDays: rule.termsDays,
+                    currency: rule.currency,
+                    notes: rule.notes,
+                    lines: rule.lines as unknown as InvoiceLineInput[],
+                    periodStart: start,
+                    periodEnd,
+                    recurringRuleId: id,
+                    reminderOffsets: rule.reminderOffsets,
+                    assignedToId: rule.assignedToId,
+                  },
+                  {},
+                );
+                draftId = draft.id;
+                if (rule.assignedToId) {
+                  await this.notifications.create(tx, {
+                    recipientId: rule.assignedToId,
+                    type: 'invoice_draft_ready',
+                    title: 'A recurring invoice is ready to check',
+                    body: `The ${rule.kind === 'rental' ? 'rental' : 'recurring'} invoice for ${start} to ${periodEnd} was created as a draft. Check it and issue it.`,
+                    link: `/billing/invoices/${draft.id}`,
+                    dedupeKey: `recurring:${id}:${start}`,
+                  });
+                }
+              }
+              const ended = !!end && next > end;
+              await tx.recurringBillingRule.update({ where: { id }, data: { nextPeriodStart: dbDate(next), ...(ended ? { status: 'ended', endedAt: this.clock.now(), endReason: 'The last period was billed' } : {}) } });
+              return draftId && !exists ? ('created' as const) : ('advanced' as const);
+            }),
+          );
+          if (made === 'stop') break;
+          if (made === 'created') created++;
+        }
+      } catch (error) {
+        failures.push({ step: 'recurring', targetType: 'recurring_billing_rule', targetId: id, key: attempted, what: `the recurring invoice of ${party.name} for the period starting ${attempted}`, error });
       }
     }
     return created;

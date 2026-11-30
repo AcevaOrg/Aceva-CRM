@@ -126,6 +126,8 @@ enum ActivityAction {
   bounce
   call
   email_check
+  /// What the browser tab does inside Aceva: it went to the background, came back, or another tab of the screen was opened.
+  browser
 
   @@map("activity_action")
 }
@@ -589,6 +591,12 @@ model Employee {
   salesImportsMade        SalesImportBatch[]        @relation("SalesImportCreatedBy")
   salesImportsOwned       SalesImportBatch[]        @relation("SalesImportOwner")
   salesLeadsArchived      SalesLeadArchive[]
+  integrationsConnected   IntegrationConnection[]   @relation("IntegrationConnectedBy")
+  integrationLinks        IntegrationUserLink[]     @relation("IntegrationLinkEmployee")
+  integrationItems        IntegrationItem[]         @relation("IntegrationItemEmployee")
+  integrationEmailChecks  IntegrationEmailCheck[]   @relation("IntegrationEmailCheckedBy")
+  integrationFlagsRaised  IntegrationCountFlag[]    @relation("IntegrationFlagRaiser")
+  integrationFlagsDecided IntegrationCountFlag[]    @relation("IntegrationFlagDecider")
   salesReassignIssues     SalesReassignmentIssue[]  @relation("SalesReassignLeaver")
   salesReassignResolved   SalesReassignmentIssue[]  @relation("SalesReassignResolvedTo")
   salesWonExceptionsMade  SalesWonException[]       @relation("SalesWonExceptionDecider")
@@ -3719,6 +3727,8 @@ model SalesLead {
   importBatch SalesImportBatch? @relation(fields: [importBatchId], references: [id])
   dncEntries  SalesDncEntry[]
   archives    SalesLeadArchive[]
+  integrationItems IntegrationItem[]
+  emailChecks      IntegrationEmailCheck[]
 
   @@index([ownerId])
   @@index([companyId])
@@ -3866,6 +3876,9 @@ enum SalesActivityKind {
   proposal
   note
   follow_up
+  /// The last two are written only by Module 16 from a connected tool.
+  bounce
+  email_check
 
   @@map("sales_activity_kind")
 }
@@ -3893,6 +3906,7 @@ model SalesActivity {
   lead  SalesLead  @relation(fields: [leadId], references: [id])
   deal  SalesDeal? @relation(fields: [dealId], references: [id])
   actor Employee?  @relation(fields: [actorId], references: [id])
+  integrationItems IntegrationItem[]
 
   @@index([leadId, occurredAt])
   @@index([dealId, occurredAt])
@@ -4352,4 +4366,241 @@ model SalesCommissionLineEvent {
 
   @@index([lineId, at])
   @@map("sales_commission_line_events")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Module 16: sales tool integrations (plan section 21). Rules that Prisma cannot express are in the migration.
+
+/// One row per connectable tool (apollo, millionverifier, mailboxes). The API key is stored only as AES-256-GCM text.
+model IntegrationConnection {
+  tool          String    @id
+  secretEnc     String?   @map("secret_enc")
+  keyLast4      String?   @map("key_last4")
+  keySetAt      DateTime? @map("key_set_at") @db.Timestamptz(3)
+  keySetById    String?   @map("key_set_by") @db.Uuid
+  testedAt      DateTime? @map("tested_at") @db.Timestamptz(3)
+  enabled       Boolean   @default(false)
+  paused        Boolean   @default(false)
+  syncEveryMin  Int       @default(15) @map("sync_every_min")
+  /// When it was first turned on, and the first Pakistan day whose items are read (nothing older is ever pulled).
+  connectedAt   DateTime? @map("connected_at") @db.Timestamptz(3)
+  connectedById String?   @map("connected_by") @db.Uuid
+  syncFrom      DateTime? @map("sync_from") @db.Date
+  lastSuccessAt DateTime? @map("last_success_at") @db.Timestamptz(3)
+  failingSince  DateTime? @map("failing_since") @db.Timestamptz(3)
+  lastError     String?   @map("last_error")
+  /// Failed tries in a row (0 = the last sync was fine). Retries after 1, 5 and 15 minutes.
+  attempt       Int       @default(0)
+  nextSyncAt    DateTime? @map("next_sync_at") @db.Timestamptz(3)
+  /// A server holds the sync until then; after a crash the claim simply runs out.
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(3)
+  callsUsed     Int?      @map("calls_used")
+  callsLimit    Int?      @map("calls_limit")
+  creditsLeft   Int?      @map("credits_left")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  connectedBy Employee? @relation("IntegrationConnectedBy", fields: [connectedById], references: [id])
+
+  @@map("integration_connections")
+}
+
+/// An outreach mailbox, read with a read-only IMAP session (headers only). Removed mailboxes keep their row.
+model IntegrationMailbox {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  address       String
+  domain        String
+  imapHost      String    @map("imap_host")
+  secretEnc     String?   @map("secret_enc")
+  paused        Boolean   @default(false)
+  lastSuccessAt DateTime? @map("last_success_at") @db.Timestamptz(3)
+  failingSince  DateTime? @map("failing_since") @db.Timestamptz(3)
+  lastError     String?   @map("last_error")
+  /// Per folder: the UID validity and the last UID read. No message content.
+  syncState     Json      @default("{}") @map("sync_state")
+  removedAt     DateTime? @map("removed_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdById   String?   @map("created_by") @db.Uuid
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([address])
+  @@map("integration_mailboxes")
+}
+
+/// A user as a tool lists them (Apollo user id; for mailboxes, the address).
+model IntegrationToolUser {
+  tool           String
+  externalUserId String    @map("external_user_id")
+  name           String
+  email          String
+  firstSeenAt    DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  goneAt         DateTime? @map("gone_at") @db.Timestamptz(3)
+
+  links IntegrationUserLink[]
+
+  @@id([tool, externalUserId])
+  @@map("integration_tool_users")
+}
+
+/// Who a tool user was, for which period. A closed link is never changed again: the history stays.
+model IntegrationUserLink {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tool           String
+  externalUserId String    @map("external_user_id")
+  employeeId     String    @map("employee_id") @db.Uuid
+  linkedAt       DateTime  @map("linked_at") @db.Timestamptz(3)
+  linkedById     String?   @map("linked_by") @db.Uuid
+  closedAt       DateTime? @map("closed_at") @db.Timestamptz(3)
+  closedById     String?   @map("closed_by") @db.Uuid
+  /// unlinked, relinked or employee_left.
+  closeReason    String?   @map("close_reason")
+
+  toolUser IntegrationToolUser @relation(fields: [tool, externalUserId], references: [tool, externalUserId])
+  employee Employee            @relation("IntegrationLinkEmployee", fields: [employeeId], references: [id])
+
+  @@index([tool, externalUserId])
+  @@index([employeeId])
+  @@map("integration_user_links")
+}
+
+/// One standard item pulled from a tool: who, what, when, which lead, which tool. The tool's own id is unique per tool,
+/// so nothing is counted twice. No message text, subject or recording is ever stored.
+model IntegrationItem {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tool           String
+  externalId     String    @map("external_id")
+  /// email_sent, reply, bounce, call, email_check, or new_contact (a contact already turned into a lead or skipped).
+  kind           String
+  occurredAt     DateTime  @map("occurred_at") @db.Timestamptz(3)
+  externalUserId String?   @map("external_user_id")
+  /// Null while it waits for its tool user to be linked.
+  employeeId     String?   @map("employee_id") @db.Uuid
+  mailboxAddress String?   @map("mailbox_address")
+  /// The other side's address, only to match the lead; cleared after 30 days.
+  contactEmail   String?   @map("contact_email")
+  leadId         String?   @map("lead_id") @db.Uuid
+  activityId     String?   @map("activity_id") @db.Uuid
+  /// The same email already received from the other tool: kept, never counted.
+  duplicateOfId  String?   @map("duplicate_of_id") @db.Uuid
+  /// Left out of the counts after the sales manager accepted a flag.
+  excludedAt     DateTime? @map("excluded_at") @db.Timestamptz(3)
+  assignedAt     DateTime? @map("assigned_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  employee    Employee?              @relation("IntegrationItemEmployee", fields: [employeeId], references: [id])
+  lead        SalesLead?             @relation(fields: [leadId], references: [id])
+  activity    SalesActivity?         @relation(fields: [activityId], references: [id])
+  duplicateOf IntegrationItem?       @relation("IntegrationItemDuplicate", fields: [duplicateOfId], references: [id])
+  duplicates  IntegrationItem[]      @relation("IntegrationItemDuplicate")
+  flags       IntegrationCountFlag[]
+
+  @@unique([tool, externalId])
+  @@index([employeeId, occurredAt])
+  @@index([tool, externalUserId])
+  @@index([mailboxAddress, occurredAt])
+  @@index([createdAt])
+  @@map("integration_items")
+}
+
+model IntegrationSyncRun {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tool          String
+  trigger       String
+  startedAt     DateTime  @map("started_at") @db.Timestamptz(3)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(3)
+  items         Int       @default(0)
+  duplicates    Int       @default(0)
+  unmatched     Int       @default(0)
+  result        String    @default("running")
+  attempt       Int       @default(1)
+  error         String?
+  requestedById String?   @map("requested_by") @db.Uuid
+
+  @@index([tool, startedAt])
+  @@map("integration_sync_runs")
+}
+
+/// A tool's raw answer, with every text field removed first; kept 30 days to help fix problems.
+model IntegrationRawResponse {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tool      String
+  runId     String?  @map("run_id") @db.Uuid
+  endpoint  String
+  body      Json
+  fetchedAt DateTime @map("fetched_at") @db.Timestamptz(3)
+
+  @@index([fetchedAt])
+  @@map("integration_raw_responses")
+}
+
+/// One MillionVerifier check (1 credit). The email itself is not stored, only a keyed hash for the 90-day rule.
+model IntegrationEmailCheck {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emailHash     String          @map("email_hash")
+  result        SalesEmailCheck
+  checkedAt     DateTime        @map("checked_at") @db.Timestamptz(3)
+  requestedById String          @map("requested_by") @db.Uuid
+  leadId        String?         @map("lead_id") @db.Uuid
+
+  requestedBy Employee   @relation("IntegrationEmailCheckedBy", fields: [requestedById], references: [id])
+  lead        SalesLead? @relation(fields: [leadId], references: [id])
+
+  @@index([emailHash, checkedAt])
+  @@map("integration_email_checks")
+}
+
+/// An address being checked right now (a keyed hash), so two servers never pay for the same check.
+model IntegrationCheckClaim {
+  emailHash    String   @id @map("email_hash")
+  claimedUntil DateTime @map("claimed_until") @db.Timestamptz(3)
+
+  @@map("integration_check_claims")
+}
+
+model IntegrationCreditReading {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  at          DateTime @db.Timestamptz(3)
+  creditsLeft Int      @map("credits_left")
+
+  @@index([at])
+  @@map("integration_credit_readings")
+}
+
+/// A connection alert. At most one open alert per tool, kind and subject (a partial unique index).
+model IntegrationAlert {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tool       String
+  kind       String
+  /// The mailbox, domain or tool user it is about ("" for the whole tool).
+  subject    String    @default("")
+  severity   String
+  title      String
+  detail     String
+  raisedAt   DateTime  @map("raised_at") @db.Timestamptz(3)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(3)
+
+  @@index([tool, kind, subject])
+  @@map("integration_alerts")
+}
+
+/// "Each salesperson sees their own synced activity and can flag a wrong count to the sales manager."
+model IntegrationCountFlag {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  itemId       String    @map("item_id") @db.Uuid
+  flaggedById  String    @map("flagged_by") @db.Uuid
+  reason       String
+  flaggedAt    DateTime  @map("flagged_at") @db.Timestamptz(3)
+  /// kept or excluded.
+  resolution   String?
+  resolvedById String?   @map("resolved_by") @db.Uuid
+  resolvedAt   DateTime? @map("resolved_at") @db.Timestamptz(3)
+  note         String?
+
+  item       IntegrationItem @relation(fields: [itemId], references: [id])
+  flaggedBy  Employee        @relation("IntegrationFlagRaiser", fields: [flaggedById], references: [id])
+  resolvedBy Employee?       @relation("IntegrationFlagDecider", fields: [resolvedById], references: [id])
+
+  @@index([itemId])
+  @@index([flaggedById])
+  @@map("integration_count_flags")
 }

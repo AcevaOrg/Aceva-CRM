@@ -69,7 +69,7 @@ activity record (activity belongs to a person); Module 2's `login_attempts` keep
 
 | Event | Intended consumer | Payload |
 |---|---|---|
-| `employee.offboarded` | M15 sales (`sales-offboarding`, consumed now: Module 15.5); M8, M12 (no consumer yet) | `empId`, `lastWorkingDay`, `managerEmpId` |
+| `employee.offboarded` | M15 sales (`sales-offboarding`, consumed now: Module 15.5); M16 tool links (`integrations-offboarding`, consumed now: closes the leaver's tool-user links); M8, M12 (no consumer yet) | `empId`, `lastWorkingDay`, `managerEmpId` |
 | `task.transfer.requested` | M5 task management (`tasks.handover`, consumed now) | `fromEmpId`, `toEmpId`, `reason: "employee_left"` |
 | `payroll.final_settlement.requested` | M8 payroll (no consumer yet) | `empId`, `lastWorkingDay` |
 

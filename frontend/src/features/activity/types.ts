@@ -11,7 +11,8 @@ export type ActivityAction =
   | "create" | "edit" | "delete" | "submit" | "assign" | "approve" | "reject" | "comment"
   | "upload" | "download" | "export" | "print"
   | "sensitive_view" | "blocked" | "security"
-  | "email_sent" | "reply" | "bounce" | "call" | "email_check";
+  | "email_sent" | "reply" | "bounce" | "call" | "email_check"
+  | "browser";
 
 export type LogoutHow = "clicked" | "timed_out" | "forced" | "password_changed";
 
@@ -43,6 +44,16 @@ export interface OnlineSession {
   empId: string;
   since: string;
   currentScreen: string;
+  /** The tab open inside the current screen (for example "Alerts" on Activity), when there is one. */
+  currentSection?: string;
+  /** Is the Aceva tab in front (default) or in the background? Only the browser's own report: never which other tab or app. */
+  tab?: "front" | "away";
+  /** When the Aceva tab went to the background (with tab: away). */
+  awaySince?: string;
+  /** The website in front now, from the browser companion (host name only; host null: another app or a browser page). Missing without the companion. */
+  site?: { host: string | null; own?: boolean; since: string };
+  /** The program in front now, from the Windows helper (its name only; name null: the screen is locked or a system window). Missing without the helper. */
+  app?: { name: string | null; title?: string; since: string };
   state: "active" | "idle";
   device: string;
   city: string;
@@ -100,6 +111,28 @@ export interface ActivityQuery {
   source?: ActivitySource | "";
   from?: string;
   to?: string;
+}
+
+/** Where the browser tab spent one day (its own signals). Time on screens is approximate. */
+export interface BrowserDay {
+  awayMinutes: number;
+  awayCount: number;
+  longestAwayMinutes: number;
+  screens: { screen: string; minutes: number }[];
+  /** From the browser companion: minutes each website was in front (host name only). Missing without the companion. */
+  sites?: { host: string; minutes: number; own?: boolean }[];
+  /** From the companion: minutes another window or app, or a page that is not a website, was in front. */
+  elsewhereMinutes?: number;
+  /** From the Windows helper: minutes each program was in front (its name only). Missing without the helper. */
+  apps?: { app: string; minutes: number; /** The window titles seen for this program (cleaned), longest first. */ titles?: { title: string; minutes: number }[] }[];
+}
+
+/** One person, one day: the summary, the events in order, and the browser-tab picture. */
+export interface TimelineData {
+  summary?: DailySummary;
+  /** null when the viewer may see the day summary but not the full timeline. */
+  events: ActivityEvent[] | null;
+  browser?: BrowserDay;
 }
 
 /** The viewer's own activity page ("mine"). */

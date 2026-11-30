@@ -194,6 +194,28 @@ export class DncService {
     });
   }
 
+  /**
+   * Module 16: an unsubscribe a tool reported goes on the list too (plan section 20: "an unsubscribe ... is saved on the
+   * lead, and the system blocks that email from every future sequence"). No person added it. Inside the caller's
+   * transaction; false when the email was already listed. Without the list's key this throws, so the sync fails and is
+   * retried rather than losing the request.
+   */
+  async addFromTool(tx: Tx, emailNormalized: string, source: Exclude<SalesDncSource, 'manual'>): Promise<boolean> {
+    const key = this.requireKey();
+    await this.lockEmails(tx, [emailNormalized]);
+    if ((await this.listed(tx, [emailNormalized])).size) return false;
+    const leads = await tx.salesLead.findMany({ where: { emailNormalized }, select: { id: true, archivedAt: true }, orderBy: { createdAt: 'desc' } });
+    const linked = leads.find((l) => !l.archivedAt) ?? leads[0] ?? null;
+    const reason = source === 'apollo' ? 'Unsubscribed (reported by Apollo)' : 'Unsubscribed (reported by a mailbox)';
+    const entry = await tx.salesDncEntry.create({
+      data: { emailHmac: this.hash(key.key, emailNormalized), keyId: key.id, maskedEmail: maskEmail(emailNormalized), leadId: linked?.id ?? null, reason, source },
+      select: { id: true },
+    });
+    if (leads.length) await tx.salesLead.updateMany({ where: { id: { in: leads.map((l) => l.id) }, dncAt: null }, data: { dncAt: this.clock.now(), version: { increment: 1 } } });
+    await this.audit.record({ actorId: null, action: 'sales.dnc.added', targetType: 'sales_dnc_entry', targetId: entry.id, reason, details: { email: maskEmail(emailNormalized), source } }, tx);
+    return true;
+  }
+
   // ----------------------------------------------------------------------------------------------------------- reads
 
   /** GET /sales/do-not-contact: sales.team or sales.all (the sales manager; the CEO / Owner views). Newest first. */

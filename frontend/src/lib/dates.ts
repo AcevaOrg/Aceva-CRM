@@ -25,8 +25,8 @@ const F = {
   monthShort: fmt({ month: "short" }),
 };
 
-/** 9 Nov 2026 */
-export const formatDate = (d: DateInput) => F.date.format(toDate(d));
+/** 9 Nov 2026 ("—" when there is no date: the live directory carries no joining date, for example) */
+export const formatDate = (d: DateInput) => (Number.isNaN(toDate(d).getTime()) ? "—" : F.date.format(toDate(d)));
 /** 9 Nov */
 export const formatDateShort = (d: DateInput) => F.dateShort.format(toDate(d));
 /** 09:02 */

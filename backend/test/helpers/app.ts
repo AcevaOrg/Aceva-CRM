@@ -51,8 +51,11 @@ export interface TestApp {
   freshIp: () => string;
   /** The current 6-digit code for a person whose authenticator was set up through signIn. */
   codeFor: (empId: string) => string;
-  /** "Confirm again" for a signed-in demo person: the real password and, where they use one, a fresh authenticator code. */
-  stepUp: (empId: string) => Promise<void>;
+  /**
+   * "Confirm again": the real password and, where they use one, a fresh authenticator code. For a demo person signed in
+   * by signInAll() (an Emp-ID), or for one session from signIn() (the client itself).
+   */
+  stepUp: (who: string | SignedIn) => Promise<void>;
   /** A raw request to the server, no identity at all. */
   anonymous: () => Client;
   close: () => Promise<void>;
@@ -208,8 +211,9 @@ export async function createTestApp(
       if (!person) throw new Error(`${empId} is not logged in: call signInAll() in beforeAll`);
       return person;
     },
-    stepUp: async (empId) => {
-      const person = personas.get(empId);
+    stepUp: async (who) => {
+      const empId = typeof who === 'string' ? who : who.empId;
+      const person = typeof who === 'string' ? personas.get(who) : who;
       if (!person) throw new Error(`${empId} is not logged in: call signInAll() in beforeAll`);
       const body: { password: string; code?: string } = { password: TEST_PASSWORD };
       if (secrets.has(empId)) {

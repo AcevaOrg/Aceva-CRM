@@ -4,6 +4,7 @@ import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
 import {
+  assignSystemAccountRoleSchema,
   autoMatchSchema,
   bankDetailsSchema,
   createAccountSchema,
@@ -30,6 +31,7 @@ import {
   revaluationSchema,
   statementEntrySchema,
   statementQuerySchema,
+  systemAccountRoleSchema,
   updateAccountSchema,
   updatePartySchema,
   updateProjectSchema,
@@ -73,6 +75,8 @@ class RevaluationQueryDto extends createZodDto(revaluationSchema) {}
 class ReasonDto extends createZodDto(rejectSchema) {}
 class ReopenDto extends createZodDto(reopenSchema) {}
 class FinanceSettingsDto extends createZodDto(financeSettingsSchema) {}
+class AssignAccountRoleDto extends createZodDto(assignSystemAccountRoleSchema) {}
+class AccountRoleParamDto extends createZodDto(z.object({ role: systemAccountRoleSchema })) {}
 class DayQueryDto extends createZodDto(ledgerDayQuerySchema) {}
 class RangeQueryDto extends createZodDto(reportRangeQuerySchema) {}
 class GeneralLedgerQueryDto extends createZodDto(generalLedgerQuerySchema) {}
@@ -519,6 +523,20 @@ export class FinanceSettingsController {
   @ApiOperation({ summary: 'Change the "confirm again" amount, the report-to-Owner amount and the finance year start. The Director only, reason and "confirm again" required, logged' })
   setSettings(@CurrentActor() actor: Actor, @Body() body: FinanceSettingsDto, @CurrentSessionId() sessionId: string | null, @ClientInfo() client: RequestInfo) {
     return this.data.setFinanceSettings(actor, body, sessionId, client);
+  }
+
+  @Get('finance/account-roles')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'The accounts that automatic postings use, by role (account null = still to be assigned)' })
+  accountRoles() {
+    return this.data.systemAccountRoles();
+  }
+
+  @Put('finance/account-roles/:role')
+  @RequirePermission(VIEW, 'finance.authority_manage')
+  @ApiOperation({ summary: 'Give an account role to an account, or move it. The Director only, reason and "confirm again" required, logged' })
+  assignAccountRole(@CurrentActor() actor: Actor, @Param() p: AccountRoleParamDto, @Body() body: AssignAccountRoleDto, @CurrentSessionId() sessionId: string | null, @ClientInfo() client: RequestInfo) {
+    return this.data.assignSystemAccountRole(actor, p.role, body, sessionId, client);
   }
 }
 

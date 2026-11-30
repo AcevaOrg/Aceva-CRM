@@ -4,6 +4,7 @@ import { createEmployee } from '../backend/test/helpers/people';
 import { createTestPrisma } from '../backend/test/helpers/prisma';
 import { FIXTURE_HR } from './paths';
 import { API, PASSWORD, apiAs, hasSecret, loginViaUi, nextCode } from './auth-helpers';
+import { stepUpApi } from './live-screen';
 
 /** Module 2 (Emp-ID login and sessions) through the real screens, backend, PostgreSQL, Redis and Mailpit. */
 
@@ -72,6 +73,7 @@ test('five wrong passwords lock the account on the screen, and HR unlocks it', a
   await expect(alertOf(page)).toContainText('Account locked');
 
   const hr = await apiAs(playwright, FIXTURE_HR);
+  await stepUpApi(hr, FIXTURE_HR); // unlocking asks to confirm again
   expect((await hr.post(`/auth/employees/${HIRA}/unlock`, { reason: 'Identity confirmed by phone' })).status()).toBe(200);
   await loginViaUi(page, HIRA);
   await expect(page).toHaveURL(/\/$/);
@@ -127,6 +129,7 @@ test('forced logout ends every device at once', async ({ browser, playwright }) 
   await expect(a.page).toHaveURL(/\/tasks/);
 
   const director = await apiAs(playwright, 'ACV-0003');
+  await stepUpApi(director, 'ACV-0003'); // forcing a logout asks to confirm again
   const res = await director.post(`/auth/employees/${NIDA}/force-logout`, { reason: 'Lost laptop' });
   expect(res.status()).toBe(200);
   expect((await res.json()).ended).toBeGreaterThanOrEqual(2);

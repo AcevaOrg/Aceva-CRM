@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { isSalesManager, type DailyReportRow } from "../api";
 import { isLive } from "@/lib/api/http";
 import { LiveDailyReport, LiveDashboard } from "./performance-live";
+import { ToolFlagsCard } from "@/features/integrations/components/synced-activity";
 import { useDailyReport, useReportDates, useRequestProof, useSalesDashboard, useSalesScorecards } from "../hooks";
 import { emailsSentTotal, followUpsTotal, leadsAddedTotal, selfReportedTotal, STAGE_META } from "../logic";
 import type { SalesScorecard } from "../types";
@@ -50,6 +51,12 @@ function ReportsInner() {
         description={team ? "Built every night from the connected tools and each person's manual log, compared with the day's targets." : "Your daily report, a dashboard of your own deals, and your sales scorecard."}
         seal="confidential"
       />
+      {/* Module 16: counts the salespeople flagged as wrong, for the sales manager to decide. */}
+      {isLive("m16") && (
+        <div className="mb-5 empty:hidden">
+          <ToolFlagsCard />
+        </div>
+      )}
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList>
           <TabsTrigger value="daily">Daily report</TabsTrigger>

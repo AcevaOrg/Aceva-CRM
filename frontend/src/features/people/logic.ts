@@ -3,7 +3,7 @@
  */
 import type { Viewer } from "@/lib/auth/viewer";
 import type { Employee, EmploymentStatus, EmploymentType, Level } from "@/types";
-import type { DocumentKind, ProfileAccess } from "./types";
+import type { AccountStatus, DocumentKind, ProfileAccess } from "./types";
 
 /**
  * Structure (spec §2.1): CEO / Founder / Owner → Director (HR and sales-manager duty) → CTO → Development; Director → Sales, Finance.
@@ -52,6 +52,16 @@ export const STATUS_INFO: Record<EmploymentStatus, { label: string; tone: "succe
   on_notice: { label: "On notice", tone: "warning" },
   left: { label: "Left", tone: "outline" },
 };
+
+/** Where a login account stands (the Accounts screen). */
+export const ACCOUNT_STATUS_INFO: Record<AccountStatus, { label: string; tone: "info" | "success" | "danger" | "outline"; hint: string }> = {
+  new: { label: "Waiting for first sign-in", tone: "info", hint: "The Director created this account and nobody has signed in yet. The person got a temporary password by email." },
+  active: { label: "Active", tone: "success", hint: "The person has signed in." },
+  locked: { label: "Locked", tone: "danger", hint: "Locked after too many wrong passwords, or by a manager. Someone with permission has to unlock it." },
+  disabled: { label: "Closed", tone: "outline", hint: "The person left the company and the login is closed." },
+};
+
+export const TWO_FACTOR_LABEL = { on: "On", off: "Off", reset_required: "Reset: set up again" } as const;
 
 export const DOC_LABEL: Record<DocumentKind, string> = { cv: "CV", contract: "Contract", cnic: "CNIC copy", certificate: "Certificate", other: "Other" };
 

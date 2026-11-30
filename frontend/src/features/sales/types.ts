@@ -324,7 +324,13 @@ export interface ImportPreview {
 export interface VerifyPreview {
   toCheck: number;
   skippedRecent: number;
-  creditsLeft: number;
+  /** Null while MillionVerifier has not said (live). */
+  creditsLeft: number | null;
+  /** Live: whether MillionVerifier is connected, what is left out, and the re-check rule. */
+  connected?: boolean;
+  noEmail?: number;
+  notAllowed?: number;
+  recheckDays?: number;
 }
 
 export interface VerifyResult {
@@ -334,7 +340,10 @@ export interface VerifyResult {
   catchAll: number;
   unknown: number;
   skippedRecent: number;
-  creditsLeft: number;
+  creditsLeft: number | null;
+  /** Live: addresses MillionVerifier could not answer for, and why the run stopped early (if it did). */
+  failed?: number;
+  stopped?: "no_credits" | "bad_key" | "tool_unavailable" | null;
 }
 
 export interface NewDealInput {

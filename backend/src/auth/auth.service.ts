@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type {
   AUTH_SECURITY_KINDS,
   ChangePasswordRequest,
@@ -36,13 +36,20 @@ import { LoginThrottleService } from './login-throttle.service';
 import { PasswordService } from './password.service';
 import { idleLogoutIsGenuine } from './session/session-limits';
 import { EndReason, SessionService } from './session/session.service';
+import { StepUpService } from './step-up.service';
 import { TotpService } from './totp.service';
 
-/** Wrong passwords before the account locks (plan section 6). */
+/**
+ * Wrong passwords before the account locks (plan section 6). Counting stops while an account is locked, so a locked
+ * account with at least this many failed attempts was locked by wrong passwords; an administrator's lock has fewer.
+ */
 export const MAX_FAILED_PASSWORDS = 5;
 export const RESET_LINK_MINUTES = 15;
 const RESET_REQUESTS_PER_HOUR = 3;
-const MAX_WRONG_CODES = 5;
+/** Wrong authenticator codes (or "confirm again" answers) per person in 15 minutes; after that no code is checked. */
+export const MAX_WRONG_CODES = 5;
+/** Logins of one person still waiting for their code or new password; a newer login ends the oldest beyond this. */
+export const MAX_UNFINISHED_SESSIONS = 3;
 const OFFICIAL_EMAIL_DOMAIN = '@acevatech.com';
 
 /** What the controller needs to set (or clear) the session cookie. */
@@ -55,6 +62,8 @@ export interface IssuedSession {
 
 type FailureReason = 'invalid_credentials' | 'locked' | 'rate_limited' | 'two_factor_failed' | 'disabled';
 type SecurityKind = (typeof AUTH_SECURITY_KINDS)[number];
+/** The result of one answer check (see checkAnswer): `wrong` = an answer was looked at and was wrong. */
+type AnswerOutcome<T> = { ok: true; value: T } | { ok: false; wrong: boolean; limitReached: boolean };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -81,13 +90,13 @@ export class AuthService {
     private readonly mailer: Mailer,
     private readonly clock: Clock,
     @Inject(ENV) private readonly env: Env,
+    private readonly stepUpCheck: StepUpService,
   ) {}
 
   // ===================================================================== login
 
   async login(dto: LoginRequest, client: RequestInfo): Promise<{ result: LoginResult; session?: IssuedSession }> {
     const ip = client.ip ?? 'unknown';
-    const now = this.clock.now();
 
     // Per-address rate limit: slow down, then block for a while.
     const decision = await this.throttle.check(ip);
@@ -122,32 +131,19 @@ export class AuthService {
       await this.recordFailure(dto.empId, employee, client, 'locked');
       return { result: { status: 'locked' } };
     }
+    // Too many wrong authenticator codes (or "confirm again" answers) recently: no new login until the 15 minutes have
+    // passed, so nobody can open fresh half-finished logins to keep guessing. Asked BEFORE the password is checked, so
+    // the answer never tells whether a password was right.
+    const codeWaitSec = await this.throttle.twoFactorRetryAfterSec(employee.id, MAX_WRONG_CODES);
+    if (codeWaitSec > 0) {
+      await this.recordFailure(dto.empId, employee, client, 'rate_limited');
+      return { result: { status: 'rate_limited', retryAfterSec: codeWaitSec } };
+    }
 
     if (!(await this.passwords.verify(employee.credential.passwordHash, dto.password))) {
-      // Count atomically, so several simultaneous wrong guesses cannot slip past the limit.
-      const rows = await this.prisma.$queryRaw<Array<{ failed_attempts: number; locked_at: Date | null }>>`
-        UPDATE credentials
-        SET failed_attempts = failed_attempts + 1,
-            locked_at = CASE WHEN failed_attempts + 1 >= ${MAX_FAILED_PASSWORDS} AND locked_at IS NULL THEN ${now} ELSE locked_at END,
-            updated_at = ${now}
-        WHERE employee_id = ${employee.id}::uuid
-        RETURNING failed_attempts, locked_at`;
-      const nowLocked = rows[0]?.locked_at !== null && (rows[0]?.failed_attempts ?? 0) >= MAX_FAILED_PASSWORDS;
-      if (nowLocked) {
-        await this.audit.record({
-          actorId: null,
-          action: 'auth.account.locked',
-          targetType: 'employee',
-          targetId: employee.empId,
-          reason: `${MAX_FAILED_PASSWORDS} wrong passwords`,
-          details: { failedAttempts: rows[0].failed_attempts },
-          ...client,
-        });
-        await this.securityEvent(employee.empId, 'account_locked', null);
-      }
-      await this.recordFailure(dto.empId, employee, client, nowLocked ? 'locked' : 'invalid_credentials');
+      const locked = await this.countWrongPassword(employee, dto.empId, client);
       // The number of attempts left is not revealed (it would show which Emp-IDs are real).
-      return { result: { status: nowLocked ? 'locked' : 'invalid' } };
+      return { result: { status: locked ? 'locked' : 'invalid' } };
     }
 
     // Correct password.
@@ -159,6 +155,8 @@ export class AuthService {
     if (!authState) return { result: { status: 'invalid' } };
 
     const rememberMe = !!dto.rememberMe && !authState.hasFinanceDuty; // no "remember me" for finance users
+    const stage = this.state.stage(authState, false);
+    if (stage !== 'ok') await this.makeRoomForUnfinishedLogin(employee.id);
     const issued = await this.sessions.create({
       employeeId: employee.id,
       empId: employee.empId,
@@ -174,21 +172,71 @@ export class AuthService {
       payload: { empId: employee.empId, sessionId: issued.session.id, ip, userAgent: client.userAgent?.slice(0, 300) ?? null },
     });
 
-    const stage = this.state.stage(authState, false);
     return {
       result: { status: stage === 'ok' ? 'ok' : stage },
       session: { token: issued.token, csrfToken: issued.csrfToken, rememberMe, absoluteExpiresAt: issued.session.absoluteExpiresAt },
     };
   }
 
-  private async recordFailure(empIdAttempted: string, employee: { id: string; empId: string } | null, client: RequestInfo, reason: FailureReason): Promise<void> {
-    const ip = client.ip ?? 'unknown';
-    await this.throttle.record({ empIdAttempted, employeeId: employee?.id ?? null, ip, userAgent: client.userAgent, success: false, failureReason: reason });
-    await this.outbox.emit({
-      type: 'auth.login_failed',
-      actor: (employee?.empId as `ACV-${string}` | undefined) ?? 'system',
-      payload: { empIdAttempted: empIdAttempted.slice(0, 40), empId: (employee?.empId as `ACV-${string}` | undefined) ?? null, reason, ip, userAgent: client.userAgent?.slice(0, 300) ?? null },
+  /**
+   * One wrong password (at login, or as the current password when changing it). Counted atomically, so several
+   * simultaneous wrong guesses cannot slip past the limit, and only while the account is not locked: once it is locked
+   * (by this rule or by an administrator) the counter stays as it was, which is how resetPassword tells the two apart.
+   * Returns true when the account is now locked.
+   */
+  private async countWrongPassword(employee: { id: string; empId: string }, empIdAttempted: string, client: RequestInfo): Promise<boolean> {
+    const now = this.clock.now();
+    const rows = await this.prisma.$queryRaw<Array<{ failed_attempts: number; locked_at: Date | null }>>`
+      UPDATE credentials
+      SET failed_attempts = failed_attempts + 1,
+          locked_at = CASE WHEN failed_attempts + 1 >= ${MAX_FAILED_PASSWORDS} THEN ${now} ELSE locked_at END,
+          updated_at = ${now}
+      WHERE employee_id = ${employee.id}::uuid AND locked_at IS NULL
+      RETURNING failed_attempts, locked_at`;
+    const lockedNow = !!rows[0]?.locked_at;
+    if (lockedNow) {
+      await this.audit.record({
+        actorId: null,
+        action: 'auth.account.locked',
+        targetType: 'employee',
+        targetId: employee.empId,
+        reason: `${MAX_FAILED_PASSWORDS} wrong passwords`,
+        details: { failedAttempts: rows[0].failed_attempts },
+        ...client,
+      });
+      await this.securityEvent(employee.empId, 'account_locked', null);
+    }
+    // No row: a simultaneous request (or an administrator) locked the account in the meantime.
+    const locked = lockedNow || rows.length === 0;
+    await this.recordFailure(empIdAttempted, employee, client, locked ? 'locked' : 'invalid_credentials');
+    return locked;
+  }
+
+  /**
+   * At most MAX_UNFINISHED_SESSIONS logins of one person may wait for their code or new password: before another one is
+   * opened, the oldest beyond that end (as if logged out from the newer device).
+   */
+  private async makeRoomForUnfinishedLogin(employeeId: string): Promise<void> {
+    const older = await this.prisma.session.findMany({
+      where: { employeeId, revokedAt: null, twoFactorVerifiedAt: null },
+      orderBy: { createdAt: 'desc' },
+      skip: MAX_UNFINISHED_SESSIONS - 1,
+      select: { id: true },
     });
+    for (const { id } of older) await this.sessions.end(id, 'user_other_device');
+  }
+
+  private async recordFailure(empIdAttempted: string, employee: { id: string; empId: string } | null, client: RequestInfo, reason: FailureReason, tx?: Prisma.TransactionClient): Promise<void> {
+    const ip = client.ip ?? 'unknown';
+    await this.throttle.record({ empIdAttempted, employeeId: employee?.id ?? null, ip, userAgent: client.userAgent, success: false, failureReason: reason }, tx);
+    await this.outbox.emit(
+      {
+        type: 'auth.login_failed',
+        actor: (employee?.empId as `ACV-${string}` | undefined) ?? 'system',
+        payload: { empIdAttempted: empIdAttempted.slice(0, 40), empId: (employee?.empId as `ACV-${string}` | undefined) ?? null, reason, ip, userAgent: client.userAgent?.slice(0, 300) ?? null },
+      },
+      tx,
+    );
   }
 
   // ===================================================================== who am I
@@ -224,34 +272,29 @@ export class AuthService {
   }
 
   /**
-   * Checks the 6-digit code on the server. The first correct code also confirms the set-up.
-   * Five wrong codes end the session; the same code cannot be used twice.
+   * Checks the 6-digit code on the server. The first correct code also confirms the set-up. The same code cannot be used
+   * twice. Five wrong codes in 15 minutes (counted per person, over every session) end this login and every other
+   * unfinished login of the person; after that no code is checked until the 15 minutes have passed (checkAnswer).
    */
   async twoFactorVerify(actor: Actor, sessionId: string, code: string, client: RequestInfo): Promise<{ stage: SessionStage }> {
-    const row = await this.prisma.totpSecret.findUnique({ where: { employeeId: actor.id } });
-    if (!row) throw new BadRequestException({ statusCode: 400, code: 'two_factor_not_set_up', message: 'Set up the authenticator app first' });
+    const outcome = await this.checkAnswer(actor, client, async (tx) => {
+      const row = await tx.totpSecret.findUnique({ where: { employeeId: actor.id } });
+      if (!row) throw new BadRequestException({ statusCode: 400, code: 'two_factor_not_set_up', message: 'Set up the authenticator app first' });
+      const now = this.clock.now();
+      const check = this.totp.verify(this.crypto.decrypt(row.secretEncrypted), code, now, row.lastUsedStep === null ? null : Number(row.lastUsedStep));
+      if (!check.valid) return null;
+      const { count } = await tx.totpSecret.updateMany({
+        where: { employeeId: actor.id, OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: check.step! } }] },
+        data: { lastUsedStep: check.step!, ...(row.confirmedAt ? {} : { confirmedAt: now }) },
+      });
+      return count > 0 ? { confirmedNow: !row.confirmedAt } : null;
+    });
 
-    const now = this.clock.now();
-    const check = this.totp.verify(this.crypto.decrypt(row.secretEncrypted), code, now, row.lastUsedStep === null ? null : Number(row.lastUsedStep));
-    const claimed =
-      check.valid &&
-      (
-        await this.prisma.totpSecret.updateMany({
-          where: { employeeId: actor.id, OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: check.step! } }] },
-          data: { lastUsedStep: check.step!, ...(row.confirmedAt ? {} : { confirmedAt: now }) },
-        })
-      ).count > 0;
-
-    if (!claimed) {
-      await this.recordFailure(actor.empId, { id: actor.id, empId: actor.empId }, client, 'two_factor_failed');
-      if ((await this.throttle.recentTwoFactorFailures(actor.id)) >= MAX_WRONG_CODES) {
-        await this.audit.record({ actorId: actor.id, action: 'auth.2fa.too_many_failures', targetType: 'employee', targetId: actor.empId, outcome: 'denied', ...client });
-        await this.sessions.end(sessionId, 'too_many_wrong_codes');
-        throw new ForbiddenException({ statusCode: 403, code: 'too_many_wrong_codes', message: 'Too many wrong codes. Please log in again.' });
-      }
+    if (!outcome.ok) {
+      if (outcome.limitReached) await this.tooManyWrongAnswers(actor, sessionId, client, 'Too many wrong codes. Please log in again.');
       throw new BadRequestException({ statusCode: 400, code: 'invalid_code', message: 'That code is not right. Try the current code from your app.' });
     }
-    if (!row.confirmedAt) {
+    if (outcome.value.confirmedNow) {
       await this.prisma.credential.updateMany({ where: { employeeId: actor.id }, data: { mustEnrollTwoFactor: false } });
       await this.audit.record({ actorId: actor.id, action: 'auth.2fa.enabled', targetType: 'employee', targetId: actor.empId, ...client });
       await this.securityEvent(actor.empId, 'two_factor_enabled', actor.empId);
@@ -264,40 +307,32 @@ export class AuthService {
   /**
    * "Confirm again" for risky actions (plan section 6): the password, and the current authenticator code for people who
    * use one. Both are checked HERE, on the server. A correct answer makes risky actions available for 5 minutes in this
-   * session only. Five wrong answers in 15 minutes end the session. A code works once, so a code that was just used to
-   * log in cannot be used again within the same 30 seconds.
+   * session only. Five wrong answers in 15 minutes (shared with the login codes) end the session and the person's
+   * unfinished logins, and nothing is checked after that until the 15 minutes have passed. A code works once, so a code
+   * that was just used to log in cannot be used again within the same 30 seconds.
    */
   async stepUp(actor: Actor, sessionId: string, dto: StepUpRequest, client: RequestInfo): Promise<StepUpResponse> {
-    const credential = await this.prisma.credential.findUnique({ where: { employeeId: actor.id }, select: { passwordHash: true } });
-    const totp = await this.prisma.totpSecret.findUnique({ where: { employeeId: actor.id } });
-    const usesCode = !!totp?.confirmedAt;
-    if (usesCode && !dto.code) {
-      throw new BadRequestException({ statusCode: 400, code: 'code_required', message: 'Enter the 6-digit code from your authenticator app' });
-    }
-
-    const passwordOk = !!credential && (await this.passwords.verify(credential.passwordHash, dto.password));
-    let codeOk = true;
-    if (usesCode && passwordOk) {
-      const check = this.totp.verify(this.crypto.decrypt(totp!.secretEncrypted), dto.code!, this.clock.now(), totp!.lastUsedStep === null ? null : Number(totp!.lastUsedStep));
-      codeOk =
-        check.valid &&
-        (
-          await this.prisma.totpSecret.updateMany({
-            where: { employeeId: actor.id, OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: check.step! } }] },
-            data: { lastUsedStep: check.step! },
-          })
-        ).count > 0;
-    } else if (usesCode) {
-      codeOk = false;
-    }
-
-    if (!passwordOk || !codeOk) {
-      await this.recordFailure(actor.empId, { id: actor.id, empId: actor.empId }, client, 'two_factor_failed');
-      await this.audit.record({ actorId: actor.id, action: 'auth.step_up.failed', targetType: 'employee', targetId: actor.empId, outcome: 'denied', ...client });
-      if ((await this.throttle.recentTwoFactorFailures(actor.id)) >= MAX_WRONG_CODES) {
-        await this.sessions.end(sessionId, 'too_many_wrong_codes');
-        throw new ForbiddenException({ statusCode: 403, code: 'too_many_wrong_codes', message: 'Too many wrong answers. Please log in again.' });
+    const outcome = await this.checkAnswer(actor, client, async (tx) => {
+      const credential = await tx.credential.findUnique({ where: { employeeId: actor.id }, select: { passwordHash: true } });
+      const totp = await tx.totpSecret.findUnique({ where: { employeeId: actor.id } });
+      const usesCode = !!totp?.confirmedAt;
+      if (usesCode && !dto.code) {
+        throw new BadRequestException({ statusCode: 400, code: 'code_required', message: 'Enter the 6-digit code from your authenticator app' });
       }
+      if (!credential || !(await this.passwords.verify(credential.passwordHash, dto.password))) return null;
+      if (!usesCode) return true;
+      const check = this.totp.verify(this.crypto.decrypt(totp!.secretEncrypted), dto.code!, this.clock.now(), totp!.lastUsedStep === null ? null : Number(totp!.lastUsedStep));
+      if (!check.valid) return null;
+      const { count } = await tx.totpSecret.updateMany({
+        where: { employeeId: actor.id, OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: check.step! } }] },
+        data: { lastUsedStep: check.step! },
+      });
+      return count > 0 ? true : null;
+    });
+
+    if (!outcome.ok) {
+      if (outcome.wrong) await this.audit.record({ actorId: actor.id, action: 'auth.step_up.failed', targetType: 'employee', targetId: actor.empId, outcome: 'denied', ...client });
+      if (outcome.limitReached) await this.tooManyWrongAnswers(actor, sessionId, client, 'Too many wrong answers. Please log in again.');
       // The same answer whichever part was wrong: it does not tell an attacker which one to fix.
       throw new BadRequestException({ statusCode: 400, code: 'invalid_credentials', message: 'The password or the code is not right' });
     }
@@ -313,13 +348,21 @@ export class AuthService {
     if (state.twoFactorRequired) {
       throw new ForbiddenException({ statusCode: 403, code: 'two_factor_required', message: 'Two-step login is required for your level or duty' });
     }
-    const credential = await this.prisma.credential.findUnique({ where: { employeeId: actor.id }, select: { passwordHash: true } });
-    const row = await this.prisma.totpSecret.findUnique({ where: { employeeId: actor.id } });
-    const codeOk = row ? this.totp.verify(this.crypto.decrypt(row.secretEncrypted), dto.code, this.clock.now(), row.lastUsedStep === null ? null : Number(row.lastUsedStep)).valid : false;
-    if (!credential || !row || !codeOk || !(await this.passwords.verify(credential.passwordHash, dto.password))) {
+    const outcome = await this.checkAnswer(actor, client, async (tx) => {
+      const credential = await tx.credential.findUnique({ where: { employeeId: actor.id }, select: { passwordHash: true } });
+      const row = await tx.totpSecret.findUnique({ where: { employeeId: actor.id } });
+      const check = row?.confirmedAt ? this.totp.verify(this.crypto.decrypt(row.secretEncrypted), dto.code, this.clock.now(), row.lastUsedStep === null ? null : Number(row.lastUsedStep)) : { valid: false };
+      if (!credential || !row || !check.valid || !(await this.passwords.verify(credential.passwordHash, dto.password))) return null;
+      // A competing request that used the same code first makes this one count as wrong.
+      const removed = await tx.totpSecret.deleteMany({
+        where: { employeeId: actor.id, secretEncrypted: row.secretEncrypted, OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: check.step! } }] },
+      });
+      return removed.count > 0 ? true : null;
+    });
+    if (!outcome.ok) {
+      if (!outcome.wrong) throw new ForbiddenException({ statusCode: 403, code: 'too_many_wrong_codes', message: 'Too many wrong answers. Try again later.' });
       throw new BadRequestException({ statusCode: 400, code: 'invalid_credentials', message: 'The password or the code is not right' });
     }
-    await this.prisma.totpSecret.delete({ where: { employeeId: actor.id } });
     await this.audit.record({ actorId: actor.id, action: 'auth.2fa.disabled', targetType: 'employee', targetId: actor.empId, ...client });
     await this.securityEvent(actor.empId, 'two_factor_disabled', actor.empId);
   }
@@ -332,27 +375,80 @@ export class AuthService {
     return { required: !!state?.twoFactorRequired, enabled: !!row?.confirmedAt, enabledAt: row?.confirmedAt?.toISOString() };
   }
 
+  /**
+   * Checks one answer of a person (an authenticator code, or the password and a code) so that parallel requests cannot
+   * outrun the limit. A PostgreSQL advisory lock (held for this transaction, so on every server) lets one check per person
+   * run at a time; a second one that arrives meanwhile is turned away at once with 429 (nobody sends two codes together)
+   * instead of waiting and holding a database connection. Inside the lock the recent wrong answers are counted BEFORE the
+   * answer is looked at: at the limit nothing is checked. A wrong answer is recorded in the same transaction, so the next
+   * check sees it. `check` returns null for a wrong answer; everything it reads and writes goes through `tx`.
+   */
+  private async checkAnswer<T>(actor: Actor, client: RequestInfo, check: (tx: Prisma.TransactionClient) => Promise<T | null>): Promise<AnswerOutcome<T>> {
+    return this.prisma.$transaction(
+      async (tx): Promise<AnswerOutcome<T>> => {
+        const [lock] = await tx.$queryRaw<Array<{ locked: boolean }>>`SELECT pg_try_advisory_xact_lock(hashtextextended(${`auth_answer:${actor.id}`}, 0)) AS locked`;
+        if (!lock?.locked) {
+          throw new HttpException({ statusCode: 429, code: 'check_in_progress', message: 'Another check is still running. Try again in a moment.' }, HttpStatus.TOO_MANY_REQUESTS);
+        }
+        if ((await this.throttle.recentTwoFactorFailures(actor.id, tx)) >= MAX_WRONG_CODES) return { ok: false, wrong: false, limitReached: true };
+        const value = await check(tx);
+        if (value !== null) return { ok: true, value };
+        await this.recordFailure(actor.empId, { id: actor.id, empId: actor.empId }, client, 'two_factor_failed', tx);
+        return { ok: false, wrong: true, limitReached: (await this.throttle.recentTwoFactorFailures(actor.id, tx)) >= MAX_WRONG_CODES };
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  }
+
+  /**
+   * The limit of wrong answers is reached: this session ends, and so does every unfinished login of the person (one
+   * waiting for its code), so none of them can be used to keep guessing. Always throws 403 too_many_wrong_codes.
+   */
+  private async tooManyWrongAnswers(actor: Actor, sessionId: string | null, client: RequestInfo, message: string): Promise<never> {
+    await this.audit.record({ actorId: actor.id, action: 'auth.2fa.too_many_failures', targetType: 'employee', targetId: actor.empId, outcome: 'denied', ...client });
+    const state = await this.state.get(actor.id);
+    // Without a code to give (two-step login neither on nor required) no other login is waiting for one.
+    const codeStage = !!state && (state.twoFactorEnabled || state.twoFactorRequired || state.mustChangePassword);
+    const unfinished = codeStage
+      ? await this.prisma.session.findMany({ where: { employeeId: actor.id, revokedAt: null, twoFactorVerifiedAt: null }, select: { id: true } })
+      : [];
+    const ids = new Set(unfinished.map((s) => s.id));
+    if (sessionId) ids.add(sessionId);
+    for (const id of ids) await this.sessions.end(id, 'too_many_wrong_codes');
+    throw new ForbiddenException({ statusCode: 403, code: 'too_many_wrong_codes', message });
+  }
+
   // ===================================================================== passwords
 
   /**
    * Sets a new password: at least 10 characters, not one of the last 3. All sessions on every device end at
    * once; the current device gets a fresh session so the person stays logged in.
+   *
+   * An unfinished login may do this only when choosing a new password IS the step it is on (a temporary password). At the
+   * "enter your code" step the password alone has not proved who this is, so it is refused there. A wrong current
+   * password counts like a wrong password at login (lockout after five, and the per-address limit).
    */
   async changePassword(actor: Actor, sessionId: string, dto: ChangePasswordRequest, client: RequestInfo): Promise<{ session: IssuedSession; stage: SessionStage }> {
-    const credential = await this.prisma.credential.findUnique({ where: { employeeId: actor.id }, select: { passwordHash: true, mustChangePassword: true } });
+    const credential = await this.prisma.credential.findUnique({ where: { employeeId: actor.id }, select: { passwordHash: true, mustChangePassword: true, lockedAt: true } });
     if (!credential) throw new NotFoundException('No login for this employee');
+    const previous = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { twoFactorVerifiedAt: true, rememberMe: true } });
+    const before = await this.state.get(actor.id);
+    const stageNow = before ? this.state.stage(before, !!previous?.twoFactorVerifiedAt) : 'ok';
+    if (stageNow !== 'ok' && stageNow !== 'password_change_required') {
+      throw new ForbiddenException({ statusCode: 403, code: 'auth_incomplete', message: 'Finish logging in first', stage: stageNow });
+    }
+    // A locked account answers no password question (otherwise the lock would not stop the guessing).
+    if (credential.lockedAt) throw new ForbiddenException({ statusCode: 403, code: 'account_locked', message: 'This account is locked' });
 
     // A normal change proves the current password; a first-login change already did (the temporary password).
-    if (!credential.mustChangePassword) {
+    if (!credential.mustChangePassword || dto.currentPassword) {
       if (!dto.currentPassword || !(await this.passwords.verify(credential.passwordHash, dto.currentPassword))) {
+        if (dto.currentPassword) await this.countWrongPassword(actor, actor.empId, client);
         throw new BadRequestException({ statusCode: 400, code: 'wrong_current_password', message: 'The current password is not right' });
       }
-    } else if (dto.currentPassword && !(await this.passwords.verify(credential.passwordHash, dto.currentPassword))) {
-      throw new BadRequestException({ statusCode: 400, code: 'wrong_current_password', message: 'The current password is not right' });
     }
 
     await this.setPassword(actor.id, dto.newPassword, { mustChange: false, actorId: actor.id });
-    const previous = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { twoFactorVerifiedAt: true, rememberMe: true } });
     await this.sessions.endAllFor(actor.id, 'password_changed');
     await this.audit.record({ actorId: actor.id, action: 'auth.password.changed', targetType: 'employee', targetId: actor.empId, ...client });
     await this.securityEvent(actor.empId, 'password_changed', actor.empId);
@@ -391,6 +487,9 @@ export class AuthService {
 
   /** Creates or replaces the credential row and adds the new hash to the history. */
   private async writeCredential(tx: Prisma.TransactionClient, employeeId: string, hash: string, now: Date, options: { mustChange: boolean; actorId: string | null }): Promise<void> {
+    // A password replacement invalidates every outstanding recovery link in
+    // the same transaction, including temporary/welcome password changes.
+    await tx.passwordResetToken.updateMany({ where: { employeeId, usedAt: null }, data: { usedAt: now } });
     await tx.credential.upsert({
       where: { employeeId },
       update: { passwordHash: hash, mustChangePassword: options.mustChange, passwordChangedAt: now, failedAttempts: 0, updatedBy: options.actorId },
@@ -469,31 +568,63 @@ export class AuthService {
     }
   }
 
-  /** Uses a reset link once. Ends every session of the person. */
+  /**
+   * Uses a reset link once. Ends every session of the person. A lock caused by wrong passwords ends too (the person has
+   * just proved they read the official mailbox), so nobody can keep the Owner or the Director out for good by typing
+   * wrong passwords for their Emp-ID. A lock an administrator set, a disabled login and someone who has left stay as they
+   * are.
+   */
   async resetPassword(dto: ResetPasswordRequest, client: RequestInfo): Promise<void> {
     const now = this.clock.now();
     const tokenHash = this.crypto.sha256(dto.token);
     const invalid = () => new BadRequestException({ statusCode: 400, code: 'invalid_or_expired_link', message: 'This link is not valid any more. Ask for a new one.' });
 
-    const row = await this.prisma.passwordResetToken.findUnique({ where: { tokenHash }, select: { employeeId: true, usedAt: true, expiresAt: true, employee: { select: { empId: true } } } });
+    const row = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      select: { employeeId: true, usedAt: true, expiresAt: true, employee: { select: { empId: true, status: true } } },
+    });
     if (!row || row.usedAt || row.expiresAt <= now) throw invalid();
 
     const problems = this.passwords.violations(dto.newPassword);
     if (problems.length) throw new BadRequestException({ statusCode: 400, code: 'weak_password', message: problems.join('. '), violations: problems });
 
     const hash = await this.passwords.hash(dto.newPassword);
-    await this.prisma.$transaction(async (tx) => {
+    const unlocked = await this.prisma.$transaction(async (tx) => {
       if (await this.passwords.isReused(tx, row.employeeId, dto.newPassword)) {
         throw new BadRequestException({ statusCode: 400, code: 'password_reused', message: 'You cannot reuse any of your last 3 passwords' });
       }
       // Single use: only one request can claim the link, even if two arrive together.
       const claimed = await tx.passwordResetToken.updateMany({ where: { tokenHash, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
       if (claimed.count === 0) throw invalid();
+      // Only a lock from wrong passwords: failed attempts stop counting once an account is locked (countWrongPassword),
+      // and an administrator's lock is set below the limit (lockAccount), so it never matches here.
+      const cleared =
+        row.employee.status === 'left'
+          ? 0
+          : (
+              await tx.credential.updateMany({
+                where: { employeeId: row.employeeId, lockedAt: { not: null }, failedAttempts: { gte: MAX_FAILED_PASSWORDS }, loginDisabledAt: null },
+                data: { lockedAt: null },
+              })
+            ).count;
       await this.writeCredential(tx, row.employeeId, hash, now, { mustChange: false, actorId: row.employeeId });
+      return cleared > 0;
     });
     await this.sessions.endAllFor(row.employeeId, 'password_changed');
     await this.audit.record({ actorId: null, action: 'auth.password.reset', targetType: 'employee', targetId: row.employee.empId, ...client });
     await this.securityEvent(row.employee.empId, 'password_reset', row.employee.empId);
+    if (unlocked) {
+      await this.audit.record({
+        actorId: null,
+        action: 'auth.account.unlocked',
+        targetType: 'employee',
+        targetId: row.employee.empId,
+        reason: 'Password reset with the emailed link',
+        details: { by: 'password_reset' },
+        ...client,
+      });
+      await this.securityEvent(row.employee.empId, 'account_unlocked', row.employee.empId);
+    }
   }
 
   // ===================================================================== administration
@@ -501,8 +632,12 @@ export class AuthService {
   /**
    * A higher level (above them in the reporting line) or HR unlocks a locked account. The CEO / Founder / Owner
    * unlocks only his direct report (the Director), never anyone else: he manages nobody.
+   *
+   * `confirmIn`: the caller's session, when THIS method must ask for the recent confirm-again (the /auth route). It is
+   * asked after the access check, so people who may not do this still just hear "no access". The activity screens'
+   * unlock (ActivityControlsService) checks the confirm-again itself before calling, and leaves it out.
    */
-  async unlock(actor: Actor, targetEmpId: string, reason: string | undefined, client: RequestInfo): Promise<void> {
+  async unlock(actor: Actor, targetEmpId: string, reason: string | undefined, client: RequestInfo, confirmIn?: { sessionId: string | null }): Promise<void> {
     const target = await this.requireTarget(targetEmpId);
     const isOwner = actor.levelNumber === 1;
     const isHr = !isOwner && (await this.permissions.getEffectiveAccess(actor.id)).duties.includes('hr');
@@ -512,6 +647,7 @@ export class AuthService {
     if (!allowed) {
       await this.denyAdmin(actor, 'auth.account.unlock', target.empId, client);
     }
+    if (confirmIn) await this.stepUpCheck.require(actor, confirmIn.sessionId, 'auth.unlock_account', { type: 'employee', id: target.empId }, client);
     const { count } = await this.prisma.credential.updateMany({ where: { employeeId: target.id, lockedAt: { not: null } }, data: { lockedAt: null, failedAttempts: 0, updatedBy: actor.id } });
     if (count === 0) throw new ConflictException({ statusCode: 409, code: 'not_locked', message: 'This account is not locked' });
     await this.audit.record({ actorId: actor.id, action: 'auth.account.unlocked', targetType: 'employee', targetId: target.empId, reason: reason ?? null, details: { byHrDuty: isHr }, ...client });
@@ -523,9 +659,15 @@ export class AuthService {
    * is unlocked (unlock() above). THE CALLER CHECKS ACCESS: ActivityControlsService (backend/src/activity) allows it only
    * with session.force_logout AND auth.unlock_account (the Director and the CTO), for someone below the caller in the
    * reporting line, after a recent confirm-again.
+   *
+   * An account locked by wrong passwords can still be locked deliberately (a reset link ends a lock from wrong
+   * passwords, not this one). The failed-attempt counter goes to 0, below the limit, which marks the lock as deliberate.
    */
   async lockAccount(actor: Actor, target: { id: string; empId: string }, reason: string, client: RequestInfo): Promise<{ ended: number }> {
-    const { count } = await this.prisma.credential.updateMany({ where: { employeeId: target.id, lockedAt: null }, data: { lockedAt: this.clock.now(), updatedBy: actor.id } });
+    const { count } = await this.prisma.credential.updateMany({
+      where: { employeeId: target.id, OR: [{ lockedAt: null }, { failedAttempts: { gte: MAX_FAILED_PASSWORDS } }] },
+      data: { lockedAt: this.clock.now(), failedAttempts: 0, updatedBy: actor.id },
+    });
     if (count === 0) {
       if (!(await this.prisma.credential.count({ where: { employeeId: target.id } }))) throw new NotFoundException('This employee has no login');
       throw new ConflictException({ statusCode: 409, code: 'already_locked', message: 'This account is already locked' });
@@ -536,10 +678,11 @@ export class AuthService {
     return { ended };
   }
 
-  /** An administrator ends every session of someone below them, on every device, at once. */
-  async forceLogout(actor: Actor, targetEmpId: string, reason: string | undefined, client: RequestInfo): Promise<{ ended: number }> {
+  /** An administrator ends every session of someone below them, on every device, at once (after a recent confirm-again). */
+  async forceLogout(actor: Actor, sessionId: string | null, targetEmpId: string, reason: string | undefined, client: RequestInfo): Promise<{ ended: number }> {
     const target = await this.requireTarget(targetEmpId);
     if (!(await this.scope.canAccess(actor.id, target.id, 'below'))) await this.denyAdmin(actor, 'auth.session.force_logout', target.empId, client);
+    await this.stepUpCheck.require(actor, sessionId, 'auth.session.force_logout', { type: 'employee', id: target.empId }, client);
     const ended = await this.sessions.endAllFor(target.id, 'forced');
     await this.audit.record({ actorId: actor.id, action: 'auth.session.forced_logout', targetType: 'employee', targetId: target.empId, reason: reason ?? null, details: { ended }, ...client });
     return { ended };
@@ -547,9 +690,9 @@ export class AuthService {
 
   /**
    * Director or HR: a temporary password for someone WITHOUT an official email (people with one use the reset link).
-   * Returned once, never stored in plain text; it must be changed at the next login.
+   * Returned once, never stored in plain text; it must be changed at the next login. Needs a recent confirm-again.
    */
-  async setTemporaryPassword(actor: Actor, targetEmpId: string, reason: string | undefined, client: RequestInfo): Promise<{ temporaryPassword: string }> {
+  async setTemporaryPassword(actor: Actor, sessionId: string | null, targetEmpId: string, reason: string | undefined, client: RequestInfo): Promise<{ temporaryPassword: string }> {
     const target = await this.prisma.employee.findUnique({
       where: { empId: targetEmpId },
       select: { id: true, empId: true, status: true, officialEmail: true, level: { select: { number: true } } },
@@ -564,6 +707,7 @@ export class AuthService {
     if (target.officialEmail?.toLowerCase().endsWith(OFFICIAL_EMAIL_DOMAIN)) {
       throw new ConflictException({ statusCode: 409, code: 'has_official_email', message: 'This person has an official email: send them a reset link instead' });
     }
+    await this.stepUpCheck.require(actor, sessionId, 'auth.set_temporary_password', { type: 'employee', id: target.empId }, client);
     const temporary = this.passwords.generateTemporaryPassword();
     const hash = await this.passwords.hash(temporary);
     await this.prisma.$transaction((tx) => this.writeCredential(tx, target.id, hash, this.clock.now(), { mustChange: true, actorId: actor.id }));

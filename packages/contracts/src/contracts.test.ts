@@ -28,11 +28,17 @@ import {
   outboxEventSchemas,
   settingsModuleKeySchema,
   updateModuleSettingsSchema,
+  LOGIN_ACCOUNT_STATUSES,
+  ACTIVITY_ACTIONS,
   ACTIVITY_MODULES,
   acknowledgeScorecardRequestSchema,
   activityEventsQuerySchema,
   addCommentRequestSchema,
   approveTaskRequestSchema,
+  browserSignalRequestSchema,
+  cleanWindowTitle,
+  usableWindowTitle,
+  WINDOW_TITLE_MAX,
   checkAlertRequestSchema,
   createTaskRequestSchema,
   decideApprovalRequestSchema,
@@ -380,6 +386,104 @@ describe('Module 4 request contracts', () => {
     expect(screenViewRequestSchema.safeParse({ screen: 'My tasks', path: '/tasks' }).success).toBe(true);
     expect(screenViewRequestSchema.safeParse({ screen: '' }).success).toBe(false);
     expect(screenViewRequestSchema.safeParse({ screen: 'Ledger', path: 'finance/ledger' }).success).toBe(false);
+  });
+
+  it('a browser signal is a kind, a screen label and a duration or a tab label: nothing about other tabs, no page content', () => {
+    const screen = { screen: 'Tasks', path: '/tasks' };
+    expect(browserSignalRequestSchema.safeParse({ kind: 'away', how: 'tab', ...screen }).success).toBe(true);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'away', how: 'window', ...screen, section: 'Board' }).success).toBe(true);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'back', awaySeconds: 840, ...screen }).success).toBe(true);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'section', section: 'Alerts', screen: 'Activity', path: '/activity' }).success).toBe(true);
+    // the browser can only say HOW the tab left the front, never where it went
+    expect(browserSignalRequestSchema.safeParse({ kind: 'away', how: 'tab', ...screen, url: 'https://example.com', title: 'Some other tab' }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'away', how: 'newtab', ...screen }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'back', awaySeconds: -1, ...screen }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'back', awaySeconds: 86_401, ...screen }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'back', awaySeconds: 1.5, ...screen }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'section', section: '', screen: 'Activity' }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'section', section: 'x'.repeat(61), screen: 'Activity' }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'section', section: 'Alerts', screen: 'Activity', keys: 'abc' }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'screenshot', screen: 'Tasks' }).success).toBe(false);
+    expect(browserSignalRequestSchema.safeParse({ kind: 'away', how: 'tab', screen: 'Tasks', path: 'tasks' }).success).toBe(false);
+  });
+
+  it('a site signal is only a host name: no address, path, port, title or page content', () => {
+    const ok = (body: unknown) => browserSignalRequestSchema.safeParse(body).success;
+    expect(ok({ kind: 'site', host: 'github.com' })).toBe(true);
+    expect(ok({ kind: 'site', host: 'mail.google.com' })).toBe(true);
+    expect(ok({ kind: 'site', host: 'localhost', own: true })).toBe(true);
+    expect(ok({ kind: 'site', host: '192.168.1.20' })).toBe(true);
+    expect(ok({ kind: 'site', host: 'xn--bcher-kva.example' })).toBe(true);
+    expect(ok({ kind: 'site', host: null })).toBe(true); // another app, or a page that is not a website
+    expect(browserSignalRequestSchema.parse({ kind: 'site', host: ' GitHub.COM ' })).toEqual({ kind: 'site', host: 'github.com' });
+    expect(ok({ kind: 'site' })).toBe(false); // a site signal must say a host or null
+    expect(ok({ kind: 'site', host: '' })).toBe(false);
+    expect(ok({ kind: 'site', host: 'https://github.com' })).toBe(false);
+    expect(ok({ kind: 'site', host: 'github.com/notifications?id=7' })).toBe(false);
+    expect(ok({ kind: 'site', host: 'github.com:8080' })).toBe(false);
+    expect(ok({ kind: 'site', host: 'my page title' })).toBe(false);
+    expect(ok({ kind: 'site', host: '-bad.example' })).toBe(false);
+    expect(ok({ kind: 'site', host: 'a..b' })).toBe(false);
+    expect(ok({ kind: 'site', host: `${'a'.repeat(64)}.com` })).toBe(false);
+    expect(ok({ kind: 'site', host: 'github.com', title: 'Pull requests', url: 'https://github.com/x' })).toBe(false);
+  });
+
+  it('an app signal is only a program name: no path, address, window title, mail address or extra field', () => {
+    const ok = (body: unknown) => browserSignalRequestSchema.safeParse(body).success;
+    for (const app of ['Microsoft Excel', 'Visual Studio Code', 'Google Chrome', 'WhatsApp', 'Notepad++', 'Adobe Acrobat (64-bit)', "Microsoft Teams", 'Pomodoro-Timer 2', 'Büro Manager']) {
+      expect(ok({ kind: 'app', app }), app).toBe(true);
+    }
+    expect(ok({ kind: 'app', app: null })).toBe(true); // the screen is locked, or a system window
+    expect(browserSignalRequestSchema.parse({ kind: 'app', app: '  Microsoft Excel ' })).toEqual({ kind: 'app', app: 'Microsoft Excel' });
+    expect(ok({ kind: 'app' })).toBe(false);
+    expect(ok({ kind: 'app', app: '' })).toBe(false);
+    expect(ok({ kind: 'app', app: 'C:\\Program Files\\Excel\\excel.exe' })).toBe(false); // a path
+    expect(ok({ kind: 'app', app: 'Budget 2026.xlsx - Excel / confidential' })).toBe(false); // a window title with a slash
+    expect(ok({ kind: 'app', app: 'Re: salary slip - someone@example.com' })).toBe(false); // an email subject
+    expect(ok({ kind: 'app', app: 'https://example.com' })).toBe(false);
+    expect(ok({ kind: 'app', app: 'x'.repeat(61) })).toBe(false);
+    expect(ok({ kind: 'app', app: ' Excel' + '\n' + 'secret' })).toBe(false);
+    expect(ok({ kind: 'app', app: 'Excel', host: 'github.com' })).toBe(false);
+    expect(ok({ kind: 'app', app: 'Excel', url: 'https://example.com' })).toBe(false);
+    // a window title may come with the name (the server cleans it); it must be text and not endless
+    expect(ok({ kind: 'app', app: 'Microsoft Excel', title: 'Budget 2026.xlsx - Excel' })).toBe(true);
+    expect(ok({ kind: 'app', app: null, title: 'x' })).toBe(true);
+    expect(ok({ kind: 'app', app: 'Excel', title: 42 })).toBe(false);
+    expect(ok({ kind: 'app', app: 'Excel', title: 'x'.repeat(501) })).toBe(false);
+  });
+
+  it('a window title is cleaned before it is kept: links, emails and long numbers are hidden, and browsers and password managers have none', () => {
+    expect(cleanWindowTitle('Budget 2026.xlsx - Excel')).toBe('Budget 2026.xlsx - Excel');
+    expect(cleanWindowTitle('Re: salary slip - someone@example.com - Outlook')).toBe('Re: salary slip - [email] - Outlook');
+    expect(cleanWindowTitle('Call 0300-1234567 about invoice')).toBe('Call [number] about invoice');
+    expect(cleanWindowTitle('Card 4111 1111 1111 1111 expires 12/28')).toBe('Card [number] expires 12/28');
+    expect(cleanWindowTitle('CNIC 42201-1234567-1')).toBe('CNIC [number]');
+    expect(cleanWindowTitle('Order 1234567 and 12 34')).toBe('Order 1234567 and 12 34'); // under eight digits is kept
+    expect(cleanWindowTitle('Open https://bank.example/login?token=abc and www.example.com/x now')).toBe('Open [link] and [link] now');
+    expect(cleanWindowTitle('  Notes\u0000 \u0007 \n  today  ')).toBe('Notes today');
+    expect(cleanWindowTitle('x'.repeat(400))).toHaveLength(WINDOW_TITLE_MAX);
+    expect(cleanWindowTitle('   \u0000 ')).toBeNull();
+    expect(cleanWindowTitle('')).toBeNull();
+    // what is left never holds an address, an email or a long number
+    for (const raw of ['a@b.co 99999999', 'https://x.y/z', 'mail me: john.doe+tag@sub.example.org', '1 2 3 4 5 6 7 8 9']) {
+      expect(cleanWindowTitle(raw) ?? '').not.toMatch(/@|https?:|\d{8}/);
+    }
+    // browsers (the title would be the page title) and password managers never have a title; a program that is not one does
+    for (const app of ['Google Chrome', 'Google Chrome for Testing', 'Microsoft Edge', 'Mozilla Firefox', 'Brave Browser', 'Opera', 'Vivaldi', 'KeePassXC', '1Password', 'Bitwarden', 'My Password Safe']) {
+      expect(usableWindowTitle(app, 'Inbox (3) - private'), app).toBeNull();
+    }
+    for (const app of ['Microsoft Excel', 'Visual Studio Code', 'Notepad', 'Knowledge Base Viewer', 'Windows Explorer']) {
+      expect(usableWindowTitle(app, 'Budget 2026.xlsx'), app).toBe('Budget 2026.xlsx');
+    }
+    expect(usableWindowTitle(null, 'Lock screen')).toBeNull();
+    expect(usableWindowTitle('Microsoft Excel', null)).toBeNull();
+    expect(usableWindowTitle('Microsoft Excel', undefined)).toBeNull();
+  });
+
+  it('the action list has the browser action once, and an account is in one of four states', () => {
+    expect(ACTIVITY_ACTIONS.filter((a) => a === 'browser')).toHaveLength(1);
+    expect(new Set(ACTIVITY_ACTIONS).size).toBe(ACTIVITY_ACTIONS.length);
+    expect([...LOGIN_ACCOUNT_STATUSES]).toEqual(['new', 'active', 'locked', 'disabled']);
   });
 
   it('activity search treats empty filters as "any"', () => {

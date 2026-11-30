@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Aceva browser companion",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuCmX0PjXiHED18UVOBozkgfHBKgOQ45ud8EkN10szZ1GM9w0oiCgUpGGSALcaZl+Jl+WibnhTvF+4mgueCMOI+92iFnCPoFG3uhbIqnCTEg7SawC6p8xjERD9dPIKakoo0OUYn99sWblLAIBWyPs8/fuV4Mkia0l8v0c0oJbl3KDJ3cQhfdCUt21b0JJOd6fI+rMNj5hkMFuHhXSNL2WntwPIokCpUGO1EuKfugziFlrqaezmMOmB3LBSoZ/qCmtTMcMS44QL5gTANC8VzQNVRG7aNsYAGRTwT7NtUr/23PIhu2LUHUDvT67mDDvxMMCx4/GNkRKf5m80wReKaWrswIDAQAB",
+  "description": "Tells your Aceva account which website is in front in your browser (the site's name only, for example github.com) and, with the optional Windows helper, which program is in front (its name only) while you are signed in to Aceva. Never the page, a window title or what you type.",
+  "minimum_chrome_version": "110",
+  "permissions": [
+    "tabs",
+    "storage",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost:3000/*",
+        "http://127.0.0.1:3000/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Aceva browser companion",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

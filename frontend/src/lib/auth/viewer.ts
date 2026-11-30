@@ -1,13 +1,18 @@
 "use client";
 /**
  * Who is using the app right now, and what they may do (spec §8).
- * useViewer() / useCan() for components; getViewer() for mock api.ts code.
+ * useViewer() / useCan() for components; getViewer() for api.ts code.
+ *
+ * Real login (Module 2 live): who this is (name, level, role, duties, permissions) is what GET /auth/me says. What it
+ * does not carry (department, office, job title, reporting line, status) comes from the real org tree and directory.
+ * The demo roster is never consulted there, because a real Emp-ID can be the same as a demo one.
  */
 import { useMemo } from "react";
-import type { Employee } from "@/types";
+import { isLive } from "@/lib/api/http";
+import { useLiveDirectory } from "@/lib/directory";
+import { roleFromApi, useLiveOrg, type LiveOrgNode } from "@/lib/live-org";
 import { EMPLOYEES } from "@/mocks/seed/people";
-import { roleFromApi } from "@/lib/live-org";
-import type { Duty, Level } from "@/types";
+import type { Duty, Employee, Level } from "@/types";
 import { permissionsFor, type Permission } from "./permissions";
 import { useSession, type LiveMe } from "./session";
 
@@ -19,34 +24,17 @@ export interface Viewer {
   hasFinanceDuty: boolean;
 }
 
-/** Build the viewer object for any person (mock mode; used for oversight lists). */
-/** Someone the demo roster does not know (hired after it): built from what the server says about the signed-in person. */
-function employeeFromServer(me: LiveMe): Employee {
-  const duties = me.duties as Duty[];
-  return {
-    id: me.empId,
-    empId: me.empId,
-    name: me.name,
-    designation: "",
-    departmentId: "",
-    officeId: "",
-    officialEmail: "",
-    level: me.level as Level,
-    role: roleFromApi(me.roleKey, me.level, "", duties),
-    duties,
-    reportsTo: null,
-    joiningDate: new Date().toISOString(),
-    type: "full_time",
-    status: "active",
-    weeklyCapacityHours: 40,
-    avatarHue: (Number(me.empId.replace(/\D/g, "")) * 47) % 360,
-  };
+/** What the real server has told this browser about people, besides /auth/me. */
+export interface RealPeople {
+  /** GET /org/tree */
+  nodes: LiveOrgNode[];
+  /** The live directory (Module 3): the same people, with their official e-mail. */
+  people?: Employee[];
 }
 
-export function viewerFor(empId: string | null, liveMe: LiveMe | null = null): Viewer | null {
-  const employee = EMPLOYEES.find((e) => e.empId === empId) ?? (liveMe && liveMe.empId === empId ? employeeFromServer(liveMe) : undefined);
-  if (!employee) return null;
-  const permissions = permissionsFor(employee.role, employee.duties);
+const realPeople = (): RealPeople => ({ nodes: useLiveOrg.getState().nodes, people: useLiveDirectory.getState().directory?.employees });
+
+function viewerOf(employee: Employee, permissions: Set<Permission>): Viewer {
   return {
     employee,
     permissions,
@@ -56,7 +44,51 @@ export function viewerFor(empId: string | null, liveMe: LiveMe | null = null): V
   };
 }
 
-/** Non-hook access for api.ts (mock mode only). */
+/**
+ * The signed-in person as the server describes them. Every value must come out the same on every call (no "now"):
+ * the viewer is part of query keys.
+ */
+function liveEmployee(me: LiveMe, real: RealPeople): Employee {
+  const record: Partial<Employee> | undefined = real.people?.find((e) => e.empId === me.empId) ?? real.nodes.find((n) => n.empId === me.empId);
+  const duties = me.duties as Duty[];
+  const departmentId = record?.departmentId ?? "";
+  return {
+    id: me.empId,
+    empId: me.empId,
+    name: me.name,
+    designation: record?.designation ?? "",
+    departmentId,
+    officeId: record?.officeId ?? "",
+    officialEmail: record?.officialEmail ?? "",
+    level: me.level as Level,
+    role: roleFromApi(me.roleKey, me.level, departmentId, duties),
+    duties,
+    reportsTo: record?.reportsTo ?? null,
+    joiningDate: record?.joiningDate ?? "",
+    type: record?.type ?? "full_time",
+    status: record?.status ?? "active",
+    weeklyCapacityHours: record?.weeklyCapacityHours ?? 40,
+    avatarHue: (Number(me.empId.replace(/\D/g, "")) * 47) % 360,
+  };
+}
+
+/**
+ * Build the viewer object for a person. Real login: only for the signed-in person, once the server has answered for
+ * them (anyone else is null). Mock: any person on the demo roster (also used for oversight lists).
+ */
+export function viewerFor(empId: string | null, liveMe: LiveMe | null = null, real: RealPeople = realPeople()): Viewer | null {
+  if (!empId) return null;
+  if (isLive("m2")) {
+    // A login saved before the permissions were kept counts as "not answered yet": /auth/me fills it in.
+    if (!liveMe || liveMe.empId !== empId || !Array.isArray(liveMe.permissions)) return null;
+    // The server's own list (role plus duties, as the database has them now) decides what the screens offer.
+    return viewerOf(liveEmployee(liveMe, real), new Set(liveMe.permissions as Permission[]));
+  }
+  const employee = EMPLOYEES.find((e) => e.empId === empId);
+  return employee ? viewerOf(employee, permissionsFor(employee.role, employee.duties)) : null;
+}
+
+/** Non-hook access for api.ts. */
 export function getViewer(): Viewer {
   const st = useSession.getState();
   const v = viewerFor(st.empId, st.liveMe);
@@ -67,7 +99,11 @@ export function getViewer(): Viewer {
 export function useViewer(): Viewer | null {
   const empId = useSession((s) => s.empId);
   const liveMe = useSession((s) => s.liveMe);
-  return useMemo(() => viewerFor(empId, liveMe), [empId, liveMe]);
+  // Live: the department and the people the lookups use arrive after sign-in. Every screen that asks who is looking is
+  // drawn again then, so checks such as "is this person in Sales" are asked again.
+  const nodes = useLiveOrg((s) => s.nodes);
+  const directory = useLiveDirectory((s) => s.directory);
+  return useMemo(() => viewerFor(empId, liveMe, { nodes, people: directory?.employees }), [empId, liveMe, nodes, directory]);
 }
 
 /** true if the viewer has the permission (or any of a list). */

@@ -4,6 +4,8 @@ import type { Env } from '../config/env';
 import { FILE_STORAGE } from '../storage/file-storage';
 import { LocalFileStorage } from '../storage/local-file-storage';
 import { OrgModule } from '../org/org.module';
+import { AccountsController } from './accounts.controller';
+import { AccountsService } from './accounts.service';
 import { DocumentsController } from './documents.controller';
 import { DocumentsService } from './documents.service';
 import { JoiningService } from './joining.service';
@@ -14,9 +16,10 @@ import { PeopleService } from './people.service';
 /** Module 3: employee profiles, joining and leaving. */
 @Module({
   imports: [OrgModule],
-  controllers: [PeopleController, HireRequestsController, DocumentsController],
+  controllers: [PeopleController, HireRequestsController, DocumentsController, AccountsController],
   providers: [
     PeopleService,
+    AccountsService,
     JoiningService,
     DocumentsService,
     OffboardingService,

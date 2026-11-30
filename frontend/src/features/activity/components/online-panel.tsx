@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Activity, Lock, LogOut, MoreHorizontal, Moon, Smartphone, Users, Wifi } from "lucide-react";
+import { Activity, AppWindow, Lock, LogOut, MoreHorizontal, Moon, Smartphone, Users, Wifi } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -10,6 +10,7 @@ import { DataTable } from "@/components/shared/data-table";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { StatCard } from "@/components/shared/metrics";
 import { EmptyState } from "@/components/shared/states";
+import { Tip } from "@/components/ui/overlays";
 import { useLookup } from "@/hooks/use-directory";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
@@ -66,7 +67,7 @@ export function OnlinePanel() {
         loading={query.isPending}
         rowKey={(s) => s.sessionId}
         searchable
-        searchText={(s) => `${lookup.employee(s.empId)?.name ?? ""} ${s.empId} ${s.currentScreen} ${s.city}`}
+        searchText={(s) => `${lookup.employee(s.empId)?.name ?? ""} ${s.empId} ${s.currentScreen} ${s.currentSection ?? ""} ${s.site?.host ?? ""} ${s.city}`}
         searchPlaceholder="Find a person or screen"
         initialSort={{ key: "since", dir: "asc" }}
         empty={<EmptyState icon={<Users />} title="Nobody else is signed in" description="People in your reporting line appear here while the app is open." />}
@@ -82,7 +83,39 @@ export function OnlinePanel() {
             ),
             sortValue: (s) => s.since,
           },
-          { key: "screen", header: "Current screen", cell: (s) => s.currentScreen, sortValue: (s) => s.currentScreen },
+          {
+            key: "screen",
+            header: "Current screen",
+            cell: (s) => (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {s.currentSection ? `${s.currentScreen} › ${s.currentSection}` : s.currentScreen}
+                {s.site && !s.site.own && (
+                  <Tip content={s.site.host ? `The browser companion says ${s.site.host} has been in front since ${formatTime(s.site.since)}. Only the site's name is recorded, never the page.` : `The browser companion says another app, or a browser page that is not a website, has been in front since ${formatTime(s.site.since)}.`}>
+                    <Badge tone="warning">
+                      <AppWindow /> {s.site.host ? `On ${s.site.host}` : "In another app"} · {formatRelative(s.site.since).replace(" ago", "")}
+                    </Badge>
+                  </Tip>
+                )}
+                {s.app?.name && (!s.site || s.site.host === null) && (
+                  <Tip content={`The Windows helper says ${s.app.name}${s.app.title ? ` (window: ${s.app.title})` : ""} has been in front since ${formatTime(s.app.since)}. Email addresses, links and long numbers in a title are hidden; never the content of the window.`}>
+                    <Badge tone="warning" className="max-w-[22rem]">
+                      <AppWindow className="shrink-0" />
+                      <span className="truncate">In {s.app.name}{s.app.title ? `: ${s.app.title}` : ""}</span>
+                      <span className="shrink-0">· {formatRelative(s.app.since).replace(" ago", "")}</span>
+                    </Badge>
+                  </Tip>
+                )}
+                {s.tab === "away" && !(s.site && !s.site.own) && !(s.app?.name && (!s.site || s.site.host === null)) && (
+                  <Tip content={`The Aceva tab is in the background${s.awaySince ? ` since ${formatTime(s.awaySince)}` : ""}: another browser tab or window is in front. Without the browser companion on that computer, the page cannot say which one.`}>
+                    <Badge tone="warning">
+                      <AppWindow /> Tab in background{s.awaySince ? ` · ${formatRelative(s.awaySince).replace(" ago", "")}` : ""}
+                    </Badge>
+                  </Tip>
+                )}
+              </span>
+            ),
+            sortValue: (s) => s.currentScreen,
+          },
           {
             key: "state",
             header: "State",

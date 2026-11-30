@@ -22,6 +22,7 @@ import { ModuleSettingsModule } from './settings/module-settings.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { SettingsModule } from './settings/settings.module';
 import { SalesModule } from './sales/sales.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { TasksModule } from './tasks/tasks.module';
 
 @Module({
@@ -50,6 +51,8 @@ import { TasksModule } from './tasks/tasks.module';
     CommsModule,
     // Module 15 (sales and CRM).
     SalesModule,
+    // Module 16 (sales tool integrations).
+    IntegrationsModule,
   ],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],
 })

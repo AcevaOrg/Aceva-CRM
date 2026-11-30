@@ -4,6 +4,7 @@
  */
 import { REPORTS_TO_HINT } from "@/features/access/logic";
 import { recordActivity, sessionsFor } from "@/features/activity/api";
+import type { AccountLock, ActivityEvent } from "@/features/activity/types";
 import { tasksTable } from "@/features/tasks/api";
 import { isOpen } from "@/features/tasks/logic";
 import { isLive } from "@/lib/api/http";
@@ -15,12 +16,13 @@ import { formatMoney, maskTail, money } from "@/lib/format";
 import { formatDate } from "@/lib/dates";
 import { uid } from "@/lib/utils";
 import { table } from "@/mocks/db";
+import { seedEvents, seedLocks } from "@/mocks/seed/activity";
 import { seedDocuments, seedHistory, seedPay, seedPersonal } from "@/mocks/seed/people-profiles";
 import { roleFor, type Employee, type Level } from "@/types";
 import { livePeopleApi } from "./live-api";
 import { capacityFor, fitsDepartment, hireLevels, nextEmpId, profileAccess, TYPE_LABEL } from "./logic";
 import type {
-  BasicPatch, DocumentKind, EmployeeDocument, FieldChange, JobPatch, OffboardInput, OffboardPreview, OnboardingInput, PayDetails,
+  AccountRow, BasicPatch, DocumentKind, EmployeeDocument, FieldChange, JobPatch, OffboardInput, OffboardPreview, OnboardingInput, PayDetails,
   PayPatch, PersonalDetails, PersonalPatch, ProfileSection, ProfileView,
 } from "./types";
 
@@ -28,6 +30,45 @@ const personalTable = () => table<PersonalDetails & { empId: string }>("people.p
 const payTable = () => table<PayDetails & { empId: string }>("people.pay", seedPay);
 const documentsTable = () => table<EmployeeDocument>("people.documents", seedDocuments);
 const historyTable = () => table<FieldChange>("people.history", seedHistory);
+/** Accounts created in this demo session (nobody has signed in to them yet). */
+const newAccountsTable = () => table<{ empId: string; by: string; at: string }>("people.newAccounts", () => []);
+
+/**
+ * Mock only: every login account and where it stands, worked out from the demo data (the server reads the credentials
+ * table). New = created in this session, or never signed in; locked = in the locked-accounts list; closed = left.
+ */
+function accountRows(): AccountRow[] {
+  const locks = new Map(table<AccountLock>("activity.locks", seedLocks).map((l) => [l.empId, l.at]));
+  const fresh = new Map(newAccountsTable().map((a) => [a.empId, a]));
+  const lastLogin = new Map<string, string>();
+  for (const e of table<ActivityEvent>("activity.events", seedEvents)) {
+    if (e.action === "login" && e.at > (lastLogin.get(e.empId) ?? "")) lastLogin.set(e.empId, e.at);
+  }
+  return employeesTable()
+    .map((e): AccountRow => {
+      const created = fresh.get(e.empId);
+      const lastSignInAt = created ? null : (lastLogin.get(e.empId) ?? null);
+      const status = e.status === "left" ? "disabled" : locks.has(e.empId) ? "locked" : lastSignInAt ? "active" : "new";
+      return {
+        empId: e.empId,
+        name: e.name,
+        designation: e.designation,
+        departmentId: e.departmentId,
+        level: e.level,
+        roleKey: e.role,
+        officialEmail: e.officialEmail || null,
+        employment: e.status,
+        status,
+        mustChangePassword: status === "new",
+        twoFactor: e.level <= 3 || e.duties.includes("finance") ? "on" : "off",
+        lastSignInAt,
+        lockedAt: locks.get(e.empId) ?? null,
+        createdAt: created?.at ?? new Date(e.joiningDate).toISOString(),
+        createdBy: created?.by ?? (e.level <= 2 ? null : "ACV-0003"),
+      };
+    })
+    .sort((a, b) => a.empId.localeCompare(b.empId));
+}
 
 function findEmp(empId: string) {
   const e = employeesTable().find((x) => x.empId === empId);
@@ -71,6 +112,25 @@ const mockPeopleApi = {
 
   /** GET /employees/presence — who is signed in right now (shown as a dot; never a metric) */
   presence: () => mock(() => sessionsFor().map((s) => ({ empId: s.empId, state: s.state })), { delay: 80 }),
+
+  /** GET /accounts: every login account and where it stands (the Director, and the CEO / Founder / Owner to view) */
+  accounts: () =>
+    mock<AccountRow[]>(() => {
+      if (!getViewer().can("people.view_personal")) throw new ApiError("forbidden", "Only the Director and the CEO / Founder / Owner see the accounts.", 403);
+      return accountRows();
+    }),
+
+  /** POST /employees/:empId/resend-welcome: a new temporary password by email, only before the first sign-in */
+  resendWelcome: (empId: string) =>
+    mock(() => {
+      const v = getViewer();
+      if (!v.can("people.manage")) throw new ApiError("forbidden", "Only the Director (HR duty) can send the welcome email again.", 403);
+      const row = accountRows().find((a) => a.empId === empId);
+      if (!row) notFound("Employee");
+      if (row.status !== "new") throw new ApiError("conflict", "This person has already signed in, so there is no new welcome email to send.", 409);
+      recordActivity({ action: "edit", module: "People", target: empId, description: `Sent the welcome email again to ${row.name} (${empId})` });
+      return { welcomeEmailSent: true };
+    }, { delay: 300 }),
 
   /** GET /employees/:empId (sections the viewer may see) */
   profile: (empId: string) =>
@@ -219,6 +279,7 @@ const mockPeopleApi = {
         avatarHue: Math.floor(Math.random() * 360),
       };
       list.push(employee);
+      newAccountsTable().push({ empId, by: v.employee.empId, at: new Date().toISOString() });
       personalTable().push({ empId, cnic: "", phone: "", address: "", emergencyContact: { name: "", relation: "", phone: "" } });
       if (input.pay && v.can("people.manage_pay")) {
         payTable().push({

@@ -3,6 +3,7 @@ import type {
   AccountLockView,
   ActivityEventsQuery,
   ActivityEventView,
+  BrowserSignalRequest,
   DailySummaryView,
   ExportLogRequest,
   LogoutHow,
@@ -24,6 +25,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ActivityRecorder } from './activity-recorder.service';
 import { ActivitySummaryService } from './activity-summary.service';
 import { activityAccess, PersonSignalThrottle, screenWords, SignalThrottle, timelineView, type ActivityAccess } from './rules/activity-access';
+import { appNow, browserDay, browserDetails, browserWords, parseBrowserDetails, siteNow, tabNow } from './rules/activity-browser';
 import { changesFromAudit, type FieldDiff } from './rules/activity-changes';
 import { deviceLabel, financeScreenAccess, isFinanceModule, moduleOf } from './rules/activity-classify';
 import { dayWindow, daysBetween, MINUTE_MS, pakistanDay, sessionStateNow } from './rules/activity-time';
@@ -68,6 +70,12 @@ export class ActivityService {
   private readonly heartbeats = new SignalThrottle(6, 60_000);
   /** Screens opened, per session and minute. */
   private readonly screens = new SignalThrottle(60, 60_000);
+  /** Browser-tab signals (left, came back, opened a tab), per session and minute. */
+  private readonly browserSignals = new SignalThrottle(30, 60_000);
+  /** Which website is in front (from the browser companion), per session and minute: its own limit, so a busy tab-switcher never hides the "left the tab" records. */
+  private readonly siteSignals = new SignalThrottle(20, 60_000);
+  /** Which program is in front (from the Windows helper), per session and minute: its own limit as well. */
+  private readonly appSignals = new SignalThrottle(20, 60_000);
   /**
    * Export records, per session AND per person and minute. Each one is a permanent row and, for a large export of finance
    * or employee data, can start an alert mail: a person who signs in again gets no new allowance.
@@ -130,6 +138,36 @@ export class ActivityService {
   }
 
   /**
+   * POST /activity/browser: what the browser tab does inside Aceva: it went to the background, came back, or another tab of
+   * the screen was opened; or, from the browser companion, which website is in front (its host name only). The server words
+   * the record itself from the labels the browser sends. A flood from one session is ignored (recorded: false).
+   */
+  browser(actor: Actor, sessionId: string | null, dto: BrowserSignalRequest, request: { ip: string | null; requestId: string | null }): SignalResponse {
+    const now = this.clock.now();
+    const throttle = dto.kind === 'site' ? this.siteSignals : dto.kind === 'app' ? this.appSignals : this.browserSignals;
+    if (!sessionId || !throttle.allow(sessionId, now.getTime())) return { ok: true, recorded: false };
+    // A site or program report says nothing about an Aceva screen, so it has no page path.
+    const path = dto.kind === 'site' || dto.kind === 'app' ? null : (dto.path?.split(/[?#]/)[0] ?? null);
+    const module = path ? moduleOf(path) : 'System';
+    const words = browserWords(dto);
+    this.recorder.record({
+      employeeId: actor.id,
+      empId: actor.empId,
+      occurredAt: now,
+      action: 'browser',
+      module,
+      target: words.target,
+      description: words.description,
+      sessionId,
+      ip: request.ip,
+      requestId: request.requestId,
+      financeLinked: isFinanceModule(module),
+      details: browserDetails(dto, path),
+    });
+    return { ok: true, recorded: true };
+  }
+
+  /**
    * POST /activity/export: the screens build the file; the server records that the export happened. A flood from one
    * session or one person is ignored (recorded: false), so it cannot fill the tables or the Director's mailbox.
    */
@@ -173,27 +211,51 @@ export class ActivityService {
     });
     if (!sessions.length) return [];
     const ids = sessions.map((s) => s.id);
-    const [screens, beats, uses, logins] = await Promise.all([
+    const [screens, beats, uses, logins, browsers] = await Promise.all([
       // The last screen opened in each session, also when it was refused (the person is looking at "not found").
       this.prisma.$queryRaw<Array<{ session_id: string; target: string | null }>>`
         SELECT DISTINCT ON (session_id) session_id, target FROM activity_events
         WHERE session_id = ANY(${ids}::uuid[]) AND (action = 'screen_view' OR (action = 'blocked' AND details->>'screen' IS NOT NULL))
         ORDER BY session_id, occurred_at DESC`,
       this.prisma.activityHeartbeat.groupBy({ by: ['sessionId'], where: { sessionId: { in: ids }, active: true }, _max: { at: true } }),
-      this.prisma.activityEvent.groupBy({ by: ['sessionId'], where: { sessionId: { in: ids }, action: { notIn: ['login', 'logout'] } }, _max: { occurredAt: true } }),
+      // Browser signals (left the tab, came back) are not use: the heartbeat says whether the mouse or keyboard was used.
+      this.prisma.activityEvent.groupBy({ by: ['sessionId'], where: { sessionId: { in: ids }, action: { notIn: ['login', 'logout', 'browser'] } }, _max: { occurredAt: true } }),
       this.prisma.activityEvent.findMany({ where: { sessionId: { in: ids }, action: 'login' }, select: { sessionId: true, details: true } }),
+      // The newest browser signal of each session, once among the tab signals (is the Aceva tab in front, which tab of the
+      // screen is open), once among the site signals from the companion (which website is in front) and once among its
+      // program signals (which program is in front).
+      this.prisma.$queryRaw<Array<{ session_id: string; occurred_at: Date; details: unknown }>>`
+        SELECT DISTINCT ON (session_id, (CASE WHEN details->>'kind' IN ('site', 'app') THEN details->>'kind' ELSE 'tab' END)) session_id, occurred_at, details
+        FROM activity_events
+        WHERE session_id = ANY(${ids}::uuid[]) AND action = 'browser'
+        ORDER BY session_id, (CASE WHEN details->>'kind' IN ('site', 'app') THEN details->>'kind' ELSE 'tab' END), occurred_at DESC`,
     ]);
+    const browserOf = new Map<string, { at: Date; details: unknown }>();
+    const siteOf = new Map<string, { at: Date; details: unknown }>();
+    const appOf = new Map<string, { at: Date; details: unknown }>();
+    for (const b of browsers) {
+      const kind = parseBrowserDetails(b.details)?.kind;
+      (kind === 'site' ? siteOf : kind === 'app' ? appOf : browserOf).set(b.session_id, { at: b.occurred_at, details: b.details });
+    }
     const screenOf = new Map(screens.map((s) => [s.session_id, s.target]));
     const beatOf = new Map(beats.map((b) => [b.sessionId, b._max.at]));
     const useOf = new Map(uses.map((u) => [u.sessionId, u._max.occurredAt]));
     const newDeviceOf = new Map(logins.map((l) => [l.sessionId, (l.details as { newDevice?: unknown } | null)?.newDevice === true]));
     return sessions.map((s) => {
       const lastUse = Math.max(s.lastActiveAt.getTime(), beatOf.get(s.id)?.getTime() ?? 0, useOf.get(s.id)?.getTime() ?? 0);
+      const tab = tabNow(browserOf.get(s.id), screenOf.get(s.id));
+      const site = siteNow(siteOf.get(s.id));
+      const app = appNow(appOf.get(s.id));
       return {
         sessionId: s.id,
         empId: s.employee.empId,
         since: s.createdAt.toISOString(),
         currentScreen: screenOf.get(s.id) ?? '—',
+        ...(tab.section ? { currentSection: tab.section } : {}),
+        tab: tab.tab,
+        ...(tab.awaySince ? { awaySince: tab.awaySince.toISOString() } : {}),
+        ...(site ? { site: { host: site.host, ...(site.own ? { own: true } : {}), since: site.since.toISOString() } } : {}),
+        ...(app ? { app: { name: app.name, ...(app.title ? { title: app.title } : {}), since: app.since.toISOString() } } : {}),
         state: sessionStateNow(new Date(lastUse), now),
         device: deviceLabel(s),
         city: s.city ?? 'Unknown',
@@ -250,13 +312,17 @@ export class ActivityService {
     const summary = await this.summaries.summaryOf(person, date);
     if (view === 'summary') return { summary, events: null };
     const { start, end } = dayWindow(date);
-    const rows = await this.prisma.activityEvent.findMany({
-      where: { employeeId: person.id, occurredAt: { gte: start, lt: end } },
-      orderBy: { occurredAt: 'asc' },
-      take: SEARCH_LIMIT,
-      select: eventSelect,
-    });
-    return { summary, events: await this.views(rows) };
+    const [rows, beats] = await Promise.all([
+      this.prisma.activityEvent.findMany({
+        where: { employeeId: person.id, occurredAt: { gte: start, lt: end } },
+        orderBy: { occurredAt: 'asc' },
+        take: SEARCH_LIMIT,
+        select: eventSelect,
+      }),
+      this.prisma.activityHeartbeat.findMany({ where: { employeeId: person.id, at: { gte: start, lt: end } }, select: { at: true, sessionId: true } }),
+    ]);
+    const browser = browserDay(rows.map((r) => ({ at: r.occurredAt, action: r.action, target: r.target, sessionId: r.sessionId, details: r.details })), beats);
+    return { summary, events: await this.views(rows), ...(browser ? { browser } : {}) };
   }
 
   /** GET /activity/me: what the system recorded about the caller (everyone sees their own). */

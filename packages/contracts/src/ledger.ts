@@ -74,6 +74,59 @@ export interface AccountView {
   foreignBalance: string | null;
 }
 
+// ----------------------------------------------------------------------------------------------------------- system account roles
+
+/**
+ * The roles that automatic postings (invoices, bills, payments, payroll, salary advances, USD revaluation) use to find an
+ * account. One account per role and one role per account. A role account is an active PKR account of the right group that
+ * is not a bank account and has no sub-accounts.
+ */
+export const systemAccountRoleSchema = z.enum([
+  'accounts_receivable',
+  'accounts_payable',
+  'salary_expense',
+  'salary_payable',
+  'tax_payable',
+  'payroll_deductions',
+  'employee_advances',
+  'fx_gain_loss',
+]);
+export type SystemAccountRoleKey = z.infer<typeof systemAccountRoleSchema>;
+
+export interface SystemAccountRoleRule {
+  label: string;
+  /** The account groups that may hold the role. */
+  groups: readonly AccountGroup[];
+  /**
+   * The account holds amounts that later automatic postings clear (what clients owe, salary still to be paid ...), so the
+   * role moves only while the account it is on has never been used. Without it, posted history may stay where it is.
+   */
+  carriesBalance: boolean;
+}
+
+export const SYSTEM_ACCOUNT_ROLE_RULES: Record<SystemAccountRoleKey, SystemAccountRoleRule> = {
+  accounts_receivable: { label: 'Accounts receivable (what clients owe)', groups: ['asset'], carriesBalance: true },
+  accounts_payable: { label: 'Accounts payable (what is owed to vendors)', groups: ['liability'], carriesBalance: true },
+  salary_expense: { label: 'Salary expense', groups: ['expense'], carriesBalance: false },
+  salary_payable: { label: 'Salary payable', groups: ['liability'], carriesBalance: true },
+  tax_payable: { label: 'Income tax payable (withheld from salaries)', groups: ['liability'], carriesBalance: true },
+  payroll_deductions: { label: 'Other payroll deductions', groups: ['liability'], carriesBalance: true },
+  employee_advances: { label: 'Employee advances', groups: ['asset'], carriesBalance: true },
+  fx_gain_loss: { label: 'Exchange gain or loss', groups: ['income', 'expense'], carriesBalance: false },
+};
+
+/** PUT /settings/finance/account-roles/:role (the Director): give the role to an account, or move it there. */
+export const assignSystemAccountRoleSchema = z.object({ accountId: uuid, reason: decisionReasonSchema });
+
+/** GET /settings/finance/account-roles: every role, with the account that holds it (null = still to be assigned). */
+export interface SystemAccountRoleView {
+  role: SystemAccountRoleKey;
+  label: string;
+  groups: AccountGroup[];
+  carriesBalance: boolean;
+  account: { id: string; code: string; name: string } | null;
+}
+
 // ----------------------------------------------------------------------------------------------------------- bank accounts
 
 export const createBankAccountSchema = z.object({

@@ -17,3 +17,4 @@ export * from './billing';
 export * from './comms';
 export * from './realtime';
 export * from './sales';
+export * from './integrations';

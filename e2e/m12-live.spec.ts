@@ -25,9 +25,15 @@ test('a leave request reaches the Director: in the app, on the notifications scr
   const types: Array<{ id: string; key: string }> = await (await dev.get('/leave/types')).json();
   const unpaid = types.find((x) => x.key === 'unpaid')!;
   const next = new Date(Date.now() + 28 * 86_400_000);
-  while ([0, 6].includes(next.getUTCDay())) next.setUTCDate(next.getUTCDate() + 1);
-  const day = next.toISOString().slice(0, 10);
-  const asked = await dev.post('/leave/requests', { leaveTypeId: unpaid.id, from: day, to: day, reason: 'Browser test: notification' });
+  // The chosen date moves with today's date, so step past weekends and past public holidays (the server refuses those).
+  const askFor = (day: string) => dev.post('/leave/requests', { leaveTypeId: unpaid.id, from: day, to: day, reason: 'Browser test: notification' });
+  let asked: Awaited<ReturnType<typeof askFor>>;
+  let tries = 0;
+  do {
+    if (tries > 0) next.setUTCDate(next.getUTCDate() + 1);
+    while ([0, 6].includes(next.getUTCDay())) next.setUTCDate(next.getUTCDate() + 1);
+    asked = await askFor(next.toISOString().slice(0, 10));
+  } while (++tries < 7 && asked.status() === 400 && (await asked.text()).includes('no_working_days'));
   expect(asked.status(), await asked.text()).toBe(201);
   const number = (await asked.json()).number as string;
 

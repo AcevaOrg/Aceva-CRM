@@ -129,6 +129,9 @@ export interface OffboardPreview {
   activeSessions: number;
 }
 
+/** One employee's login account and where it stands (GET /accounts). Never a password. */
+export type { LoginAccountView as AccountRow, LoginAccountStatus as AccountStatus } from "@aceva/contracts";
+
 export interface OffboardInput {
   lastWorkingDay: string;
   reason: string;

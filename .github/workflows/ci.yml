@@ -88,7 +88,13 @@ jobs:
       - name: Build backend
         run: npm run build -w backend
 
+      # The build refuses anything but the live mode (frontend/next.config.ts): CI builds what is deployed.
       - name: Build frontend
         run: npm run build -w aceva-digital-system-web
+        env:
+          NODE_ENV: production # the job's NODE_ENV=test is for the tests; next build needs production
+          NEXT_PUBLIC_API_MODE: live
+          NEXT_PUBLIC_API_URL: /api/v1
+          NEXT_PUBLIC_ENABLE_PHASE2: 'true'
 
       # The browser tests (npm run test:e2e) are not part of CI yet: they also need Mailpit and Playwright browsers.

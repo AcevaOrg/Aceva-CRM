@@ -48,6 +48,8 @@ export interface ApprovalItem {
   createdAt: string;
   href: string;
   needsStepUp?: boolean;
+  /** The inbox cannot take this decision: the row only opens `href`, where it is made. */
+  decideOnPage?: boolean;
   /** Task reviews need a 1–5 rating on approve. */
   needsRating?: boolean;
   approveLabel?: string;

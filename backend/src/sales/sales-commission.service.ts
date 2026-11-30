@@ -26,6 +26,7 @@ import { ENV } from '../config/config.module';
 import { backgroundWorkersOn, type Env } from '../config/env';
 import { OutboxConsumerRunner } from '../events/outbox-consumer-runner.service';
 import { OutboxService } from '../events/outbox.service';
+import { entryStandings } from '../finance/ledger-query.service';
 import type { Prisma } from '../generated/prisma/client';
 import { JobRunner } from '../jobs/job-runner.service';
 import { NotificationService } from '../notifications/notification.service';
@@ -87,7 +88,9 @@ export function commissionAmount(basePkr: Prisma.Decimal | string, ratePercent: 
  * What an invoice collected, from its posted payment allocations (approved M15.7 rule): the sum in the invoice's currency,
  * the same in PKR with each allocation at its own payment's recorded exchange rate (rounded half up per allocation), and
  * WHEN it became fully paid: the posting moment (journal_entries.posted_at) of the payment that completed it, taken in
- * posting order. Never the moment an event was handled, and never the payment's own (backdatable) date.
+ * posting order. Never the moment an event was handled, and never the payment's own (backdatable) date. A receipt taken
+ * back by a posted reversing entry was not collected. This is read when a line is made: a line already recorded never
+ * changes (no automatic clawback; the Director or the Finance duty holds or rejects it by hand).
  */
 export async function collectedValue(db: Db, invoiceId: string, total: Prisma.Decimal): Promise<{ collected: Prisma.Decimal; pkr: Prisma.Decimal; fullyPaidAt: Date | null }> {
   const rows = await db.paymentAllocation.findMany({
@@ -95,9 +98,8 @@ export async function collectedValue(db: Db, invoiceId: string, total: Prisma.De
     select: { amount: true, createdAt: true, payment: { select: { exchangeRate: true, journalEntryId: true, direction: true } } },
   });
   const entryIds = [...new Set(rows.map((r) => r.payment.journalEntryId).filter((x): x is string => !!x))];
-  const posted = new Map(
-    (entryIds.length ? await db.journalEntry.findMany({ where: { id: { in: entryIds }, status: 'posted', postedAt: { not: null } }, select: { id: true, postedAt: true } }) : []).map((e) => [e.id, e.postedAt!]),
-  );
+  const posted = new Map<string, Date>();
+  for (const [id, e] of await entryStandings(db, entryIds)) if (e.standing === 'posted' && e.postedAt) posted.set(id, e.postedAt);
   const counted = rows
     .filter((r) => r.payment.direction === 'received' && r.payment.journalEntryId && posted.has(r.payment.journalEntryId))
     .map((r) => ({ ...r, postedAt: posted.get(r.payment.journalEntryId!)! }))

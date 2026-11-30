@@ -2,13 +2,14 @@
 /** Small display helpers for Module 4: action labels/icons, source chips, the fair-use dialog. */
 import * as React from "react";
 import {
-  Ban, CircleCheck, CircleX, Download, Eye, FileUp, Info, LogIn, LogOut, Mail, MailCheck, MailWarning, MessageSquare, MonitorSmartphone,
+  AppWindow, Ban, CircleCheck, CircleX, Download, Eye, FileUp, Info, LogIn, LogOut, Mail, MailCheck, MailWarning, MessageSquare, MonitorSmartphone,
   Pencil, Phone, Plus, Printer, Reply, Send, ShieldAlert, ThumbsDown, ThumbsUp, Trash2, UserPlus,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { POLICY_VERSION, TRACKING_NEVER, TRACKING_RECORDED } from "@/features/auth/policy";
+import { TIME_ZONE } from "@/lib/dates";
 import type { ActivityAction, ActivitySource } from "../types";
 
 export const ACTION_META: Record<ActivityAction, { label: string; icon: React.ElementType; color: string }> = {
@@ -36,6 +37,7 @@ export const ACTION_META: Record<ActivityAction, { label: string; icon: React.El
   bounce: { label: "Bounce", icon: MailWarning, color: "var(--warning)" },
   call: { label: "Call", icon: Phone, color: "var(--zone-sales)" },
   email_check: { label: "Email check", icon: MailCheck, color: "var(--zone-sales)" },
+  browser: { label: "Browser and programs", icon: AppWindow, color: "var(--zone-control)" },
 };
 
 const SOURCE_LABEL: Record<ActivitySource, string> = { aceva: "Aceva", apollo: "Apollo", millionverifier: "MillionVerifier", mailbox: "Mailbox" };
@@ -60,6 +62,34 @@ export function ActionBadge({ action }: { action: ActivityAction }) {
 }
 
 export const SOURCES = SOURCE_LABEL;
+
+/** "5 times" next to something that happened more than once that day (repeats are shown as one row; see ../group.ts). */
+export function CountBadge({ count }: { count: number }) {
+  if (count < 2) return null;
+  return (
+    <Badge tone="primary" className="ml-1.5 align-middle" aria-label={`${count} times`}>
+      {count} times
+    </Badge>
+  );
+}
+
+/** 09:02:41 (Pakistan time). Seconds, because the same thing opened twice in one minute would otherwise show the same time twice. */
+const withSeconds = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
+/**
+ * Every time something happened on a day, oldest first, for example "09:02:41 · 09:15:07 · 10:40:55". A long list shows the
+ * newest `max` and says how many earlier ones there are; the tooltip has the whole list.
+ */
+export function TimesList({ times, max = 10, className }: { times: string[]; max?: number; className?: string }) {
+  const shown = times.slice(-max);
+  const earlier = times.length - shown.length;
+  return (
+    <span className={className} title={times.map((t) => withSeconds.format(new Date(t))).join(", ")}>
+      {earlier > 0 && `${earlier} earlier · `}
+      {shown.map((t) => withSeconds.format(new Date(t))).join(" · ")}
+    </span>
+  );
+}
 
 /** "Fair use" explainer: what is tracked and what never is (plan §8). */
 export function FairUseButton() {

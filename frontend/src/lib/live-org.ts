@@ -3,6 +3,7 @@
  * Shared by the org screens and by the staff directory, so every screen sees the same real hierarchy.
  */
 import type { OrgNode as ApiOrgNode } from "@aceva/contracts";
+import { create } from "zustand";
 import { http } from "@/lib/api/http";
 import type { Duty, Employee, Level, RoleKey } from "@/types";
 import { roleFor } from "@/types";
@@ -56,7 +57,16 @@ function flatten(nodes: ApiOrgNode[], out: LiveOrgNode[] = []): LiveOrgNode[] {
   return out;
 }
 
+/**
+ * The last org tree read from the server, for synchronous readers: the signed-in viewer takes the department, office,
+ * job title, reporting line and status from here (GET /auth/me does not carry them). Not saved in the browser.
+ */
+export const useLiveOrg = create<{ nodes: LiveOrgNode[] }>(() => ({ nodes: [] }));
+
 /** GET /org/tree, flattened. */
 export async function fetchLiveOrgNodes(): Promise<LiveOrgNode[]> {
-  return flatten(await http.get<ApiOrgNode[]>("/org/tree"));
+  const nodes = flatten(await http.get<ApiOrgNode[]>("/org/tree"));
+  // Only a real change is announced: readers keep the same objects when the server says the same thing again.
+  if (JSON.stringify(nodes) !== JSON.stringify(useLiveOrg.getState().nodes)) useLiveOrg.setState({ nodes });
+  return nodes;
 }

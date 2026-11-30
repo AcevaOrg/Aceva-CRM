@@ -3,9 +3,10 @@
  *
  * Module 5 live (NEXT_PUBLIC_LIVE_MODULES contains m5, or NEXT_PUBLIC_API_MODE=live): the task reviews and the extension
  * requests come from the server's inbox, and the server decides who may approve what. Module 6 live (m6): the
- * scorecards to release and the rating disputes come from the server's inbox too. The other modules still have
- * their items in the in-browser mock until they are switched live and register on the server's inbox as well, so the
- * live lists are the server's items plus the mock providers' items (the task provider gives none when M5 is live).
+ * scorecards to release and the rating disputes come from the server's inbox too; Module 15 live (m15): the Won
+ * requests and the commission lines. The other modules are not on the server's inbox: their providers list them (from
+ * their own server routes when they are live), so the live lists are the server's items plus the providers' items
+ * (a provider whose items the server's inbox owns gives none).
  */
 import type { ApprovalItemView, ApprovalsListResponse } from "@aceva/contracts";
 import { http, isLive } from "@/lib/api/http";
@@ -15,19 +16,8 @@ import { getViewer, viewerFor } from "@/lib/auth/viewer";
 import { employeesTable } from "@/lib/directory";
 import { APPROVER_PERMISSIONS } from "@/lib/nav";
 import { PROVIDERS } from "./providers";
+import { decisionProblem, forInbox, serverTypes } from "./server-inbox";
 import type { ApprovalItem, ApprovalType, DecideOptions } from "./types";
-
-/**
- * Items the server's inbox owns: the task reviews and extension requests when Module 5 is live, scorecards and rating
- * disputes when Module 6 is live. Everything else is still decided on the mock.
- */
-function serverTypes(): ApprovalType[] {
-  return [
-    ...(isLive("m5") ? (["task_review", "extension"] as const) : []),
-    ...(isLive("m6") ? (["scorecard", "dispute"] as const) : []),
-    ...(isLive("m15") ? (["won_deal"] as const) : []),
-  ];
-}
 
 /**
  * The server's inbox always carries every type it has a provider for (task reviews, extensions, scorecards, rating
@@ -58,7 +48,9 @@ const mockApprovalsApi = {
   oversight: () =>
     mock(() => {
       const viewer = getViewer();
-      if (!viewer.can("activity.view_all")) return [] as ApprovalItem[];
+      // Real login: nothing is worked out for somebody else here. The live providers only know what waits for the
+      // signed-in person, so their items must never be shown as waiting for another one: only the server's oversight.
+      if (!viewer.can("activity.view_all") || isLive("m2")) return [] as ApprovalItem[];
       const me = viewer.employee.empId;
       // Only approvers below the viewer (the CEO / Founder / Owner's line is the whole company).
       const below = new Set(descendantsOf(me));
@@ -98,7 +90,8 @@ const liveApprovalsApi: typeof mockApprovalsApi = {
   /** GET /approvals: items waiting for me; routedUp counts what I asked for that went to someone else (maker-checker) */
   list: async () => {
     const [server, rest] = await Promise.all([http.get<ApprovalsListResponse>("/approvals"), mockApprovalsApi.list()]);
-    return { items: [...serverOwned(server.items), ...rest.items].sort(byAge), routedUp: server.routedUp + rest.routedUp };
+    const { can } = getViewer();
+    return { items: [...serverOwned(server.items).map((i) => forInbox(i, can)), ...rest.items].sort(byAge), routedUp: server.routedUp + rest.routedUp };
   },
 
   /** GET /approvals/oversight: waiting for others in my reporting line, read-only */
@@ -112,8 +105,8 @@ const liveApprovalsApi: typeof mockApprovalsApi = {
   /** POST /approvals/:id/approve | /reject { rating | reason } (the id is "<type>:<ref id>", the colon is URL-encoded) */
   decide: async (item: ApprovalItem, decision: "approve" | "reject", opts: DecideOptions = {}) => {
     if (!serverTypes().includes(item.type)) return mockApprovalsApi.decide(item, decision, opts);
-    if ((item.type === "task_review" || item.type === "dispute") && decision === "approve" && !opts.rating) throw new ApiError("validation", "A rating from 1 to 5 is required.");
-    if (decision === "reject" && !opts.reason?.trim()) throw new ApiError("validation", "A reason is required.");
+    const problem = decisionProblem(item, decision, opts);
+    if (problem) throw new ApiError("validation", problem);
     await http.post(`/approvals/${encodeURIComponent(item.id)}/${decision}`, {
       ...(decision === "approve" && opts.rating ? { rating: opts.rating } : {}),
       ...(decision === "reject" ? { reason: opts.reason?.trim() } : {}),

@@ -314,6 +314,15 @@ to the ClamAV daemon (`clamd`) over TCP with its standard `INSTREAM` command: `C
   starts clamd itself: set `CLAMD_EXE` (path to `clamd.exe`) and `CLAMD_CONF` (its `clamd.conf`) when running it. The
   other backend file tests use a controllable stand-in scanner.
 
+## Module 16 (sales tools) setup
+
+Apply `20261212090000_m16_integrations` with `npm run db:migrate` (it only adds). No new environment variables:
+saved keys and mailbox passwords are encrypted with `DATA_ENCRYPTION_KEY`, and unsubscribes reported by Apollo need
+`SALES_DNC_HMAC_KEY`. Losing or changing `DATA_ENCRYPTION_KEY` means every tool key and mailbox password has to be
+entered again. For the screens add `m16` (with `m15`) to `NEXT_PUBLIC_LIVE_MODULES`. The API server needs outgoing
+HTTPS to `api.apollo.io` and `api.millionverifier.com`, and port 993 to the mail servers. Connecting the tools and the
+hand check: `docs/M16-ACCEPTANCE.md`.
+
 ## HTTPS (production requirement)
 
 Plan section 19 asks for HTTPS. Locally everything runs over plain HTTP on 127.0.0.1 (no certificates are set up in this

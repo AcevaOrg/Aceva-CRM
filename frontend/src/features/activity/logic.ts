@@ -97,6 +97,19 @@ export function canActOn(viewerEmpId: string, targetEmpId: string, below: string
  */
 export const canLockAccounts = (v: Pick<Viewer, "can"> | null) => !!v?.can("session.force_logout") && !!v.can("auth.unlock_account");
 
+/**
+ * Who may unlock a locked account: the same rule as the server (AuthService.unlock), which needs auth.unlock_account and then
+ * allows (a) someone above the person in the reporting line (the CEO / Founder / Owner only his direct report, the Director)
+ * or (b) anyone who holds the HR duty, except the CEO / Founder / Owner. (b) is how the Director unlocks the CEO / Founder /
+ * Owner, who is above him. Never your own account. The server makes the final decision.
+ */
+export function canUnlockAccount(viewer: Pick<Viewer, "can" | "employee">, target: Pick<Employee, "empId" | "reportsTo">, isBelow: boolean) {
+  const me = viewer.employee;
+  if (!viewer.can("auth.unlock_account") || target.empId === me.empId) return false;
+  if (me.level > 1 && me.duties.includes("hr")) return true;
+  return isBelow && (me.level > 1 || target.reportsTo === me.empId);
+}
+
 /** Checking an alert is an action: only people with security actions (Director, CTO). The CEO / Founder / Owner views alerts only. */
 export const canActOnAlerts = (v: Pick<Viewer, "can"> | null) => !!v?.can("activity.security") && !!v.can("session.force_logout");
 

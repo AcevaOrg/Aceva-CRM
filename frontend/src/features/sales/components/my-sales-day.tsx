@@ -12,6 +12,7 @@ import { RequireAccess } from "@/components/shared/can";
 import { FreshnessStamp } from "@/components/shared/chips";
 import { ProgressRing } from "@/components/shared/metrics";
 import { EmptyState, ErrorState } from "@/components/shared/states";
+import { ApolloFreshness, SyncedActivityCard, ToolFlagsCard } from "@/features/integrations/components/synced-activity";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useLookup } from "@/hooks/use-directory";
 import { useViewer } from "@/lib/auth/viewer";
@@ -49,7 +50,7 @@ function MySalesDayInner() {
       <PageHeader
         title={isMe || !day.data ? "My sales day" : `${lookup.employee(day.data.empId)?.name.split(" ")[0] ?? ""}'s sales day`}
         description={`${formatWeekdayLong(new Date())}. Targets, follow-ups and replies in one place. Tool numbers update every 15 to 30 minutes.`}
-        meta={day.data && <FreshnessStamp source="Apollo" at={day.data.apolloLastSyncAt} />}
+        meta={isLive("m16") ? <ApolloFreshness /> : day.data && <FreshnessStamp source="Apollo" at={day.data.apolloLastSyncAt} />}
         actions={
           <>
             {(people.data?.length ?? 0) > 1 && (
@@ -81,6 +82,12 @@ function MySalesDayInner() {
         <EmptyState icon={<Sunrise />} title="No sales day to show" description="Your account has no daily sales targets. Sales reports show the team's day." action={<Button asChild variant="outline"><Link href="/sales/reports">Open sales reports</Link></Button>} />
       ) : (
         <DayBody day={day.data} canLog={isMe} canWork={!!viewer && canWorkOn(viewer, day.data.empId)} onLog={() => setLog("1")} />
+      )}
+      {isLive("m16") && (
+        <div className="mt-5 grid gap-5">
+          {day.data && <SyncedActivityCard empId={day.data.empId} isMe={isMe} />}
+          <ToolFlagsCard />
+        </div>
       )}
       {isMe &&
         (isLive("m15") ? (

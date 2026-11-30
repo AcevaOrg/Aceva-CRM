@@ -43,6 +43,15 @@ export class CryptoService {
   }
 
   /**
+   * An HMAC with a key derived from the encryption key for one purpose, for values that must be matched later without
+   * being stored (Module 16: which email address was already checked). Cannot be guessed without the key.
+   */
+  keyedHash(purpose: string, value: string): string {
+    const key = createHmac('sha256', this.key).update(`aceva-${purpose}-v1`).digest();
+    return createHmac('sha256', key).update(value, 'utf8').digest('hex');
+  }
+
+  /**
    * The CSRF token that belongs to a session: an HMAC of the session token with a key derived from the
    * encryption key. Stable across page reloads and tabs, impossible to guess without the session token, and only
    * its hash is stored.

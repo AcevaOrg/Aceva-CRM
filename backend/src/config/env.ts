@@ -69,6 +69,11 @@ export const envSchema = z.object({
 
   /** The session cookie is only sent over HTTPS when true. Defaults to true in production. */
   COOKIE_SECURE: bool.optional(),
+  /**
+   * The interactive API documentation at /api/docs: on | off. Defaults to on, and to off in production, where it is only
+   * shown when this says "on" explicitly (it lists every route and what it expects).
+   */
+  API_DOCS: z.enum(['on', 'off']).optional(),
   /** How many reverse proxies sit in front of the API (so the real client IP is used for rate limiting). */
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 
@@ -133,6 +138,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
   return result.data;
+}
+
+/** Whether /api/docs is served: never in production unless API_DOCS=on was set on purpose. */
+export function apiDocsOn(env: Pick<Env, 'API_DOCS' | 'NODE_ENV'>): boolean {
+  return env.API_DOCS ? env.API_DOCS === 'on' : env.NODE_ENV !== 'production';
 }
 
 /** Whether the background workers (outbox readers, notification emails) run on their own timer. */

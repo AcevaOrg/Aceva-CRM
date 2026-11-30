@@ -4,7 +4,7 @@
  * functions only translate between the API and the shapes the screens use.
  */
 import type {
-  CreateEmployeeResponse, DocumentView, RevealResponse, FieldChangeView, OffboardResponse, PayView, PersonalView, ProfileResponse,
+  CreateEmployeeResponse, DocumentView, LoginAccountView, RevealResponse, FieldChangeView, OffboardResponse, PayView, PersonalView, ProfileResponse,
 } from "@aceva/contracts";
 import { tasksApi } from "@/features/tasks/api";
 import { isOpen } from "@/features/tasks/logic";
@@ -162,6 +162,9 @@ export const livePeopleApi = {
   },
 
   resendWelcome: async (empId: string) => http.post<{ welcomeEmailSent: boolean }>(`/employees/${empId}/resend-welcome`, {}),
+
+  /** GET /login-accounts: every login account and where it stands (the Director, and the CEO / Founder / Owner to view) */
+  accounts: () => http.get<LoginAccountView[]>("/login-accounts"),
 
   /** What will happen on the last day. Open work tasks move to the manager (Module 5); payroll belongs to a later module. */
   offboardPreview: async (empId: string): Promise<OffboardPreview> => {

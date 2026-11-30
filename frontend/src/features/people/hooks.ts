@@ -8,6 +8,7 @@ export const peopleKeys = {
   all: ["people"] as const,
   list: ["people", "list"] as const,
   presence: ["people", "presence"] as const,
+  accounts: ["people", "accounts"] as const,
   profile: (empId: string, viewer: string | null) => ["people", "profile", empId, viewer] as const,
   offboard: (empId: string) => ["people", "offboard-preview", empId] as const,
 };
@@ -20,6 +21,18 @@ export function usePeople() {
 /** Who is signed in now: [{ empId, state }] (a dot only, never a metric). */
 export function usePresence() {
   return useQuery({ queryKey: peopleKeys.presence, queryFn: peopleApi.presence, refetchInterval: 60_000 });
+}
+
+/** Every login account and where it stands: the Director creates them, the CEO / Founder / Owner sees them. */
+export function useAccounts() {
+  const viewer = useSession((s) => s.empId);
+  return useQuery({ queryKey: [...peopleKeys.accounts, viewer], queryFn: peopleApi.accounts, enabled: !!viewer });
+}
+
+/** Send the welcome email again (with a new temporary password), only before the person's first sign-in. */
+export function useResendWelcome() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (empId: string) => peopleApi.resendWelcome(empId), onSuccess: () => qc.invalidateQueries({ queryKey: peopleKeys.accounts }) });
 }
 
 export function useProfile(empId: string) {

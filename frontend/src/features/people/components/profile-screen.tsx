@@ -24,6 +24,7 @@ import { DUTY_LABEL, ROLE_LABEL } from "@/lib/auth/permissions";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDate } from "@/lib/dates";
 import { useProfile } from "../hooks";
+import { canUnlockAccount } from "@/features/activity/logic";
 import { STATUS_INFO, TYPE_LABEL } from "../logic";
 import type { ProfileSection } from "../types";
 import { isLive } from "@/lib/api/http";
@@ -73,9 +74,9 @@ export function ProfileScreen({ empId }: { empId: string }) {
   const active = visible.some((t) => t.key === tab) ? tab : "basic";
   const below = descendantsOf(viewer.employee.empId, lookup.employees).includes(e.empId);
   const locked = locks.data?.some((l) => l.empId === e.empId);
-  // Unlocking and offboarding only go downward: a manager for people below them in the reporting line.
-  // The CEO / Founder / Owner unlocks only his direct report, the Director.
-  const canUnlock = viewer.can("auth.unlock_account") && below && !!locked && (viewer.employee.level > 1 || e.reportsTo === viewer.employee.empId);
+  // Unlocking: a manager for people below them in the reporting line (the CEO / Founder / Owner only his direct report, the
+  // Director), or anyone with the HR duty (so the Director can unlock the CEO / Founder / Owner). The server decides.
+  const canUnlock = !!locked && canUnlockAccount(viewer, e, below);
   const canOffboard = viewer.can("people.manage") && view.access.edit.job;
   // Lost authenticator: the Director (people below), the HR duty (lower rank) or the CEO / Founder / Owner (the Director only). The server makes the final decision.
   const canResetTwoFactor =

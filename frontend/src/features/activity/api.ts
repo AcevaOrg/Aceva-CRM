@@ -18,8 +18,8 @@ import { liveHeartbeats, liveScreens } from "@/lib/telemetry";
 import { uid } from "@/lib/utils";
 import { table } from "@/mocks/db";
 import { seedAlerts, seedEvents, seedLocks, seedOnline, seedSummaries } from "@/mocks/seed/activity";
-import { activityAccess, alertCheckerLabel, canActOn, canActOnAlerts, canCheckAlert, canLockAccounts } from "./logic";
-import type { AccountLock, ActivityEvent, ActivityQuery, DailySummary, MyActivity, OnlineSession, SecurityAlert } from "./types";
+import { activityAccess, alertCheckerLabel, canActOn, canActOnAlerts, canCheckAlert, canLockAccounts, canUnlockAccount } from "./logic";
+import type { AccountLock, ActivityEvent, ActivityQuery, BrowserDay, DailySummary, MyActivity, OnlineSession, SecurityAlert, TimelineData } from "./types";
 
 const eventsTable = () => table<ActivityEvent>("activity.events", seedEvents);
 const onlineTable = () => table<OnlineSession>("activity.online", () => seedOnline(eventsTable()));
@@ -54,6 +54,78 @@ export function recordActivity(e: Pick<ActivityEvent, "action" | "module" | "des
 export function sessionsFor() {
   return onlineTable();
 }
+
+/** Mock only: the day's browser-tab picture from the demo events (the server works it out from heartbeats and the tab signals). */
+function mockBrowserDay(events: ActivityEvent[]): BrowserDay | undefined {
+  const browser = events.filter((e) => e.action === "browser");
+  const ordered = [...events].sort((a, b) => a.at.localeCompare(b.at));
+  const secondsOf = (text: string) => {
+    const h = /after (\d+) h (\d+) min/.exec(text);
+    if (h) return Number(h[1]) * 3600 + Number(h[2]) * 60;
+    const m = /after (\d+) min/.exec(text);
+    if (m) return Number(m[1]) * 60;
+    const s = /after (\d+) seconds?/.exec(text);
+    return s ? Number(s[1]) : 0;
+  };
+  const backs = browser.filter((e) => e.description.startsWith("Back on")).map((e) => secondsOf(e.description));
+  const perScreen = new Map<string, number>();
+  ordered.forEach((e, i) => {
+    if (e.action !== "screen_view" || !e.target) return;
+    const next = ordered[i + 1];
+    const minutes = next ? Math.min(30, Math.round((new Date(next.at).getTime() - new Date(e.at).getTime()) / 60_000)) : 5;
+    if (minutes > 0) perScreen.set(e.target, (perScreen.get(e.target) ?? 0) + minutes);
+  });
+  const screens = [...perScreen.entries()].map(([screen, minutes]) => ({ screen, minutes })).sort((a, b) => b.minutes - a.minutes);
+  // The websites in front (from the browser companion): each "In front:" record lasts until the next one.
+  const fronts = ordered.filter((e) => e.action === "browser" && e.description.startsWith("In front: "));
+  const perSite = new Map<string, { minutes: number; own: boolean }>();
+  let elsewhere = 0;
+  fronts.forEach((e, i) => {
+    const next = fronts[i + 1];
+    const minutes = next ? Math.round((new Date(next.at).getTime() - new Date(e.at).getTime()) / 60_000) : 1;
+    const text = e.description.slice("In front: ".length);
+    if (text.startsWith("another app")) elsewhere += minutes;
+    else {
+      const own = text === "the Aceva tab";
+      const host = own ? ACEVA_MOCK_HOST : text;
+      const known = perSite.get(host);
+      perSite.set(host, { minutes: (known?.minutes ?? 0) + minutes, own: own || (known?.own ?? false) });
+    }
+  });
+  const sites = [...perSite.entries()].sort((a, b) => b[1].minutes - a[1].minutes).map(([host, v]) => ({ host, minutes: v.minutes, ...(v.own ? { own: true } : {}) }));
+  // The programs in front (from the Windows helper): each "(a program on the computer)" record lasts until the next one.
+  const programs = ordered.filter((e) => e.action === "browser" && e.description.includes("(a program on the computer)"));
+  const perProgram = new Map<string, { minutes: number; titles: Map<string, number> }>();
+  programs.forEach((e, i) => {
+    const next = programs[i + 1];
+    const m = /^In front: (.+?) \(a program on the computer\)(?:, window title: (.+))?$/.exec(e.description);
+    if (!m) return;
+    const minutes = next ? Math.round((new Date(next.at).getTime() - new Date(e.at).getTime()) / 60_000) : 1;
+    const known = perProgram.get(m[1]) ?? { minutes: 0, titles: new Map<string, number>() };
+    known.minutes += minutes;
+    if (m[2]) known.titles.set(m[2], (known.titles.get(m[2]) ?? 0) + minutes);
+    perProgram.set(m[1], known);
+  });
+  const apps = [...perProgram.entries()]
+    .sort((a, b) => b[1].minutes - a[1].minutes)
+    .map(([app, v]) => {
+      const titles = [...v.titles.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([title, minutes]) => ({ title, minutes }));
+      return { app, minutes: v.minutes, ...(titles.length ? { titles } : {}) };
+    });
+  if (!browser.length && !screens.length) return undefined;
+  return {
+    awayMinutes: Math.round(backs.reduce((a, b) => a + b, 0) / 60),
+    awayCount: browser.filter((e) => e.description.startsWith("Left the Aceva tab") || e.description.startsWith("Aceva lost focus")).length,
+    longestAwayMinutes: Math.round(Math.max(0, ...backs) / 60),
+    screens,
+    ...(sites.length ? { sites } : {}),
+    ...(elsewhere > 0 ? { elsewhereMinutes: elsewhere } : {}),
+    ...(apps.length ? { apps } : {}),
+  };
+}
+
+/** The demo's own address (the real one is whatever host the Aceva site is served from). */
+const ACEVA_MOCK_HOST = "app.aceva.example";
 
 function inRange(at: string, from?: string, to?: string) {
   const day = isoDay(at);
@@ -97,13 +169,16 @@ const mockActivityApi = {
 
   /** GET /activity/timeline?empId&date — own, or people below you (CTO: developers; Director: their line; CEO / Founder / Owner: everyone) */
   timeline: (empId: string, date: string) =>
-    mock<{ summary?: DailySummary; events: ActivityEvent[] | null }>(() => {
+    mock<TimelineData>(() => {
       const v = getViewer();
       if (empId !== v.employee.empId && (!activityAccess(v).timeline || !scope().has(empId))) throw new ApiError("forbidden", "This person is outside your reporting line.", 403);
       const full = empId === v.employee.empId || v.can("activity.view_all");
+      const events = full ? eventsTable().filter((e) => e.empId === empId && isoDay(e.at) === date).sort((a, b) => a.at.localeCompare(b.at)) : null;
+      const browser = events ? mockBrowserDay(events) : undefined;
       return {
         summary: summariesTable().find((d) => d.empId === empId && d.date === date),
-        events: full ? eventsTable().filter((e) => e.empId === empId && isoDay(e.at) === date).sort((a, b) => a.at.localeCompare(b.at)) : null,
+        events,
+        ...(browser ? { browser } : {}),
       };
     }),
 
@@ -172,8 +247,12 @@ const mockActivityApi = {
   /** POST /employees/:empId/unlock — the person's manager or someone above them */
   unlock: (empId: string) =>
     mock(() => {
-      if (!getViewer().can("auth.unlock_account")) throw new ApiError("forbidden", "You can't unlock accounts.", 403);
-      requireBelow(empId, "Only a manager above this person can unlock their account.");
+      const viewer = getViewer();
+      const target = employeesTable().find((p) => p.empId === empId);
+      if (!viewer.can("auth.unlock_account")) throw new ApiError("forbidden", "You can't unlock accounts.", 403);
+      if (!target || !canUnlockAccount(viewer, target, descendantsOf(viewer.employee.empId, employeesTable()).includes(empId))) {
+        throw new ApiError("forbidden", "Only a manager above this person, or someone with the HR duty, can unlock their account.", 403);
+      }
       const list = locksTable();
       const i = list.findIndex((l) => l.empId === empId);
       if (i >= 0) list.splice(i, 1);

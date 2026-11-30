@@ -1,5 +1,5 @@
 "use client";
-import { CircleCheck, CirclePause, CircleX, Plug } from "lucide-react";
+import { CircleCheck, CirclePause, CircleX, Plug, Power } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { TOOL_META } from "../logic";
@@ -36,6 +36,12 @@ export function ConnectionBadge({ status }: { status: ConnectionStatus }) {
     return (
       <Badge tone="warning">
         <CirclePause /> Paused
+      </Badge>
+    );
+  if (status === "off")
+    return (
+      <Badge tone="outline">
+        <Power /> Turned off
       </Badge>
     );
   return (
