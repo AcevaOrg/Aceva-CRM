@@ -183,7 +183,7 @@ export function DetailsPanel({
                   if (draftName.trim()) void saveName();
                 }}
               >
-                <Input autoFocus value={draftName} onChange={(e) => setDraftName(e.target.value)} maxLength={80} aria-label="Conversation name" className="h-8 text-[13px]" />
+                <Input autoFocus value={draftName} onChange={(e) => setDraftName(e.target.value)} maxLength={80} aria-label="Conversation name" placeholder="For example: Weekly design review" className="h-8 text-[13px]" />
                 <Button size="sm" type="submit" disabled={!draftName.trim()} loading={rename.isPending}>
                   Save
                 </Button>

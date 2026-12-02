@@ -135,12 +135,12 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
                 <Input id="s-plan" placeholder="Professional · 3 seats" disabled={LIVE && !!sub} {...register("plan")} />
               </Field>
               <Field label="Seats (optional)" htmlFor="s-seats" error={errors.seats?.message}>
-                <Input id="s-seats" inputMode="numeric" {...register("seats")} />
+                <Input id="s-seats" inputMode="numeric" placeholder="5" {...register("seats")} />
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
               <Field label="Cost" htmlFor="s-amount" error={errors.amount?.message}>
-                <Input id="s-amount" inputMode="decimal" className="font-mono" disabled={LIVE && !!sub} {...register("amount")} />
+                <Input id="s-amount" inputMode="decimal" placeholder="99" className="font-mono" disabled={LIVE && !!sub} {...register("amount")} />
               </Field>
               <Field label="Currency">
                 <SegmentedControl value={watch("currency") ?? "USD"} onChange={(c) => setValue("currency", c)} options={[{ value: "USD", label: "USD" }, { value: "PKR", label: "PKR" }]} ariaLabel="Currency" />
@@ -160,23 +160,23 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
                 <Input id="s-renew" type="date" disabled={LIVE && !!sub} {...register("renewalDate")} />
               </Field>
               <Field label="Remind this many days before" htmlFor="s-alert" error={errors.alertDaysBefore?.message}>
-                <Input id="s-alert" inputMode="numeric" {...register("alertDaysBefore")} />
+                <Input id="s-alert" inputMode="numeric" placeholder="7" {...register("alertDaysBefore")} />
               </Field>
             </div>
             <div className="grid gap-4 rounded-lg border border-dashed border-border p-3 sm:grid-cols-3">
               <Field label="Usage to track (optional)" htmlFor="s-metric" hint="e.g. Export credits">
-                <Input id="s-metric" {...register("usageMetric")} />
+                <Input id="s-metric" placeholder="Email sends" {...register("usageMetric")} />
               </Field>
               <Field label="Unit" htmlFor="s-unit">
                 <Input id="s-unit" placeholder="credits" {...register("usageUnit")} />
               </Field>
               <Field label="Limit" htmlFor="s-limit" error={errors.usageLimit?.message}>
-                <Input id="s-limit" inputMode="decimal" className="font-mono" {...register("usageLimit")} />
+                <Input id="s-limit" inputMode="decimal" placeholder="1000" className="font-mono" {...register("usageLimit")} />
               </Field>
               <p className="text-[12px] text-muted-foreground sm:col-span-3">Readings are typed in (no provider API is connected). The responsible person is told when usage nears the limit.</p>
             </div>
             <Field label="Notes (optional)" htmlFor="s-notes">
-              <Textarea id="s-notes" rows={3} {...register("notes")} />
+              <Textarea id="s-notes" placeholder="For example: Shared by the sales team, 3 seats in use." rows={3} {...register("notes")} />
             </Field>
           </SheetBody>
           <SheetFooter>
@@ -232,7 +232,7 @@ export function RenewalDecisionDialog({ sub, onClose }: { sub: Subscription; onC
           />
           {decision === "changed" && (
             <Field label={`New cost (${sub.cost.currency})`} htmlFor="rd-cost" error={costOk ? undefined : "Enter an amount"}>
-              <Input id="rd-cost" inputMode="decimal" className="font-mono" value={newCost} onChange={(e) => setNewCost(e.target.value)} />
+              <Input id="rd-cost" inputMode="decimal" placeholder="99" className="font-mono" value={newCost} onChange={(e) => setNewCost(e.target.value)} />
             </Field>
           )}
           {decision === "cancelled" && (
@@ -280,10 +280,10 @@ export function UsageReadingDialog({ sub, onClose }: { sub: Subscription; onClos
           <DialogDescription>This provider has no usage API, so the value is typed in. Your name is saved with it.</DialogDescription>
         </DialogHeader>
         <Field label={`${sub.usage?.metric ?? "Usage"}${sub.usage?.limit ? ` (limit ${formatNumber(sub.usage.limit)})` : ""}`} htmlFor="ur-val" error={ok || !value ? undefined : "Whole number"}>
-          <Input id="ur-val" inputMode="numeric" className="font-mono" autoFocus value={value} onChange={(e) => setValue(e.target.value.trim())} />
+          <Input id="ur-val" inputMode="numeric" placeholder="1500" className="font-mono" autoFocus value={value} onChange={(e) => setValue(e.target.value.trim())} />
         </Field>
         <Field label={`Estimated cost so far (${sub.cost.currency}, optional)`} htmlFor="ur-cost" hint="Shown as “Estimated”: the provider gives no exact figure.">
-          <Input id="ur-cost" inputMode="decimal" className="font-mono" value={cost} onChange={(e) => setCost(e.target.value.trim())} />
+          <Input id="ur-cost" inputMode="decimal" placeholder="25" className="font-mono" value={cost} onChange={(e) => setCost(e.target.value.trim())} />
         </Field>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -328,7 +328,7 @@ export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose:
               <Input id="cr-month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
             </Field>
             <Field label={`Amount (${sub.cost.currency})`} htmlFor="cr-amount">
-              <Input id="cr-amount" inputMode="decimal" className="font-mono" value={amount} onChange={(e) => setAmount(e.target.value.trim())} />
+              <Input id="cr-amount" inputMode="decimal" placeholder="99" className="font-mono" value={amount} onChange={(e) => setAmount(e.target.value.trim())} />
             </Field>
           </div>
           <label className="flex items-center gap-2.5 text-[13px]">
@@ -336,7 +336,7 @@ export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose:
           </label>
           {!estimated && (
             <Field label="Provider invoice reference" htmlFor="cr-ref" required hint="An actual cost needs the provider's invoice number.">
-              <Input id="cr-ref" value={reference} onChange={(e) => setReference(e.target.value)} />
+              <Input id="cr-ref" placeholder="For example: INV-20481" value={reference} onChange={(e) => setReference(e.target.value)} />
             </Field>
           )}
         </div>

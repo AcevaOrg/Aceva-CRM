@@ -66,8 +66,9 @@ setting or a single place in the code.
 | Cancelling approved leave | Only the requester, and only before its first day (D8) |
 | Past dates | Leave may start no earlier than the 1st of the current month, and never touch a locked month |
 | Balance | Calendar leave year; remaining = entitlement - approved - pending; a request stays inside one year |
-| Absent | Only working days before today without check-in or approved leave. A check-in on a weekend or holiday is shown but does not count as present |
-| Missed check-out | Closed by the job at the end of hours (or 23:59 for a check-in after hours); a missed check-out later fixed by an approved correction is no longer counted |
+| Check-in hours | Changed on 1 December 2026: check-in is accepted only on a working day, from the start of working hours up to (not including) the end, in Pakistan time. Before the start, from the end on, at weekends and on public holidays it is refused. Check-out is not limited. With no work schedule set, nothing is limited. A correction approved by the routed approver can still record any time |
+| Absent | Only working days before today without check-in or approved leave. A weekend or holiday check-in recorded before the hours rule is shown but does not count as present |
+| Missed check-out | Closed by the job at the end of hours; a missed check-out later fixed by an approved correction is no longer counted |
 | Entitlements | Set only for people below the setter, never for oneself |
 | Holidays and schedules | Adding or archiving a holiday in a locked month is refused; a new schedule starts today or later, one per start day |
 | Routed approver without the permission | If the manager in the reporting line lacks `leave.approve` (for example a manager with the sales role), the request waits; nothing skips upward automatically |

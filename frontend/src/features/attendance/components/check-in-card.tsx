@@ -1,215 +1,212 @@
 "use client";
 /**
- * Big check-in card (spec §9.7). Shares state with the topbar pill (mock: the session store; live m7: GET /attendance/today).
+ * Check-in card (spec §9.7): the time, one plain sentence about what you can do now, one button, and the working day as a bar.
+ * Shares state with the top bar button (check-in-state.ts). Check-in is only offered inside working hours.
  * Exported for the Home dashboard: <CheckInCard /> or <CheckInCard compact />.
- * Live: the time, lateness, schedule, holiday and office-network rule all come from the server; the card only shows them.
  */
-import * as React from "react";
-import { toast } from "sonner";
-import { CalendarHeart, Clock, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { CalendarHeart, CheckCircle2, Hourglass, Lock, LogIn, LogOut, Timer, TriangleAlert, WifiOff, type LucideIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { useTodayCheck, WORK_START } from "@/components/layout/topbar-widgets";
-import { isLive } from "@/lib/api/http";
-import { useSession } from "@/lib/auth/session";
-import { formatTime, formatWeekdayLong, isoDay } from "@/lib/dates";
+import { Skeleton } from "@/components/ui/misc";
+import { ErrorState } from "@/components/shared/states";
+import { formatTime, formatWeekdayLong } from "@/lib/dates";
 import { minutesToHours } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { HOLIDAYS } from "@/mocks/seed/calendar";
-import { useRefreshAttendance } from "../hooks";
-import { graceEndLabel, lateMinutes } from "../logic";
-import { useLiveCheck, useLiveToday } from "../today";
+import { useCheckInState, type CheckInState } from "../check-in-state";
+import { canCheckInNow, endLabel, onTimeUntilLabel, startLabel, type CheckInPhase, type WorkHours } from "../logic";
 
-function useClock() {
-  const [now, setNow] = React.useState<Date | null>(null);
-  React.useEffect(() => {
-    // Start on the client only (avoids a server/client time mismatch), then tick every second.
-    const first = setTimeout(() => setNow(new Date()), 0);
-    const t = setInterval(() => setNow(new Date()), 1000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(t);
-    };
-  }, []);
-  return now;
+interface Look {
+  icon: LucideIcon;
+  /** CSS colour of the left edge and the status icon. */
+  color: string;
 }
 
-interface RingSchedule {
-  startMinute: number;
-  graceMinutes: number;
-  graceEnd: string;
-}
+const LOOK: Record<CheckInPhase, Look> = {
+  before_hours: { icon: Hourglass, color: "var(--info)" },
+  on_time: { icon: LogIn, color: "var(--success)" },
+  late: { icon: TriangleAlert, color: "var(--warning)" },
+  after_hours: { icon: Lock, color: "var(--muted-foreground)" },
+  day_off: { icon: CalendarHeart, color: "var(--zone-work)" },
+  office_only: { icon: WifiOff, color: "var(--warning)" },
+  unavailable: { icon: Lock, color: "var(--muted-foreground)" },
+  working: { icon: Timer, color: "var(--zone-work)" },
+  done: { icon: CheckCircle2, color: "var(--success)" },
+};
 
-const MOCK_RING: RingSchedule = { startMinute: WORK_START.hour * 60 + WORK_START.minute, graceMinutes: WORK_START.graceMin, graceEnd: graceEndLabel() };
-
-/** Minutes after midnight in Pakistan (live mode: the schedule is in Pakistan time, UTC+5). */
-function pkMinutes(d: Date) {
-  const x = new Date(d.getTime() + 5 * 3600_000);
-  return x.getUTCHours() * 60 + x.getUTCMinutes() + x.getUTCSeconds() / 60;
-}
-
-/** Ring that fills through the grace window: start → start + grace (a check-in in the grace-end minute is still on time). */
-function GraceRing({ now, checkedIn, optional, schedule = MOCK_RING, pakistan }: { now: Date; checkedIn: boolean; optional?: boolean; schedule?: RingSchedule; pakistan?: boolean }) {
-  const minute = pakistan ? pkMinutes(now) : now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-  const graceEndMinute = schedule.startMinute + schedule.graceMinutes;
-  const before = minute < schedule.startMinute;
-  const late = minute >= graceEndMinute + 1;
-  const pct = before ? 0 : late ? 1 : schedule.graceMinutes ? Math.min(1, (minute - schedule.startMinute) / schedule.graceMinutes) : 1;
-  const minsLeft = Math.max(0, Math.ceil(graceEndMinute + 1 - minute));
-  const size = 88;
-  const stroke = 7;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const color = checkedIn ? "var(--success)" : optional ? "var(--signal)" : late ? "var(--warning)" : "var(--zone-work)";
+/** The working day from start to end: the on-time window, the time worked, and where "now" is. */
+function DayBar({ state, hours }: { state: CheckInState; hours: WorkHours }) {
+  const span = Math.max(1, hours.end - hours.start);
+  const at = (minute: number) => Math.max(0, Math.min(100, ((minute - hours.start) / span) * 100));
+  const workedTo = state.outMinute ?? state.minute;
+  const showNow = !state.checkOut && state.minute >= hours.start && state.minute <= hours.end;
+  const label = `Working day from ${startLabel(hours)} to ${endLabel(hours)}. On time until ${onTimeUntilLabel(hours)}.`;
   return (
-    <div className="relative grid shrink-0 place-items-center" style={{ width: size, height: size }} aria-hidden>
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--muted)" strokeWidth={stroke} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeDasharray={`${c * (checkedIn ? 1 : pct)} ${c}`} strokeLinecap="round" className="transition-[stroke-dasharray] duration-700" />
-      </svg>
-      <div className="absolute grid place-items-center text-center leading-none">
-        {checkedIn ? (
-          <ShieldCheck className="size-6 text-success" />
-        ) : optional ? (
-          <>
-            <span className="text-[14px] font-semibold">Day off</span>
-            <span className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">optional</span>
-          </>
-        ) : before ? (
-          <>
-            <span className="font-mono text-[15px] font-semibold tabular">{schedule.graceEnd}</span>
-            <span className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">on time</span>
-          </>
-        ) : late ? (
-          <>
-            <span className="text-[15px] font-semibold">Late</span>
-            <span className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">after {schedule.graceEnd}</span>
-          </>
-        ) : (
-          <>
-            <span className="font-mono text-[18px] font-semibold tabular">{minsLeft}</span>
-            <span className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">min left</span>
-          </>
+    <div className="grid gap-1.5">
+      <div className="relative h-2.5" role="img" aria-label={label}>
+        <div className="absolute inset-0 overflow-hidden rounded-full bg-muted">
+          <span className="absolute inset-y-0 left-0 bg-success/35" style={{ width: `${at(hours.start + hours.graceMinutes)}%` }} />
+          {state.inMinute !== null && (
+            <span className="absolute inset-y-0 rounded-full bg-zone-work" style={{ left: `${at(state.inMinute)}%`, width: `${Math.max(0.8, at(workedTo) - at(state.inMinute))}%` }} />
+          )}
+        </div>
+        {showNow && (
+          <span className="absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground" style={{ left: `${at(state.minute)}%` }} aria-hidden />
         )}
       </div>
+      <div className="flex justify-between gap-2 text-[12px] font-medium tabular">
+        <span>
+          {startLabel(hours)} <span className="font-normal text-muted-foreground">start</span>
+        </span>
+        <span className="text-right">
+          {endLabel(hours)} <span className="font-normal text-muted-foreground">end</span>
+        </span>
+      </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground" aria-label="Bar key">
+        {hours.graceMinutes > 0 && (
+          <li className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-sm bg-success/35" aria-hidden /> On time until {onTimeUntilLabel(hours)}
+          </li>
+        )}
+        {state.inMinute !== null && (
+          <li className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-sm bg-zone-work" aria-hidden /> Your time at work
+          </li>
+        )}
+        {showNow && (
+          <li className="flex items-center gap-1.5">
+            <span className="h-3 w-0.5 rounded-full bg-foreground" aria-hidden /> Now
+          </li>
+        )}
+      </ul>
     </div>
   );
 }
 
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg bg-muted/60 px-3 py-2">
+      <dt className="text-[11.5px] text-muted-foreground">{label}</dt>
+      <dd className="text-[15px] font-semibold tabular">{value}</dd>
+    </div>
+  );
+}
+
+/** The card's shape while the day's state loads: date line, big clock, status row, button and the working-day bar. */
+function CheckInSkeleton({ className }: { className?: string }) {
+  return (
+    <Card className={cn("h-[230px] overflow-hidden", className)} aria-busy aria-label="Loading check-in">
+      <div className="grid gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          <div className="grid min-w-0 flex-1 basis-72 gap-3">
+            <Skeleton className="h-3 w-52" />
+            <Skeleton className="h-10 w-40" />
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-10 shrink-0 rounded-full" />
+              <div className="grid gap-2">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-3 w-64 max-w-full" />
+              </div>
+            </div>
+          </div>
+          <Skeleton className="h-14 w-52 rounded-xl" />
+        </div>
+        <Skeleton className="h-2 w-full rounded-full" />
+      </div>
+    </Card>
+  );
+}
+
 export function CheckInCard({ compact, className }: { compact?: boolean; className?: string }) {
-  const browserNow = useClock();
-  const check = useTodayCheck();
-  const mockCheckIn = useSession((s) => s.checkIn);
-  const mockCheckOut = useSession((s) => s.checkOut);
-  const refresh = useRefreshAttendance();
-  const live = isLive("m7");
-  const today = useLiveToday();
-  const liveCheck = useLiveCheck();
-  const server = today.data;
+  const { state, error, retry, checkIn, checkOut, checkingIn, checkingOut } = useCheckInState();
 
-  if (!browserNow || (live && !server)) return <Card className={cn("h-[132px] animate-pulse", className)} />;
+  if (error) return <ErrorState error={error} onRetry={retry} />;
+  if (!state) return <CheckInSkeleton className={className} />;
 
-  // Live: show the SERVER time (the offset is measured when today's record was fetched).
-  const offset = live && server ? Date.parse(server.serverTime) - today.dataUpdatedAt : 0;
-  const now = new Date(browserNow.getTime() + offset);
-  const ring: RingSchedule | undefined =
-    live && server?.schedule
-      ? { startMinute: Number(server.schedule.start.slice(0, 2)) * 60 + Number(server.schedule.start.slice(3)), graceMinutes: server.schedule.graceMinutes, graceEnd: server.schedule.graceEnd }
-      : undefined;
-  const graceEnd = ring?.graceEnd ?? graceEndLabel();
-  const holiday = live ? (server?.holiday ? { name: server.holiday } : undefined) : HOLIDAYS.find((h) => h.date === isoDay(now));
-  const weekend = live ? !!server && !server.workingDay && !server.holiday : now.getDay() === 0 || now.getDay() === 6;
-  const lm = live ? (server?.lateMinutes ?? 0) : check?.in ? lateMinutes(check.in) : 0;
-  const elapsedMin = check?.in ? Math.round(((check.out ? new Date(check.out).getTime() : now.getTime()) - new Date(check.in).getTime()) / 60_000) : 0;
-  const officeBlocked = live && !!server && !server.checkInAllowedHere && !check?.in;
-  const clockText = live
-    ? new Date(now.getTime() + 5 * 3600_000).toISOString().slice(11, 19)
-    : now.toLocaleTimeString("en-GB", { hour12: false });
-
-  const doCheckIn = async () => {
-    if (live) {
-      try {
-        const res = await liveCheck.checkIn.mutateAsync();
-        toast.success(`Checked in at ${formatTime(res.checkIn!)}`, { description: res.lateMinutes ? `${res.lateMinutes} min after ${graceEnd}. It is marked late.` : "On time. Time comes from the server clock." });
-      } catch (e) {
-        toast.error((e as Error).message);
-      }
-      return;
-    }
-    mockCheckIn();
-    const late = lateMinutes(new Date());
-    toast.success(`Checked in at ${formatTime(new Date())}`, { description: late ? `${late} min after ${graceEndLabel()}. It is marked late.` : "On time. Time comes from the server clock." });
-    refresh();
-  };
-  const doCheckOut = async () => {
-    if (live) {
-      try {
-        const res = await liveCheck.checkOut.mutateAsync();
-        toast.success(`Checked out at ${formatTime(res.checkOut!)}`, { description: `Time at work today: ${minutesToHours(elapsedMin)}.` });
-      } catch (e) {
-        toast.error((e as Error).message);
-      }
-      return;
-    }
-    mockCheckOut();
-    toast.success(`Checked out at ${formatTime(new Date())}`, { description: `Time at work today: ${minutesToHours(elapsedMin)}.` });
-    refresh();
-  };
+  const { phase, message, hours } = state;
+  const { icon: Icon, color } = LOOK[phase];
+  const [clock, period] = formatTime(state.now).split(" ");
 
   return (
-    <Card className={cn("layer-lines relative overflow-hidden", className)} style={{ ["--layer-color" as string]: "var(--zone-work)" }}>
-      <div className={cn("relative flex flex-wrap items-center gap-5 bg-gradient-to-r from-card via-card/95 to-card/70 p-5", compact && "gap-4 p-4")}>
-        <GraceRing now={now} checkedIn={!!check?.in} optional={!!holiday || weekend} schedule={ring} pakistan={live} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-zone-work">Today</p>
-          <p className="mt-0.5 text-[17px] font-semibold tracking-tight">{formatWeekdayLong(now)}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
-            <Clock className="size-3.5" /> Server time <span className="font-mono font-medium text-foreground tabular">{clockText}</span>
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {holiday && (
-              <Badge tone="signal">
-                <CalendarHeart /> {holiday.name} · public holiday, check-in is optional
-              </Badge>
+    <Card className={cn("relative overflow-hidden", className)}>
+      <span className="absolute inset-y-0 left-0 w-1" style={{ background: color }} aria-hidden />
+      <div className={cn("grid gap-5 p-5 sm:p-6", compact && "gap-4 p-4 sm:p-5")}>
+        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+          <div className="grid min-w-0 flex-1 basis-72 gap-3">
+            <div>
+              <p className="text-[12.5px] font-medium text-muted-foreground">{formatWeekdayLong(state.now)} · Pakistan time</p>
+              <p className={cn("mt-1 font-semibold leading-none tracking-tight tabular", compact ? "text-[30px]" : "text-[40px]")}>
+                {clock} <span className="text-[0.45em] font-medium text-muted-foreground">{period}</span>
+              </p>
+            </div>
+            <div className="flex items-start gap-3">
+              <span className="grid size-9 shrink-0 place-content-center rounded-full" style={{ color, background: `color-mix(in oklch, ${color} 14%, transparent)` }} aria-hidden>
+                <Icon className="size-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[16px] font-semibold leading-snug" role="status">
+                  {message.title}
+                </p>
+                <p className="mt-0.5 max-w-prose text-[13px] text-muted-foreground">{message.detail}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-60">
+            {phase === "working" ? (
+              <>
+                <p className="text-center">
+                  <span className="flex items-center justify-center gap-2">
+                    <span className="size-2.5 rounded-full bg-signal animate-pulse-signal" aria-hidden />
+                    <span className="text-[26px] font-semibold leading-none tabular">{minutesToHours(state.workedMinutes)}</span>
+                  </span>
+                  <span className="mt-1 block text-[11.5px] text-muted-foreground">at work today</span>
+                </p>
+                <Button size="lg" variant="outline" className="h-12 text-[15px]" onClick={() => void checkOut()} loading={checkingOut}>
+                  <LogOut /> Check out
+                </Button>
+              </>
+            ) : phase === "done" ? (
+              <p className="text-center">
+                <span className="block text-[26px] font-semibold leading-none tabular">{minutesToHours(state.workedMinutes)}</span>
+                <span className="mt-1 block text-[11.5px] text-muted-foreground">at work today</span>
+              </p>
+            ) : (
+              <>
+                <Button size="lg" variant={canCheckInNow(phase) ? "signal" : "secondary"} className="h-12 text-[15px]" disabled={!canCheckInNow(phase)} loading={checkingIn} onClick={() => void checkIn()}>
+                  {canCheckInNow(phase) ? <LogIn /> : <Lock />} Check in
+                </Button>
+                {hours && (
+                  <p className="text-center text-[11.5px] text-muted-foreground">
+                    Check-in hours: {startLabel(hours)} to {endLabel(hours)}
+                  </p>
+                )}
+              </>
             )}
-            {!holiday && weekend && <Badge tone="outline">Weekend · check-in is optional</Badge>}
-            {check?.in && (
-              <Badge tone={lm ? "warning" : "success"} dot>
-                In at {formatTime(check.in)} · {lm ? `late by ${lm} min` : "on time"}
-              </Badge>
-            )}
-            {check?.out && <Badge tone="outline">Out at {formatTime(check.out)}</Badge>}
-            {live && server?.missedCheckout && <Badge tone="info">Missed check-out · closed by the system</Badge>}
-            {live && server?.leave && !check?.in && <Badge tone="finance">On leave · {server.leave}</Badge>}
-            {officeBlocked && <Badge tone="warning">Check-in is only allowed from the office network.</Badge>}
           </div>
         </div>
-        <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
-          {!check?.in ? (
-            <>
-              <Button size="lg" variant="signal" onClick={() => void doCheckIn()} loading={liveCheck.checkIn.isPending} disabled={officeBlocked} className="h-12 px-6 text-[15px]">
-                <LogIn /> Check in
-              </Button>
-              <p className="text-center text-[11.5px] text-muted-foreground sm:text-right">{holiday || weekend ? "Not required today" : `On time until ${graceEnd}`}</p>
-            </>
-          ) : !check.out ? (
-            <>
-              <div className="flex items-center justify-center gap-2 sm:justify-end">
-                <span className="size-2.5 rounded-full bg-signal animate-pulse-signal" aria-hidden />
-                <span className="font-mono text-[24px] font-semibold tabular leading-none">{minutesToHours(elapsedMin)}</span>
-              </div>
-              <Button variant="outline" onClick={() => void doCheckOut()} loading={liveCheck.checkOut.isPending}>
-                <LogOut /> Check out
-              </Button>
-            </>
-          ) : (
-            <div className="text-center sm:text-right">
-              <p className="text-[11.5px] uppercase tracking-wider text-muted-foreground">Day complete</p>
-              <p className="font-mono text-[24px] font-semibold tabular leading-tight">{minutesToHours(elapsedMin)}</p>
-            </div>
-          )}
-        </div>
+
+        {hours && !state.dayOff && <DayBar state={state} hours={hours} />}
+
+        {state.checkIn && !compact && (
+          <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Fact label="Checked in" value={formatTime(state.checkIn)} />
+            <Fact label="Checked out" value={state.checkOut ? formatTime(state.checkOut) : "Not yet"} />
+            <Fact label="Time at work" value={minutesToHours(state.workedMinutes)} />
+          </dl>
+        )}
+
+        {(state.holiday || state.missedCheckout || (state.leave && !state.checkIn)) && (
+          <div className="flex flex-wrap gap-1.5">
+            {state.holiday && (
+              <Badge tone="signal">
+                <CalendarHeart /> {state.holiday} · public holiday
+              </Badge>
+            )}
+            {state.leave && !state.checkIn && <Badge tone="finance">On leave · {state.leave}</Badge>}
+            {state.missedCheckout && <Badge tone="info">Missed check-out · closed by the system</Badge>}
+          </div>
+        )}
       </div>
     </Card>
   );

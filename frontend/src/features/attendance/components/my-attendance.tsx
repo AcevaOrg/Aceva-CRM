@@ -7,13 +7,15 @@ import { MonthCalendar } from "@/components/shared/month-calendar";
 import { StatCard } from "@/components/shared/metrics";
 import { ErrorState } from "@/components/shared/states";
 import { Skeleton } from "@/components/ui/misc";
-import { formatTime, isoDay, monthKey } from "@/lib/dates";
+import { formatClock, formatTime, isoDay, monthKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { useWorkHours } from "../check-in-state";
 import { useMonthAttendance } from "../hooks";
-import { averageClock, DAY_STATUS } from "../logic";
+import { averageClock, DAY_STATUS, onTimeUntilLabel } from "../logic";
 import type { AttendanceDay, DayStatus } from "../types";
 import { CheckInCard } from "./check-in-card";
 import { DaySheet } from "./day-sheet";
+import { HowCheckInWorks } from "./how-check-in-works";
 
 const CELL_BG: Partial<Record<DayStatus, string>> = {
   on_time: "bg-success/[0.07]",
@@ -44,6 +46,7 @@ export function MyAttendance() {
   const q = useMonthAttendance(key);
   const [selected, setSelected] = React.useState<AttendanceDay | null>(null);
   const today = isoDay(new Date());
+  const hours = useWorkHours();
 
   const days = q.data ?? [];
   const counted = days.filter((d) => !["future", "weekend", "holiday"].includes(d.status));
@@ -56,19 +59,20 @@ export function MyAttendance() {
   return (
     <div className="grid gap-6">
       <CheckInCard />
+      <HowCheckInWorks />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Days present" value={q.isPending ? "—" : present} hint={`of ${counted.length} working days`} icon={<CalendarCheck />} accent="var(--success)" />
-        <StatCard label="Late" value={q.isPending ? "—" : late} hint={`after 09:15`} icon={<TimerReset />} accent="var(--warning)" />
-        <StatCard label="On leave" value={q.isPending ? "—" : leave} hint="approved days" icon={<Palmtree />} accent="var(--zone-finance)" />
-        <StatCard label="Average check-in" value={q.isPending ? "—" : (avgIn ?? "—")} hint={absent ? `${absent} absent day${absent > 1 ? "s" : ""}` : "no absences"} icon={<Clock />} accent="var(--zone-work)" />
+        <StatCard label="Days present" value={q.isPending ? "—" : present} hint={`of ${counted.length} working days this month`} icon={<CalendarCheck />} accent="var(--success)" />
+        <StatCard label="Late days" value={q.isPending ? "—" : late} hint={hours ? `checked in after ${onTimeUntilLabel(hours)}` : "after the grace period"} icon={<TimerReset />} accent="var(--warning)" />
+        <StatCard label="Leave days" value={q.isPending ? "—" : leave} hint="approved leave" icon={<Palmtree />} accent="var(--zone-finance)" />
+        <StatCard label="Usual check-in time" value={q.isPending ? "—" : avgIn ? formatClock(avgIn) : "—"} hint={absent ? `${absent} absent day${absent > 1 ? "s" : ""}` : "no absences"} icon={<Clock />} accent="var(--zone-work)" />
       </div>
 
       <Card>
         <CardHeader className="flex-wrap">
           <div>
             <CardTitle>My month</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Click a past day to see details or ask for a correction.</p>
+            <p className="text-[13px] text-muted-foreground">Click a day to see its details. If a past day is wrong or missing, you can ask for a correction there.</p>
           </div>
           <StatusLegend />
         </CardHeader>
@@ -102,8 +106,9 @@ export function MyAttendance() {
                       <span className="hidden truncate text-[11px] font-medium sm:inline">{d.note && (d.status === "holiday" || d.status === "leave") ? d.note : DAY_STATUS[d.status].label}</span>
                     </span>
                     {d.checkIn && (
-                      <span className="hidden font-mono text-[10.5px] text-muted-foreground tabular md:block">
-                        {formatTime(d.checkIn)}–{d.checkOut ? formatTime(d.checkOut) : "…"}
+                      <span className="hidden text-[11px] leading-[1.35] text-muted-foreground tabular lg:grid">
+                        <span className="whitespace-nowrap">In {formatTime(d.checkIn)}</span>
+                        <span className="whitespace-nowrap">Out {d.checkOut ? formatTime(d.checkOut) : "…"}</span>
                       </span>
                     )}
                     {d.status === "missed_checkout" && <LogOut className="hidden size-3 text-info sm:block" aria-label="Closed automatically" />}

@@ -16,10 +16,11 @@ import { Switch } from "@/components/ui/controls";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/misc";
+import { TimeField } from "@/components/ui/time-field";
 import { useReason } from "@/components/shared/dialogs";
 import { ErrorState } from "@/components/shared/states";
 import { useCan } from "@/lib/auth/viewer";
-import { formatDate } from "@/lib/dates";
+import { formatClock, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import type { WorkScheduleResponse } from "@aceva/contracts";
 import { liveAttendanceSettingsApi as api, pkToday } from "@/features/attendance/live-api";
@@ -95,8 +96,8 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
           <Row label="In force today" hint="Past days keep the schedule they had; a change starts on a day you choose.">
             {current ? (
               <p className="text-[13px]">
-                {current.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {current.start}–{current.end} · {current.graceMinutes} min grace (on time until{" "}
-                <span className="font-mono">{current.graceEnd}</span>) · since {formatDate(current.effectiveFrom)}
+                {current.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {formatClock(current.start)} to {formatClock(current.end)} · {current.graceMinutes} min grace (on time until{" "}
+                <span className="font-medium tabular">{formatClock(current.graceEnd)}</span>) · since {formatDate(current.effectiveFrom)}
                 {current.officeOnlyCheckIn && <Badge tone="warning" className="ml-2">Office-only check-in</Badge>}
               </p>
             ) : (
@@ -108,7 +109,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               <ul className="text-[13px]">
                 {q.data.upcoming.map((s) => (
                   <li key={s.id}>
-                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {s.start}–{s.end} · {s.graceMinutes} min grace
+                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {formatClock(s.start)} to {formatClock(s.end)} · {s.graceMinutes} min grace
                   </li>
                 ))}
               </ul>
@@ -133,11 +134,14 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               })}
             </div>
           </Row>
-          <Row label="Working hours (Pakistan time)" hint="Check-in after start time plus the grace period is marked late. At the end of hours a day without check-out is closed as “missed check-out”.">
-            <div className="grid grid-cols-3 gap-2">
-              <Input type="time" aria-label="Start time" value={draft.start} disabled={!can} onChange={(e) => set({ start: e.target.value })} />
-              <Input type="time" aria-label="End time" value={draft.end} disabled={!can} onChange={(e) => set({ end: e.target.value })} />
-              <NumberInput value={draft.graceMinutes} onChange={(n) => set({ graceMinutes: n })} suffix="min grace" disabled={!can} />
+          <Row label="Working hours (Pakistan time)" hint="Check-in is possible only between these times on working days. Checking in after the start time plus the grace period is marked late. At the end of hours a day without check-out is closed as “missed check-out”.">
+            <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
+              <span>Start</span>
+              <TimeField aria-label="Start time" value={draft.start} disabled={!can} onChange={(start) => set({ start })} />
+              <span>End</span>
+              <TimeField aria-label="End time" value={draft.end} disabled={!can} onChange={(end) => set({ end })} />
+              <span>Grace</span>
+              <NumberInput value={draft.graceMinutes} onChange={(n) => set({ graceMinutes: n })} suffix="min" disabled={!can} className="w-36 text-foreground" />
             </div>
           </Row>
           <Row label="Office-only check-in" hint="Office staff can check in only from their office network. An office without networks (Remote) is not restricted.">
@@ -292,7 +296,7 @@ export function LiveLeaveTypesSection() {
                 return (
                   <tr key={t.id} className="border-b border-border last:border-0">
                     <td className="px-3 py-2">
-                      <Input aria-label="Leave type name" value={e.name ?? t.name} disabled={!can} onChange={(ev) => patch({ name: ev.target.value })} />
+                      <Input aria-label="Leave type name" value={e.name ?? t.name} disabled={!can} onChange={(ev) => patch({ name: ev.target.value })} placeholder="For example: Casual leave" />
                     </td>
                     <td className="w-44 px-3 py-2">
                       {days === null ? (

@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/controls";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/misc";
+import { TimeField } from "@/components/ui/time-field";
 import { useReason } from "@/components/shared/dialogs";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { isLive } from "@/lib/api/http";
@@ -44,31 +45,31 @@ export function CompanySection() {
       {(d, set, can) => (
         <>
           <SettingRow label="Legal name" htmlFor="co-legal" hint="Printed on invoices, payslips and statements.">
-            <Input id="co-legal" value={d.legalName} disabled={!can} onChange={(e) => set({ legalName: e.target.value })} />
+            <Input id="co-legal" value={d.legalName} disabled={!can} onChange={(e) => set({ legalName: e.target.value })} placeholder="For example: Example Technologies (Private) Limited" />
           </SettingRow>
           <SettingRow label="Trading name" htmlFor="co-trade">
-            <Input id="co-trade" value={d.tradingName} disabled={!can} onChange={(e) => set({ tradingName: e.target.value })} />
+            <Input id="co-trade" value={d.tradingName} disabled={!can} onChange={(e) => set({ tradingName: e.target.value })} placeholder="For example: Example Tech" />
           </SettingRow>
           <SettingRow label="NTN and SECP number" hint="Tax and company registration numbers.">
             <div className="grid grid-cols-2 gap-2">
-              <Input aria-label="NTN" className="font-mono" value={d.ntn} disabled={!can} onChange={(e) => set({ ntn: e.target.value })} />
-              <Input aria-label="SECP number" className="font-mono" value={d.secpNumber} disabled={!can} onChange={(e) => set({ secpNumber: e.target.value })} />
+              <Input aria-label="NTN" className="font-mono" value={d.ntn} disabled={!can} onChange={(e) => set({ ntn: e.target.value })} placeholder="1234567-8" />
+              <Input aria-label="SECP number" className="font-mono" value={d.secpNumber} disabled={!can} onChange={(e) => set({ secpNumber: e.target.value })} placeholder="0123456" />
             </div>
           </SettingRow>
           <SettingRow label="Registered address" htmlFor="co-addr">
-            <Textarea id="co-addr" value={d.address} disabled={!can} onChange={(e) => set({ address: e.target.value })} className="min-h-16" />
+            <Textarea id="co-addr" value={d.address} disabled={!can} onChange={(e) => set({ address: e.target.value })} placeholder="For example: House 1, Street 2, Karachi, Pakistan" className="min-h-16" />
           </SettingRow>
           <SettingRow label="Phone and website">
             <div className="grid grid-cols-2 gap-2">
-              <Input aria-label="Phone" value={d.phone} disabled={!can} onChange={(e) => set({ phone: e.target.value })} />
-              <Input aria-label="Website" value={d.website} disabled={!can} onChange={(e) => set({ website: e.target.value })} />
+              <Input aria-label="Phone" value={d.phone} disabled={!can} onChange={(e) => set({ phone: e.target.value })} placeholder="+92 21 1234567" />
+              <Input aria-label="Website" value={d.website} disabled={!can} onChange={(e) => set({ website: e.target.value })} placeholder="www.example.com" />
             </div>
           </SettingRow>
           <SettingRow label="Official email domain" htmlFor="co-domain" hint="The company's own email domain. Employees may also use a personal email.">
-            <Input id="co-domain" className="font-mono" value={d.emailDomain} disabled={!can} onChange={(e) => set({ emailDomain: e.target.value })} />
+            <Input id="co-domain" className="font-mono" value={d.emailDomain} disabled={!can} onChange={(e) => set({ emailDomain: e.target.value })} placeholder="example.com" />
           </SettingRow>
           <SettingRow label="Postal address for outreach" htmlFor="co-postal" hint="Every sales email carries it (UK GDPR, US CAN-SPAM).">
-            <Textarea id="co-postal" value={d.outreachPostalAddress} disabled={!can} onChange={(e) => set({ outreachPostalAddress: e.target.value })} className="min-h-16" />
+            <Textarea id="co-postal" value={d.outreachPostalAddress} disabled={!can} onChange={(e) => set({ outreachPostalAddress: e.target.value })} placeholder="For example: Example Technologies (Private) Limited, House 1, Street 2, Karachi 75000, Pakistan" className="min-h-16" />
           </SettingRow>
         </>
       )}
@@ -107,11 +108,14 @@ export function ScheduleSection() {
               })}
             </div>
           </SettingRow>
-          <SettingRow label="Working hours" hint="Check-in after start time plus the grace period is marked late.">
-            <div className="grid grid-cols-3 gap-2">
-              <Input type="time" aria-label="Start time" value={d.startTime} disabled={!can} onChange={(e) => set({ startTime: e.target.value })} />
-              <Input type="time" aria-label="End time" value={d.endTime} disabled={!can} onChange={(e) => set({ endTime: e.target.value })} />
-              <NumberInput value={d.graceMinutes} onChange={(n) => set({ graceMinutes: n })} suffix="min grace" disabled={!can} />
+          <SettingRow label="Working hours" hint="Check-in is possible only between these times. After the start time plus the grace period it is marked late.">
+            <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
+              <span>Start</span>
+              <TimeField aria-label="Start time" value={d.startTime} disabled={!can} onChange={(startTime) => set({ startTime })} />
+              <span>End</span>
+              <TimeField aria-label="End time" value={d.endTime} disabled={!can} onChange={(endTime) => set({ endTime })} />
+              <span>Grace</span>
+              <NumberInput value={d.graceMinutes} onChange={(n) => set({ graceMinutes: n })} suffix="min" disabled={!can} className="w-36 text-foreground" />
             </div>
           </SettingRow>
           <SettingRow label="Weekly capacity" hint="Used by the task workload check.">
@@ -227,7 +231,7 @@ export function LeaveTypesSection() {
                   {d.types.map((t, i) => (
                     <tr key={i} className="border-b border-border last:border-0">
                       <td className="px-3 py-2">
-                        <Input aria-label="Leave type name" value={t.name} disabled={!can} onChange={(e) => update(i, { name: e.target.value })} />
+                        <Input aria-label="Leave type name" value={t.name} disabled={!can} onChange={(e) => update(i, { name: e.target.value })} placeholder="For example: Casual leave" />
                       </td>
                       <td className="w-40 px-3 py-2">
                         <NumberInput value={t.days} onChange={(n) => update(i, { days: n })} suffix={t.days === 0 && !t.paid ? "no limit" : "days"} disabled={!can} />

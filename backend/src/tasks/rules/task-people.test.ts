@@ -95,8 +95,8 @@ describe('task numbers and formatting', () => {
   });
 
   it('shows a moment in Pakistan time and hours without noise', () => {
-    expect(formatPkDateTime(new Date('2026-11-19T13:00:00Z'))).toBe('19 Nov 2026, 18:00');
-    expect(formatPkDateTime(new Date('2026-11-19T19:30:00Z'))).toBe('20 Nov 2026, 00:30');
+    expect(formatPkDateTime(new Date('2026-11-19T13:00:00Z'))).toBe('19 Nov 2026, 6:00 PM');
+    expect(formatPkDateTime(new Date('2026-11-19T19:30:00Z'))).toBe('20 Nov 2026, 12:30 AM');
     expect(formatHours(16)).toBe('16 h');
     expect(formatHours(1.5)).toBe('1.5 h');
     expect(formatHours(2.004)).toBe('2 h');

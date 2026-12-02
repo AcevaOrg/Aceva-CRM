@@ -93,6 +93,7 @@ export function mapEntry(e: EntryView): JournalEntry {
     number: e.number,
     date: e.date,
     description: e.description,
+    notes: e.notes ?? undefined,
     source: e.source,
     projectId: e.projectId ?? undefined,
     currency: e.currency,
@@ -251,6 +252,8 @@ export const liveLedgerApi: Api & {
     const body = {
       date: input.date.slice(0, 10),
       description: input.description,
+      // Editing a draft replaces the whole entry, so leaving the note out clears it.
+      notes: input.notes?.trim() || undefined,
       projectId: input.projectId || undefined,
       currency: input.currency,
       exchangeRate: input.currency === "USD" && positive(input.exchangeRate) ? input.exchangeRate : undefined,
@@ -302,6 +305,7 @@ export const liveLedgerApi: Api & {
       await http.post<EntryView>("/journal-entries", {
         date: original.date,
         description: `Corrected copy of ${original.number}`,
+        notes: original.notes ?? undefined,
         currency: original.currency,
         exchangeRate: original.currency === "USD" ? original.exchangeRate : undefined,
         projectId: original.projectId ?? undefined,

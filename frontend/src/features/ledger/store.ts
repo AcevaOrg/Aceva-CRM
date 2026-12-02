@@ -190,6 +190,7 @@ export function saveEntry(input: NewEntryInput, by: string): JournalEntry {
       number: nextEntryNumber(),
       date: input.date,
       description: input.description,
+      notes: input.notes?.trim() || undefined,
       source: input.source ?? "manual",
       projectId: input.projectId || undefined,
       currency: input.currency,
@@ -209,6 +210,7 @@ export function saveEntry(input: NewEntryInput, by: string): JournalEntry {
     Object.assign(entry, {
       date: input.date,
       description: input.description,
+      notes: input.notes?.trim() || undefined,
       projectId: input.projectId || undefined,
       currency: input.currency,
       exchangeRate: input.currency === "PKR" ? "1" : input.exchangeRate,

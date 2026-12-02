@@ -13,6 +13,8 @@ import { toast } from "sonner";
 import { useReason, useStepUp } from "@/components/shared/dialogs";
 import { Field } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/controls";
+import { SelectOrType } from "@/components/ui/select-or-type";
+import { numberProblem } from "@/components/ui/select-or-type-value";
 import { ApiError } from "@/lib/api/mock";
 import { formatDateTime } from "@/lib/dates";
 import { useAdminChannels, useCommsAudit, useRetentionSettings, useSaveRetention } from "../hooks";
@@ -163,13 +165,18 @@ function RetentionCard() {
   const askReason = useReason();
   const [messages, setMessages] = React.useState<string | null>(null);
   const [files, setFiles] = React.useState<string | null>(null);
+  const [typingMessages, setTypingMessages] = React.useState(false);
+  const [typingFiles, setTypingFiles] = React.useState(false);
   if (!q.data) return null;
   const current = q.data.value;
   const msgValue = messages ?? (current.messageRetentionDays === null ? "" : String(current.messageRetentionDays));
   const fileValue = files ?? (current.fileRetentionDays === null ? "" : String(current.fileRetentionDays));
   const next = { messageRetentionDays: msgValue ? Number(msgValue) : null, fileRetentionDays: fileValue ? Number(fileValue) : null };
   const changed = next.messageRetentionDays !== current.messageRetentionDays || next.fileRetentionDays !== current.fileRetentionDays;
-  const options = (value: number | null) => (value !== null && !PERIODS.some((p) => p.value === String(value)) ? [...PERIODS, { value: String(value), label: `${value} days` }] : PERIODS);
+  // The server accepts 30 to 3650 days (packages/contracts: messageRetentionDays, fileRetentionDays). An empty box after choosing "type your own" is not "keep everything".
+  const problemOf = (value: string, typing: boolean) => (typing && value === "" ? "Type the number of days" : numberProblem(value, 30, 3650, "days"));
+  const msgProblem = problemOf(msgValue, typingMessages);
+  const fileProblem = problemOf(fileValue, typingFiles);
   const onSave = async () => {
     if (!(await stepUp({ action: "Change the retention periods", detail: "Messages and files" }))) return;
     const reason = await askReason({ title: "Why are the retention periods changing?", description: "Record management's decision. The reason is kept in the audit log.", confirmLabel: "Save", placeholder: "For example: Director's decision of 23 November" });
@@ -179,6 +186,8 @@ function RetentionCard() {
       toast.success("Retention periods saved");
       setMessages(null);
       setFiles(null);
+      setTypingMessages(false);
+      setTypingFiles(false);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't save the retention periods.");
     }
@@ -188,28 +197,16 @@ function RetentionCard() {
       <h2 className="mb-1 text-[14px] font-semibold">Retention</h2>
       <p className="mb-3 text-[12.5px] text-muted-foreground">{retentionNotice(current)}</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Messages are kept for" htmlFor="ret-messages">
-          <NativeSelect id="ret-messages" value={msgValue} onChange={(e) => setMessages(e.target.value)}>
-            {options(current.messageRetentionDays).map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </NativeSelect>
+        <Field label="Messages are kept for" htmlFor="ret-messages" error={msgProblem}>
+          <SelectOrType id="ret-messages" value={msgValue} onChange={setMessages} onTypingChange={setTypingMessages} options={PERIODS} otherLabel="Other number of days (type it)" kind="number" unit="days" typedPlaceholder="400" maxLength={4} invalid={!!msgProblem} />
         </Field>
-        <Field label="Files are kept for" htmlFor="ret-files">
-          <NativeSelect id="ret-files" value={fileValue} onChange={(e) => setFiles(e.target.value)}>
-            {options(current.fileRetentionDays).map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </NativeSelect>
+        <Field label="Files are kept for" htmlFor="ret-files" error={fileProblem}>
+          <SelectOrType id="ret-files" value={fileValue} onChange={setFiles} onTypingChange={setTypingFiles} options={PERIODS} otherLabel="Other number of days (type it)" kind="number" unit="days" typedPlaceholder="400" maxLength={4} invalid={!!fileProblem} />
         </Field>
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
         <span className="text-[12px] text-muted-foreground">{q.data.updatedAt ? `Last changed ${formatDateTime(q.data.updatedAt)} by ${q.data.updatedByEmpId ?? "someone"}` : "Never changed"}</span>
-        <Button size="sm" onClick={() => void onSave()} disabled={!changed} loading={save.isPending}>
+        <Button size="sm" onClick={() => void onSave()} disabled={!changed || !!msgProblem || !!fileProblem} loading={save.isPending}>
           Save
         </Button>
       </div>

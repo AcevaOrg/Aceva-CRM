@@ -99,6 +99,7 @@ export function LoginForm() {
               id="password"
               type={show ? "text" : "password"}
               autoComplete="current-password"
+              placeholder="Your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))}

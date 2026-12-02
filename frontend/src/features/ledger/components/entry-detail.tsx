@@ -321,6 +321,16 @@ function EntryDetail({ id }: { id: string }) {
               />
             </CardContent>
           </Card>
+          {e.notes && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Notes</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="whitespace-pre-wrap break-words text-[13px]">{e.notes}</p>
+              </CardContent>
+            </Card>
+          )}
           {e.attachments.length > 0 && (
             <Card>
               <CardHeader>

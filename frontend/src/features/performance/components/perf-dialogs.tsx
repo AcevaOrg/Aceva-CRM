@@ -104,7 +104,7 @@ function RaiseDisputeForm({ scorecard, taskNumber, close }: { scorecard: Scoreca
           </div>
         )}
         <Field label="Why do you disagree?" htmlFor="dsp-reason" required hint="At least 20 characters.">
-          <Textarea id="dsp-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <Textarea id="dsp-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: I finished every step in the brief and fixed all review comments." />
         </Field>
       </div>
       <DialogFooter>
@@ -173,7 +173,7 @@ function DecideDisputeForm({ dispute, close }: { dispute: RatingDispute; close: 
         </Field>
       )}
       <Field label="Decision" htmlFor="dsp-decision" required hint="The employee and the reviewer see this.">
-        <Textarea id="dsp-decision" value={decision} onChange={(e) => setDecision(e.target.value)} />
+        <Textarea id="dsp-decision" value={decision} onChange={(e) => setDecision(e.target.value)} placeholder="For example: The rating stays because two steps in the brief were missed." />
       </Field>
       <DialogFooter>
         <Button variant="outline" onClick={close}>
@@ -242,7 +242,7 @@ function ReviewTaskForm({ task, close }: { task: Task; close: () => void }) {
         </>
       ) : (
         <Field label="What needs to change?" htmlFor="rv-reason" required hint="The task goes back to In progress with your reason.">
-          <Textarea id="rv-reason" value={text} onChange={(e) => setText(e.target.value)} />
+          <Textarea id="rv-reason" value={text} onChange={(e) => setText(e.target.value)} placeholder="For example: Please fix the layout on small screens and send it again." />
         </Field>
       )}
       <DialogFooter>

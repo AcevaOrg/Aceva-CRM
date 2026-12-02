@@ -16,7 +16,7 @@ import type {
 import { SALES_OPEN_STAGES } from "@aceva/contracts";
 import { http, isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
-import { isoDay, monthKey } from "@/lib/dates";
+import { formatDateTime, isoDay, monthKey } from "@/lib/dates";
 import type { DealRow, LeadRow, MoveResult } from "./api";
 import { totalsByCurrency } from "./logic";
 import type {
@@ -418,7 +418,7 @@ export function mapActivity(v: SalesActivityView): SalesActivity {
     at: v.at,
     source: v.source,
     externalId: opt(v.externalId),
-    summary: v.proposalUrl ? `${v.summary} (${v.proposalUrl})` : v.meetingAt ? `${v.summary} (meeting on ${new Date(v.meetingAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })})` : v.summary,
+    summary: v.proposalUrl ? `${v.summary} (${v.proposalUrl})` : v.meetingAt ? `${v.summary} (meeting on ${formatDateTime(v.meetingAt)})` : v.summary,
   };
 }
 

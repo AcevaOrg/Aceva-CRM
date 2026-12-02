@@ -88,6 +88,7 @@ export class FinanceViews {
           number: r.number,
           date: dayOf(r.entryDate),
           description: r.description,
+          notes: r.notes,
           source: r.source,
           sourceRef: r.sourceRef,
           purpose: r.purpose,

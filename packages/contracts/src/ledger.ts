@@ -227,6 +227,8 @@ export const entryLineSchema = z
 export const createEntrySchema = z.object({
   date: daySchema,
   description: text(300),
+  /** A longer note for the entry. Blank = none. Saved with the entry and changed only while it is a draft. */
+  notes: optionalText(2000),
   projectId: uuid.optional(),
   currency: currencySchema.default('PKR'),
   /** USD only: PKR per 1 USD. Missing = the saved rate for the entry date. */
@@ -281,6 +283,8 @@ export interface EntryView {
   number: string;
   date: string;
   description: string;
+  /** The maker's longer note; null when there is none (always null for entries the system creates). */
+  notes: string | null;
   source: JournalSource;
   sourceRef: string | null;
   purpose: string | null;

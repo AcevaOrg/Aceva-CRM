@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
+import { DateTimeField } from "@/components/ui/time-field";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { WorkloadBar } from "@/components/shared/metrics";
 import { EmployeeSelect } from "@/components/shared/pickers";
@@ -229,7 +230,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
 
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Estimated hours" htmlFor="t-hours" hint="Filled in from the size." error={formState.errors.estimatedHours?.message}>
-                <Input id="t-hours" type="number" step="0.5" min="0.5" {...register("estimatedHours", { valueAsNumber: true })} />
+                <Input id="t-hours" type="number" step="0.5" min="0.5" placeholder="4" {...register("estimatedHours", { valueAsNumber: true })} />
               </Field>
               <Field label="Start date" htmlFor="t-start">
                 <Input
@@ -244,8 +245,25 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
                   })}
                 />
               </Field>
-              <Field label="Deadline" htmlFor="t-deadline" required>
-                <Input id="t-deadline" type="datetime-local" min={TASK_DATETIME_INPUT_MIN} max={TASK_DATETIME_INPUT_MAX} {...register("deadline", { onChange: () => setDeadlineTouched(true) })} />
+              <Field label="Deadline" htmlFor="t-deadline" required className="sm:col-span-3">
+                <Controller
+                  control={control}
+                  name="deadline"
+                  render={({ field }) => (
+                    <DateTimeField
+                      id="t-deadline"
+                      aria-label="Deadline"
+                      min={TASK_DATETIME_INPUT_MIN}
+                      max={TASK_DATETIME_INPUT_MAX}
+                      value={field.value}
+                      onBlur={field.onBlur}
+                      onChange={(v) => {
+                        setDeadlineTouched(true);
+                        field.onChange(v);
+                      }}
+                    />
+                  )}
+                />
               </Field>
             </div>
             {suggestion && (

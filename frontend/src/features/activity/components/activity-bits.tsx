@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { POLICY_VERSION, TRACKING_NEVER, TRACKING_RECORDED } from "@/features/auth/policy";
-import { TIME_ZONE } from "@/lib/dates";
+import { formatTimeWithSeconds } from "@/lib/dates";
 import type { ActivityAction, ActivitySource } from "../types";
 
 export const ACTION_META: Record<ActivityAction, { label: string; icon: React.ElementType; color: string }> = {
@@ -73,20 +73,19 @@ export function CountBadge({ count }: { count: number }) {
   );
 }
 
-/** 09:02:41 (Pakistan time). Seconds, because the same thing opened twice in one minute would otherwise show the same time twice. */
-const withSeconds = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-
 /**
- * Every time something happened on a day, oldest first, for example "09:02:41 · 09:15:07 · 10:40:55". A long list shows the
- * newest `max` and says how many earlier ones there are; the tooltip has the whole list.
+ * Every time something happened on a day, newest first, for example "10:40:55 AM · 9:15:07 AM · 9:02:41 AM" (Pakistan time; with
+ * seconds, because the same thing opened twice in one minute would otherwise show the same time twice). A long list shows the
+ * newest `max` and says how many earlier ones there are; the tooltip has the whole list. `times` is passed oldest first.
  */
 export function TimesList({ times, max = 10, className }: { times: string[]; max?: number; className?: string }) {
-  const shown = times.slice(-max);
+  const newestFirst = [...times].reverse();
+  const shown = newestFirst.slice(0, max);
   const earlier = times.length - shown.length;
   return (
-    <span className={className} title={times.map((t) => withSeconds.format(new Date(t))).join(", ")}>
-      {earlier > 0 && `${earlier} earlier · `}
-      {shown.map((t) => withSeconds.format(new Date(t))).join(" · ")}
+    <span className={className} title={newestFirst.map(formatTimeWithSeconds).join(", ")}>
+      {shown.map(formatTimeWithSeconds).join(" · ")}
+      {earlier > 0 && ` · ${earlier} earlier`}
     </span>
   );
 }

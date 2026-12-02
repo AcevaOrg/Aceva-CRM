@@ -155,7 +155,7 @@ function NewDepartmentDialog({ onClose }: { onClose: () => void }) {
             </div>
           </Field>
           <Field label="Reason" htmlFor="dep-reason" required>
-            <Textarea id="dep-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Textarea id="dep-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: The mobile work needs its own team." />
           </Field>
         </div>
         <DialogFooter>
@@ -194,7 +194,7 @@ function NewOfficeDialog({ onClose }: { onClose: () => void }) {
             <Input id="off-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Hyderabad Hub" />
           </Field>
           <Field label="City" htmlFor="off-city" required>
-            <Input id="off-city" value={city} onChange={(e) => setCity(e.target.value)} />
+            <Input id="off-city" value={city} onChange={(e) => setCity(e.target.value)} placeholder="Hyderabad" />
           </Field>
         </div>
         <DialogFooter>
@@ -243,7 +243,7 @@ function ChangeHeadDialog({ department, onClose }: { department: { id: string; n
             <EmployeeSelect id="head-person" value={head} onChange={setHead} placeholder="Choose a person" />
           </Field>
           <Field label="Reason" htmlFor="head-reason" required hint="At least 5 characters. Saved in the audit log.">
-            <Textarea id="head-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Textarea id="head-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: The old head moved to another team." />
           </Field>
         </div>
         <DialogFooter>

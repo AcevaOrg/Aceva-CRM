@@ -6,22 +6,18 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Command } from "cmdk";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { toast } from "sonner";
 import {
   BookOpen, CalendarDays, CreditCard, LogIn, LogOut, MessageSquarePlus, NotebookPen, Plus, Search, UserPlus, UserRound,
 } from "lucide-react";
 import { Avatar, Kbd } from "@/components/ui/misc";
 import { useLookup } from "@/hooks/use-directory";
-import { useLiveCheck } from "@/features/attendance/today";
-import { isLive } from "@/lib/api/http";
+import { useCheckInState } from "@/features/attendance/check-in-state";
+import { canCheckInNow } from "@/features/attendance/logic";
 import type { Permission } from "@/lib/auth/permissions";
-import { useSession } from "@/lib/auth/session";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatTime } from "@/lib/dates";
 import { allNavItems, PHASE2_ENABLED } from "@/lib/nav";
 import { useUi } from "@/lib/ui-store";
 import { ZONE_COLOR } from "./page-header";
-import { useTodayCheck } from "./topbar-widgets";
 
 interface Action {
   label: string;
@@ -42,11 +38,8 @@ export function CommandPalette() {
   const router = useRouter();
   const viewer = useViewer();
   const lookup = useLookup();
-  const mockCheckIn = useSession((s) => s.checkIn);
-  const mockCheckOut = useSession((s) => s.checkOut);
-  // Live (m7): today's state and the time both come from the server; mock mode keeps the browser-only demo.
-  const check = useTodayCheck();
-  const liveCheck = useLiveCheck();
+  // Check in is offered only while it is possible (inside working hours).
+  const attendance = useCheckInState(30_000);
 
   if (!viewer) return null;
 
@@ -57,27 +50,12 @@ export function CommandPalette() {
 
   const runCheck = (kind: "in" | "out") => {
     setOpen(false);
-    if (!isLive("m7")) {
-      (kind === "in" ? mockCheckIn : mockCheckOut)();
-      toast.success(`Checked ${kind} at ${formatTime(new Date())}`);
-      return;
-    }
-    (kind === "in" ? liveCheck.checkIn : liveCheck.checkOut)
-      .mutateAsync()
-      .then((res) => {
-        const at = kind === "in" ? res.checkIn : res.checkOut;
-        toast.success(`Checked ${kind} at ${at ? formatTime(at) : "the server time"}`, {
-          description: kind === "in" && res.lateMinutes ? `${res.lateMinutes} min after the grace period. It is marked late.` : "Time comes from the server clock.",
-        });
-      })
-      .catch((e: unknown) => toast.error((e as Error).message));
+    void (kind === "in" ? attendance.checkIn() : attendance.checkOut());
   };
+  const phase = attendance.state?.phase;
   const candidates: (Action | null)[] = [
-    !check?.in
-      ? { label: "Check in", icon: LogIn, run: () => runCheck("in"), keywords: "attendance start day" }
-      : !check.out
-        ? { label: "Check out", icon: LogOut, run: () => runCheck("out"), keywords: "attendance end day" }
-        : null,
+    phase && canCheckInNow(phase) ? { label: "Check in", icon: LogIn, run: () => runCheck("in"), keywords: "attendance start day" } : null,
+    phase === "working" ? { label: "Check out", icon: LogOut, run: () => runCheck("out"), keywords: "attendance end day" } : null,
     { label: "Assign a task", icon: Plus, permission: "task.assign", run: () => go("/tasks?assign=1"), keywords: "new task" },
     { label: "Request leave", icon: CalendarDays, permission: "leave.request", run: () => go("/leave?request=1"), keywords: "holiday time off" },
     { label: "New journal entry", icon: BookOpen, permission: "finance.entry_create", run: () => go("/finance/ledger/new"), keywords: "ledger double entry" },

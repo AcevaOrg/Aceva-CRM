@@ -14,7 +14,7 @@ chrome.runtime
     helper.textContent =
       reply && reply.helper
         ? `connected. Program in front: ${typeof reply.app === 'string' ? reply.app : 'none'}${typeof reply.title === 'string' ? ` (window title: ${reply.title})` : ''}`
-        : 'not installed, so only websites are reported (see windows-helper/ in the extension folder)';
+        : 'not installed, so only websites are reported';
   })
   .catch(() => {
     state.textContent = 'The companion is not running. Reload the extension.';

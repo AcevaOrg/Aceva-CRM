@@ -252,7 +252,7 @@ correct (step 13 shows the rule on purpose).
     alert: Repeated attempts to open finance screens (ACV-0007)", to omar@acevatech.com and bilal@acevatech.com. (Between 20:00 and 07:00 Pakistan time the inbox also holds the "Login outside working hours" mails, two for each sign-in, so it has more than two emails then.)
     Click **Mark as checked**, write a note, confirm. Expected: the card leaves the **Open** list; under **Checked** it
     shows "Checked by Omar Farooq" and your note.
-12. **Timeline** tab: choose Mariam Shah and today. Expected: her login, the screens she opened, the refused attempts of
+12. **Timeline** tab: choose Mariam Shah and today. Choose **Everything** above the list. Expected: her login, the screens she opened, the refused attempts of
     steps 8 and 9 ("Tried to open Activity (no permission)" twice, "Tried to open Ledger / Statements / Banking (no
     permission)"), and the day summary on top (first login, active and idle time, actions 0).
     **Reports** tab: Mariam Shah's row (and any other developer who signed in today) with first login and active/idle hours.

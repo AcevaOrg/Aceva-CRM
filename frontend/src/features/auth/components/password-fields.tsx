@@ -19,7 +19,7 @@ export function PasswordFields({ empId, onValid }: { empId: string; onValid: (pw
   return (
     <div className="grid gap-4">
       <Field label="New password" htmlFor="new-pw">
-        <Input id="new-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} className="h-11" autoFocus />
+        <Input id="new-pw" type="password" autoComplete="new-password" placeholder="At least 10 characters" value={pw} onChange={(e) => setPw(e.target.value)} className="h-11" autoFocus />
         <div className="mt-1 flex items-center gap-2">
           <div className="flex flex-1 gap-1" aria-hidden>
             {[1, 2, 3, 4].map((i) => (
@@ -44,7 +44,7 @@ export function PasswordFields({ empId, onValid }: { empId: string; onValid: (pw
         ))}
       </ul>
       <Field label="Confirm new password" htmlFor="confirm-pw" error={confirm && confirm !== pw ? "The passwords don't match." : undefined}>
-        <Input id="confirm-pw" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className="h-11" aria-invalid={!!confirm && confirm !== pw} />
+        <Input id="confirm-pw" type="password" autoComplete="new-password" placeholder="Type the new password again" value={confirm} onChange={(e) => setConfirm(e.target.value)} className="h-11" aria-invalid={!!confirm && confirm !== pw} />
       </Field>
     </div>
   );

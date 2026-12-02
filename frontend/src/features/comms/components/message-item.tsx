@@ -207,6 +207,7 @@ export function MessageItem({
           <div className="mt-1 grid gap-2">
             <textarea
               autoFocus
+              placeholder="Write your message"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {

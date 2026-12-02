@@ -683,9 +683,9 @@ manager-only data). Finally, as the Director open **Activity**, **Search**, acti
 2. Sign in as **ACV-0006** with the right password. Open **Tasks**, then **Activity** (only the **My activity** tab is shown).
 3. Also try an Emp-ID that does not exist, `ACV-0999`, with any password.
 4. Sign out from the user menu.
-5. Window A (Omar): **Activity**, **Timeline**, choose **Fahad Khan** and today.
+5. Window A (Omar): **Activity**, **Timeline**, choose **Fahad Khan** and today, then **Everything** above the list.
 
-**Expected (step 5):** in time order: the failed login; the login with the device and browser ("Chrome ... on Windows"), the city
+**Expected (step 5):** the latest is at the top, so reading from the bottom up: the failed login; the login with the device and browser ("Chrome ... on Windows"), the city
 **Karachi** and the address; the screens opened (Home, Tasks, Activity); the logout, saying it was **clicked**. The
 day summary on top shows first login, last logout, active and idle time. **`ACV-0999` appears nowhere** in Activity (an unknown Emp-ID belongs to
 no person; Module 2 keeps it in its own `login_attempts` table). On the Director's **Search** the same records can be found by person.
@@ -1275,7 +1275,7 @@ sql "SELECT DISTINCT jsonb_object_keys(details::jsonb) AS detail_keys FROM activ
 
 ## ST-06 · Recovery and resilience
 
-1. **A normal stop loses nothing.** Window B: as Mariam open three different screens, then at once stop the API with **Ctrl+C**, start it again, and look at her **Timeline** (Window A). **Expected:** the three screens are there (the buffer is written on a normal stop).
+1. **A normal stop loses nothing.** Window B: as Mariam open three different screens, then at once stop the API with **Ctrl+C**, start it again, and look at her **Timeline** (Window A) and choose **Everything**. **Expected:** the three screens are there (the buffer is written on a normal stop).
 2. **The API is down while the website is open.** Stop the API. In the website click a screen and try an action. **Expected:** a clear error message (not a blank page, not an endless spinner); nothing is created. Start the API: **Expected:** the people are **still signed in** (sessions live in Redis and the database) and everything works again after a reload.
 3. **A reminder that was due while the API was off.** Assign an XS task with a deadline in 3 minutes, stop the API, wait 5 minutes, start it. **Expected:** the "Due now" mail arrives soon after start (a reminder up to 2 hours late is still sent; later than that it is dropped) and the task shows **Overdue**.
 4. **Optional, administrator PowerShell, a quiet moment.** `Stop-Service postgresql-x64-17`: `http://localhost:4000/api/v1/health` reports the database as not up, the website shows errors, **nothing crashes**; `Start-Service postgresql-x64-17`: the site recovers (say whether the API needed a restart: if it did, log a **Medium**). Do the same for `Memurai` (Redis): nobody is let in without a session while it is off, and sign-in works again after it starts.

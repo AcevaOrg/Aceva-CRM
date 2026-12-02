@@ -12,11 +12,12 @@ import { StatusBadge } from "@/components/shared/chips";
 import { StatCard } from "@/components/shared/metrics";
 import { EmptyState, QueryState } from "@/components/shared/states";
 import type { BadgeTone } from "@/components/ui/badge";
-import { formatMonth, formatTime, isoDay, monthKey } from "@/lib/dates";
+import { formatClock, formatMonth, formatTime, isoDay, monthKey } from "@/lib/dates";
 import { isWorkingDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { useWorkHours } from "../check-in-state";
 import { useHolidayList, useTeamMonth, useTeamToday } from "../hooks";
-import { minutesBetween } from "../logic";
+import { minutesBetween, onTimeUntilLabel } from "../logic";
 import type { TeamTodayRow, TodayState } from "../types";
 
 export const TODAY_STATE: Record<TodayState, { label: string; tone: BadgeTone }> = {
@@ -50,6 +51,7 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
   const holidays = useHolidayList();
   const today = new Date();
   const holiday = holidays.find((h) => h.date === isoDay(today));
+  const hours = useWorkHours();
   return (
     <QueryState query={q} isEmpty={(d) => d.length === 0} empty={<EmptyState compact icon={<Users />} title="No team to show" description="People who report to you appear here." />}>
       {(rows) => {
@@ -59,14 +61,14 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
             {!compact && (
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <StatCard label="In" value={count(["in", "checked_out"])} icon={<LogIn />} accent="var(--success)" hint="checked in today" />
-                <StatCard label="Late" value={count(["late"])} icon={<Clock />} accent="var(--warning)" hint="after 09:15" />
+                <StatCard label="Late" value={count(["late"])} icon={<Clock />} accent="var(--warning)" hint={hours ? `after ${onTimeUntilLabel(hours)}` : "after the grace period"} />
                 <StatCard label="Not in yet" value={count(["not_in"])} icon={<UserX />} accent="var(--muted-foreground)" hint={holiday ? `${holiday.name} today` : "no check-in"} />
                 <StatCard label="On leave" value={count(["leave"])} icon={<Palmtree />} accent="var(--zone-finance)" hint="approved leave" />
               </div>
             )}
             {(holiday || !isWorkingDay(today, holidays.map((h) => h.date))) && (
               <p className="rounded-lg border border-signal/60 bg-signal/20 px-3 py-2 text-[12.5px]">
-                {holiday ? `Today is ${holiday.name}, a public holiday.` : "Today is a weekend."} Check-ins today are optional and nobody is marked absent.
+                {holiday ? `Today is ${holiday.name}, a public holiday.` : "Today is a weekend."} Check-in is closed today and nobody is marked absent.
               </p>
             )}
             <ul className={cn("grid gap-2", !compact && "sm:grid-cols-2 xl:grid-cols-3")}>
@@ -127,7 +129,7 @@ export function TeamAttendance() {
             { key: "leave", header: "Leave", align: "right", cell: (r) => <span className="tabular">{r.leave}</span>, sortValue: (r) => r.leave },
             { key: "absent", header: "Absent", align: "right", cell: (r) => <span className={cn("tabular", r.absent > 0 && "font-semibold text-danger")}>{r.absent}</span>, sortValue: (r) => r.absent },
             { key: "missed", header: "Missed check-out", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular">{r.missedCheckout}</span>, sortValue: (r) => r.missedCheckout },
-            { key: "avgIn", header: "Avg check-in", align: "right", cell: (r) => <span className="font-mono tabular">{r.avgCheckIn ?? "—"}</span>, sortValue: (r) => r.avgCheckIn ?? "" },
+            { key: "avgIn", header: "Avg check-in", align: "right", cell: (r) => <span className="font-mono tabular">{r.avgCheckIn ? formatClock(r.avgCheckIn) : "—"}</span>, sortValue: (r) => r.avgCheckIn ?? "" },
             {
               key: "gap",
               header: "Avg login gap",

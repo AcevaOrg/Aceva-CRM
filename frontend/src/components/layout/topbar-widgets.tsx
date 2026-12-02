@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 import {
-  Bell, CheckCheck, Keyboard, LogIn, LogOut, Monitor, Moon, Sun, UserRound, Users, Timer, CircleCheck,
+  Bell, CheckCheck, Keyboard, Lock, LogIn, LogOut, Monitor, Moon, Sun, UserRound, Users, Timer, CircleCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/misc";
@@ -18,8 +18,8 @@ import {
 import { LevelMark } from "@/components/shared/level-mark";
 import { useMarkRead, useNotifications } from "@/features/system/hooks";
 import { NOTIFICATION_GROUP, type Notification } from "@/features/system/types";
-import { useLiveCheck, useLiveToday } from "@/features/attendance/today";
-import { useNow } from "@/hooks/use-now";
+import { useCheckInState } from "@/features/attendance/check-in-state";
+import { canCheckInNow, startLabel } from "@/features/attendance/logic";
 import { API_MODE, isLive } from "@/lib/api/http";
 import { ROLE_LABEL } from "@/lib/auth/permissions";
 import { useSession } from "@/lib/auth/session";
@@ -32,102 +32,64 @@ import { EMPLOYEES } from "@/mocks/seed/people";
 
 /* ---------------- Check-in pill ---------------- */
 
-export function useTodayCheck() {
-  const empId = useSession((s) => s.empId);
-  const checks = useSession((s) => s.checks);
-  // Live (m7): the server's record of today is the only source; the browser store is the mock-mode demo.
-  const live = useLiveToday();
-  const server = live.data;
-  return React.useMemo(() => {
-    if (isLive("m7")) return server?.checkIn ? { date: server.date, in: server.checkIn, out: server.checkOut ?? undefined } : undefined;
-    const c = empId ? checks[empId] : undefined;
-    const today = new Date();
-    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    return c && c.date === iso ? c : undefined;
-  }, [empId, checks, server]);
-}
-
-/** Work schedule from Settings (mock): 09:00 start, 15 min grace. */
-export const WORK_START = { hour: 9, minute: 0, graceMin: 15, endHour: 18 };
-
 export function CheckInPill() {
-  const check = useTodayCheck();
-  const mockCheckIn = useSession((s) => s.checkIn);
-  const mockCheckOut = useSession((s) => s.checkOut);
-  const today = useLiveToday();
-  const liveCheck = useLiveCheck();
-  const now = useNow(30_000);
-  const live = isLive("m7");
+  const { state, checkIn, checkOut, checkingIn, checkingOut } = useCheckInState(5_000);
+  if (!state) return null;
+  const { phase, message } = state;
 
-  const checkIn = async () => {
-    if (!live) {
-      mockCheckIn();
-      toast.success(`Checked in at ${formatTime(new Date())}`, { description: "Time comes from the server clock." });
-      return;
-    }
-    try {
-      const res = await liveCheck.checkIn.mutateAsync();
-      toast.success(`Checked in at ${formatTime(res.checkIn!)}`, { description: res.lateMinutes ? `${res.lateMinutes} min after ${res.schedule?.graceEnd ?? "the grace period"}. It is marked late.` : "Time comes from the server clock." });
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
-  const checkOut = async () => {
-    if (!live) {
-      mockCheckOut();
-      toast.success(`Checked out at ${formatTime(new Date())}`);
-      return;
-    }
-    try {
-      const res = await liveCheck.checkOut.mutateAsync();
-      toast.success(`Checked out at ${formatTime(res.checkOut!)}`);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
-
-  if (!check?.in) {
-    const blocked = live && !!today.data && !today.data.checkInAllowedHere;
+  if (canCheckInNow(phase)) {
     return (
-      <Button
-        size="sm"
-        variant="signal"
-        loading={liveCheck.checkIn.isPending}
-        disabled={blocked}
-        title={blocked ? "Check-in is only allowed from the office network." : undefined}
-        onClick={() => void checkIn()}
-      >
+      <Button size="sm" variant="signal" loading={checkingIn} title={message.detail} onClick={() => void checkIn()}>
         <LogIn /> <span className="hidden sm:inline">Check in</span>
       </Button>
     );
   }
-  const end = check.out ? new Date(check.out).getTime() : now;
-  const elapsed = end ? Math.max(0, Math.round((end - new Date(check.in).getTime()) / 60_000)) : 0;
+
+  // Check-in is not possible right now: say so, and say why when it is opened.
+  if (!state.checkIn) {
+    const short =
+      phase === "before_hours" && state.hours ? `Opens ${startLabel(state.hours)}` : phase === "day_off" ? "Day off" : phase === "office_only" ? "Office network only" : "Check-in closed";
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <button className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12.5px] font-medium text-muted-foreground shadow-strata transition hover:bg-muted">
+            <Lock className="size-3.5" aria-hidden />
+            <span className="hidden sm:inline">{short}</span>
+            <span className="sr-only sm:hidden">{short}</span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-72">
+          <p className="text-[13.5px] font-semibold">{message.title}</p>
+          <p className="mt-1 text-[12.5px] text-muted-foreground">{message.detail}</p>
+          <Link href="/attendance" className="mt-3 block text-[12.5px] font-medium text-primary hover:underline">
+            My attendance
+          </Link>
+        </PopoverContent>
+      </Popover>
+    );
+  }
+
+  const elapsed = minutesToHours(state.workedMinutes);
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12.5px] font-medium shadow-strata transition hover:bg-muted">
-          <span className={cn("size-2 rounded-full", check.out ? "bg-muted-foreground" : "bg-signal animate-pulse-signal")} aria-hidden />
-          <span className="tabular">{check.out ? "Day ended" : minutesToHours(elapsed)}</span>
+          <span className={cn("size-2 rounded-full", state.checkOut ? "bg-muted-foreground" : "bg-signal animate-pulse-signal")} aria-hidden />
+          <span className="tabular">{state.checkOut ? "Day ended" : elapsed}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Today</p>
         <dl className="mt-2 grid grid-cols-2 gap-y-1 text-[13px]">
           <dt className="text-muted-foreground">Checked in</dt>
-          <dd className="text-right font-mono tabular">{formatTime(check.in)}</dd>
+          <dd className="text-right tabular">{formatTime(state.checkIn)}</dd>
           <dt className="text-muted-foreground">Checked out</dt>
-          <dd className="text-right font-mono tabular">{check.out ? formatTime(check.out) : "—"}</dd>
+          <dd className="text-right tabular">{state.checkOut ? formatTime(state.checkOut) : "—"}</dd>
           <dt className="text-muted-foreground">Time at work</dt>
-          <dd className="text-right font-mono tabular">{minutesToHours(elapsed)}</dd>
+          <dd className="text-right tabular">{elapsed}</dd>
         </dl>
-        {!check.out && (
-          <Button
-            className="mt-3 w-full"
-            variant="outline"
-            loading={liveCheck.checkOut.isPending}
-            onClick={() => void checkOut()}
-          >
+        {!state.checkOut && (
+          <Button className="mt-3 w-full" variant="outline" loading={checkingOut} onClick={() => void checkOut()}>
             <LogOut /> Check out
           </Button>
         )}

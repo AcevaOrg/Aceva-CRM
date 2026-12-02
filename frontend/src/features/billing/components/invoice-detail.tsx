@@ -380,7 +380,7 @@ function reminderItem(r: ReminderEvent): TimelineItem {
   const to = r.audience === "customer" ? " · to the client" : r.audience === "staff" ? " · to the staff member" : "";
   if (r.status === "sent") return { ...base, icon: <Mail />, color: "var(--info)", title: `Sent · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: r.sentAt ? formatDateTime(r.sentAt) : undefined };
   if (r.status === "skipped") return { ...base, icon: <BellOff />, title: `Skipped · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: r.reason ?? "Not needed", muted: true };
-  return { ...base, icon: <Clock />, title: `Scheduled · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: LIVE ? "Goes out with the daily billing run (09:00)" : "Will go out at 10:00" };
+  return { ...base, icon: <Clock />, title: `Scheduled · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: LIVE ? "Goes out with the daily billing run (9:00 AM)" : "Will go out at 10:00 AM" };
 }
 
 const EMAIL_STATUS: Record<string, string> = { pending: "Waiting to send", sending: "Sending", sent: "Sent", failed: "Failed", skipped: "Not sent", unknown: "Interrupted (not resent)" };
@@ -510,7 +510,7 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
               <Input id="pay-date" type="date" {...register("date")} />
             </Field>
             <Field label={`Amount (${invoice.currency})`} htmlFor="pay-amount" error={errors.amount?.message}>
-              <Input id="pay-amount" inputMode="decimal" className="text-right font-mono" autoFocus {...register("amount")} aria-invalid={!!errors.amount || undefined} />
+              <Input id="pay-amount" inputMode="decimal" placeholder="25000" className="text-right font-mono" autoFocus {...register("amount")} aria-invalid={!!errors.amount || undefined} />
             </Field>
           </div>
           <div className="flex gap-2">
@@ -542,7 +542,7 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
             </NativeSelect>
           </Field>
           <Field label="Reference (optional)" htmlFor="pay-ref" hint="Bank transfer ID, cheque number or receipt number. Never a card number.">
-            <Input id="pay-ref" {...register("reference")} />
+            <Input id="pay-ref" placeholder="For example: Transfer ID 48213" {...register("reference")} />
           </Field>
           <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-[13px]">
             <span className="text-muted-foreground">Balance after this payment</span>

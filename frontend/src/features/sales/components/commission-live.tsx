@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
+import { SkeletonText } from "@/components/ui/misc";
 import { StatusBadge } from "@/components/shared/chips";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { useReason, useStepUp } from "@/components/shared/dialogs";
@@ -186,7 +187,7 @@ export function LiveCommissionTab() {
                 <CardTitle>Commission rule</CardTitle>
                 <p className="text-[12.5px] text-muted-foreground">
                   {rules.isPending
-                    ? "Loading…"
+                    ? <SkeletonText className="w-72 max-w-full" />
                     : current
                       ? `${current.ratePercent}% of what was collected on the deal's own invoice (in PKR at each payment's rate), from ${current.effectiveFrom}. Version ${current.version}.`
                       : "No rule yet: invoices paid since the baseline wait for a rate."}

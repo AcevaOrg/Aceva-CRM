@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Browser extension that tells the Aceva system which website is in front (host name only). Plain JavaScript: nothing to build.",
   "scripts": {
-    "test": "node --test lib.test.mjs windows-helper/host.test.mjs"
+    "test": "node --test lib.test.mjs background.test.mjs windows-helper/host.test.mjs"
   }
 }

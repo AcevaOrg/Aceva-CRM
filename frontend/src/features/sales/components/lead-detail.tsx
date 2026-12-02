@@ -325,7 +325,7 @@ function NotesCard({ leadId, notes, version, editable }: { leadId: string; notes
       <CardContent>
         {editable && editing ? (
           <div className="grid gap-2">
-            <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} />
+            <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="For example: prefers a call after 3 PM, interested in a mobile app." />
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="outline" onClick={() => { setText(notes ?? ""); setEditing(false); }}>
                 Cancel

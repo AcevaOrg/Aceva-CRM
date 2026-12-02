@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { Tip } from "@/components/ui/overlays";
 import { RequireAccess } from "@/components/shared/can";
 import { EmployeeSelect } from "@/components/shared/pickers";
@@ -83,6 +83,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
   // A loaded draft initialises the form once (the component is keyed by the draft id).
   const [date, setDate] = React.useState(() => (draft ? toYmd(draft.date) : todayYmd()));
   const [description, setDescription] = React.useState(draft?.description ?? "");
+  const [notes, setNotes] = React.useState(draft?.notes ?? "");
   const [projectId, setProjectId] = React.useState(draft?.projectId ?? "");
   const [currency, setCurrency] = React.useState<Currency>(draft?.currency ?? "PKR");
   const [rateInput, setRate] = React.useState<string | null>(draft && draft.currency === "USD" ? draft.exchangeRate : null);
@@ -161,6 +162,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
         draftId: draft?.id,
         date: new Date(`${date}T12:00:00`).toISOString(),
         description: description.trim(),
+        notes: notes.trim() || undefined,
         projectId: projectId || undefined,
         currency,
         exchangeRate: currency === "PKR" ? "1" : String(fxRate),
@@ -227,7 +229,10 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
             <SegmentedControl value={currency} onChange={setCurrency} options={[{ value: "PKR", label: "PKR" }, { value: "USD", label: "USD" }]} ariaLabel="Currency" />
           </Field>
           <Field label="Rate (PKR per USD)" htmlFor="je-rate" hint={currency === "USD" ? "Saved on the entry" : "Only for USD"}>
-            <Input id="je-rate" inputMode="decimal" value={currency === "PKR" ? "1.00" : rate} disabled={currency === "PKR"} onChange={(e) => setRate(e.target.value)} className="font-mono" />
+            <Input id="je-rate" inputMode="decimal" value={currency === "PKR" ? "1.00" : rate} disabled={currency === "PKR"} onChange={(e) => setRate(e.target.value)} placeholder="281.50" className="font-mono" />
+          </Field>
+          <Field label="Notes" htmlFor="je-notes" hint={`Optional. Anything the approver or a later reader should know. ${notes.length} of 2000 characters.`} className="md:col-span-2 xl:col-span-5">
+            <Textarea id="je-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} rows={3} placeholder="For example: Hosting is prepaid for 12 months. The invoice is attached and the Director agreed by phone." />
           </Field>
         </Card>
 

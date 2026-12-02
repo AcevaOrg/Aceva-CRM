@@ -2429,6 +2429,9 @@ model JournalEntry {
   number         String             @unique @default(dbgenerated("((('JE-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('journal_entry_seq'::regclass))::text, 4, '0'::text))"))
   entryDate      DateTime           @map("entry_date") @db.Date
   description    String
+  /// A longer note the maker writes when composing the entry (up to 2000 characters, checked by the database too). Set
+  /// with the entry and changed only while it is a draft: a posted entry is never edited.
+  notes          String?
   source         JournalSource      @default(manual)
   /// What created it (invoice id, payroll run id...). With source and purpose, unique: nothing is posted twice.
   sourceRef      String?            @map("source_ref")

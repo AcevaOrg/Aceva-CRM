@@ -244,13 +244,13 @@ function TransferDialog({ accounts, onClose }: { accounts: Account[]; onClose: (
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label={`Amount (${currency})`} htmlFor="tr-amt">
-              <Input id="tr-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} className="text-right font-mono" />
+              <Input id="tr-amt" inputMode="decimal" placeholder="10000" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} className="text-right font-mono" />
             </Field>
             <Field label="Date" htmlFor="tr-date">
               <Input id="tr-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
             <Field label="Rate" hint={currency === "USD" ? "PKR per USD" : "PKR"}>
-              <Input value={currency === "USD" ? rate : "1.00"} disabled className="font-mono" />
+              <Input value={currency === "USD" ? rate : "1.00"} disabled data-no-hint className="font-mono" />
             </Field>
           </div>
           <Field label="Note" htmlFor="tr-note">

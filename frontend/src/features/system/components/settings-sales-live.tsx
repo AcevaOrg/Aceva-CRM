@@ -95,7 +95,7 @@ function SalesSettingsForm({ view }: { view: ModuleSettingsView }) {
         </SettingRow>
         <SettingRow label="Archive leads with no activity for" htmlFor="ss-archive" hint="Months, 1 to 120 (12 by default). Archiving removes email, phone and LinkedIn; notes and the timeline stay.">
           <div className="flex items-center gap-2">
-            <Input id="ss-archive" inputMode="numeric" value={archive} onChange={(e) => setArchive(e.target.value.replace(/[^0-9]/g, ""))} disabled={!can || busy} className="w-24 font-mono" aria-invalid={!check.success && archive !== "" ? true : undefined} />
+            <Input id="ss-archive" inputMode="numeric" value={archive} onChange={(e) => setArchive(e.target.value.replace(/[^0-9]/g, ""))} disabled={!can || busy} placeholder="12" className="w-24 font-mono" aria-invalid={!check.success && archive !== "" ? true : undefined} />
             <span className="text-[13px] text-muted-foreground">months</span>
           </div>
         </SettingRow>

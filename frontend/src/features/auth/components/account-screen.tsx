@@ -169,7 +169,7 @@ function Security() {
             }}
           >
             <Field label="Current password" htmlFor="cur-pw">
-              <Input id="cur-pw" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className="h-11" />
+              <Input id="cur-pw" type="password" autoComplete="current-password" placeholder="Your current password" value={current} onChange={(e) => setCurrent(e.target.value)} className="h-11" />
             </Field>
             <PasswordFields empId={viewer.employee.empId} onValid={onValid} />
             <Button type="submit" disabled={!next || !current} loading={change.isPending} className="w-fit">

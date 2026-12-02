@@ -5,11 +5,12 @@
  * Aceva tab, which sends it to the server over that person's own session. This extension holds no password, no token and no
  * server address, and it contacts no server itself. It sends nothing when no Aceva tab is signed in.
  *
- * Optionally, a small Windows helper (see windows-helper/) tells it which PROGRAM is in front ("Microsoft Excel"). The helper
- * is started by the browser only while a signed-in Aceva tab is open, and stopped again when there is none. It reports the
- * program's name only, never a window title or content.
+ * Optionally, a small Windows helper (see windows-helper/) tells it which PROGRAM is in front ("Microsoft Excel") and that
+ * program's window title (cleaned; never for browsers or password managers; it can be switched off when the helper is
+ * installed). The helper is started by the browser only while a signed-in Aceva tab is open, and stopped again when there is
+ * none.
  *
- * Only these names leave the browser: never the page address, title or content, never what is typed, and never anything
+ * Only these leave the browser: never the page address, page title or content, never what is typed, and never anything
  * from private (incognito) windows.
  */
 import { appNameOf, frontSite, SETTLE_MS, windowTitleOf } from './lib.js';
@@ -203,7 +204,31 @@ chrome.tabs.onRemoved.addListener(async () => {
 });
 chrome.windows.onFocusChanged.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
-chrome.runtime.onInstalled.addListener(schedule);
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details && (details.reason === 'install' || details.reason === 'update')) void meetOpenAcevaTabs();
+  schedule();
+});
+
+/**
+ * The browser puts content.js only into pages loaded from now on. When the companion has just been added or updated (the
+ * copy in an open page stops working then), put it into the Aceva tabs that are already open too, so an open page meets it
+ * at once, without a reload. Only the Aceva addresses.
+ */
+async function meetOpenAcevaTabs() {
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ url: ACEVA_PATTERNS });
+  } catch {
+    return;
+  }
+  for (const tab of tabs) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
+    } catch {
+      // this tab cannot take it now (still loading, or discarded): it gets the script when it is next loaded
+    }
+  }
+}
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || typeof message !== 'object') return false;
@@ -215,6 +240,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         host = await frontNow();
         await remember(host);
         showBadge(true);
+        // This may be someone who has just signed in: send them the program in front too, even if it has not changed
+        // since it was last sent (for example to the person who signed out a moment ago).
+        await chrome.storage.session.remove('lastApp');
+        if (latestApp !== undefined) scheduleApp();
         await syncHelper({ force: true });
       } catch (error) {
         console.warn('[Aceva companion] could not note the site in front:', error);

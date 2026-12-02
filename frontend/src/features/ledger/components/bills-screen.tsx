@@ -241,7 +241,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
             </Field>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Amount (PKR)" htmlFor="b-amount" required error={e.amount?.message}>
-                <Input id="b-amount" inputMode="decimal" {...register("amount")} className="text-right font-mono" />
+                <Input id="b-amount" inputMode="decimal" placeholder="15000" {...register("amount")} className="text-right font-mono" />
               </Field>
               <Field label="Bill date" htmlFor="b-date" required error={e.date?.message}>
                 <Input id="b-date" type="date" {...register("date")} />
@@ -310,7 +310,7 @@ function PayBillDialog({ bill, vendor, onClose }: { bill: Bill; vendor: string; 
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Amount (PKR)" htmlFor="pay-amt" error={invalid ? `Between 1 and ${outstanding.toFixed(2)}` : undefined}>
-            <Input id="pay-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right font-mono" />
+            <Input id="pay-amt" inputMode="decimal" placeholder="5000" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-right font-mono" />
           </Field>
           <Field label="Pay from">
             <NativeSelect value={bank} onChange={(e) => setBank(e.target.value)}>

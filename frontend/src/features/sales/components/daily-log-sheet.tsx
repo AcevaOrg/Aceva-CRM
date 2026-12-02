@@ -63,6 +63,7 @@ function LogForm({ existing, onDone }: { existing?: ManualDailyLog; onDone: () =
                   </Button>
                   <input
                     inputMode="numeric"
+                    placeholder="0"
                     aria-label={f.label}
                     value={counts[f.key]}
                     onChange={(e) => set(f.key, Number(e.target.value.replace(/\D/g, "") || 0))}
@@ -76,7 +77,7 @@ function LogForm({ existing, onDone }: { existing?: ManualDailyLog; onDone: () =
             ))}
           </ul>
           <Field label="Note (optional)" htmlFor="log-note" hint="For example: two walk-in inquiries at the expo stand.">
-            <Textarea id="log-note" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Textarea id="log-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: met three shop owners during a field visit" />
           </Field>
         </SheetBody>
         <SheetFooter className="justify-between">

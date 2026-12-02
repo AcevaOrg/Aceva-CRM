@@ -210,7 +210,7 @@ function RevaluationDialog({ month, onClose }: { month: string; onClose: () => v
           <DialogDescription>USD balances are restated at the month-end rate. The gain or loss is posted to profit and loss (plan §13).</DialogDescription>
         </DialogHeader>
         <Field label="Month-end rate (PKR per USD)" htmlFor="rv-rate" className="max-w-56">
-          <Input id="rv-rate" inputMode="decimal" value={rateText} onChange={(e) => setRateText(e.target.value)} className="font-mono" />
+          <Input id="rv-rate" inputMode="decimal" placeholder="283" value={rateText} onChange={(e) => setRateText(e.target.value)} className="font-mono" />
         </Field>
         {preview.isPending ? (
           <ListSkeleton rows={3} />

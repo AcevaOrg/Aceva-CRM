@@ -221,6 +221,7 @@ export function NumberInput({ value, onChange, suffix, disabled, id, min = 0, st
         id={id}
         type="number"
         inputMode="decimal"
+        placeholder="0"
         min={min}
         step={step}
         disabled={disabled}

@@ -187,7 +187,7 @@ describe('the mail texts', () => {
     expect(m.text).toContain('Hello Mariam,');
     expect(m.text).toContain('Hamza assigned you TSK-0142 "Fix login"');
     expect(m.text).toContain('Size: M, priority high');
-    expect(m.text).toContain('19 Nov 2026, 18:00 (Pakistan time)');
+    expect(m.text).toContain('19 Nov 2026, 6:00 PM (Pakistan time)');
     expect(m.text).toContain(link);
     expect(m.html).toContain(`<a href="${link}">`);
     expect(assignedMail({ name: 'M', assigner: 'H', number: 'TSK-1', title: 't', size: 'S', deadline, repeating: true, link }).text).toContain('repeating task');
@@ -202,7 +202,7 @@ describe('the mail texts', () => {
     const overdue = reminderMail({ ...base, kind: 'overdue' });
     expect(overdue.subject).toBe('Overdue: TSK-0142');
     expect(overdue.text).toContain('is overdue');
-    expect(overdue.text).toContain('Deadline: 19 Nov 2026, 18:00 (Pakistan time)');
+    expect(overdue.text).toContain('Deadline: 19 Nov 2026, 6:00 PM (Pakistan time)');
   });
 
   it('the manager\'s copy of an overdue notice names the person who is late', () => {
@@ -233,12 +233,12 @@ describe('the mail texts', () => {
   it('extension mails: the request goes to the assigner, the decision to the person who asked', () => {
     const asked = extensionRequestedMail({ name: 'Hamza', requester: 'Mariam', number: 'TSK-1', title: 't', currentDeadline: deadline, requestedDeadline: pk('2026-11-23', '18:00'), reason: 'Waiting on the client', late: false, link });
     expect(asked.subject).toBe('Extension asked: TSK-1');
-    expect(asked.text).toContain('Asked for: 23 Nov 2026, 18:00 (Pakistan time)');
+    expect(asked.text).toContain('Asked for: 23 Nov 2026, 6:00 PM (Pakistan time)');
     expect(asked.text).not.toContain('after the deadline');
     expect(extensionRequestedMail({ name: 'H', requester: 'M', number: 'TSK-1', title: 't', currentDeadline: deadline, requestedDeadline: pk('2026-11-23', '18:00'), reason: 'r', late: true, link }).text).toContain('after the deadline had passed');
     const ok = extensionDecidedMail({ name: 'Mariam', decider: 'Hamza', number: 'TSK-1', title: 't', approved: true, newDeadline: pk('2026-11-23', '18:00'), reason: null, link });
     expect(ok.subject).toBe('Extension approved: TSK-1');
-    expect(ok.text).toContain('New deadline: 23 Nov 2026, 18:00');
+    expect(ok.text).toContain('New deadline: 23 Nov 2026, 6:00 PM');
     const no = extensionDecidedMail({ name: 'Mariam', decider: 'Hamza', number: 'TSK-1', title: 't', approved: false, newDeadline: null, reason: 'Too late', link });
     expect(no.subject).toBe('Extension not approved: TSK-1');
     expect(no.text).toContain('Reason: "Too late"');

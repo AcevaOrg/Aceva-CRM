@@ -182,11 +182,11 @@ function LogForm({ initial, busy, onCancel, onSave }: { initial: { counts: Recor
         {locked && <p className="rounded-lg bg-muted px-3 py-2 text-[12.5px]">Today&apos;s report is already built: this log no longer changes.</p>}
         {SALES_LOG_FIELDS.map((f) => (
           <Field key={f} label={LOG_FIELD_LABEL[f]} htmlFor={`log-${f}`}>
-            <Input id={`log-${f}`} inputMode="numeric" disabled={locked} value={String(counts[f])} onChange={(e) => setCounts({ ...counts, [f]: Math.min(1000, Number(e.target.value.replace(/[^0-9]/g, "") || 0)) })} className="w-28 font-mono" />
+            <Input id={`log-${f}`} inputMode="numeric" disabled={locked} value={String(counts[f])} onChange={(e) => setCounts({ ...counts, [f]: Math.min(1000, Number(e.target.value.replace(/[^0-9]/g, "") || 0)) })} placeholder="5" className="w-28 font-mono" />
           </Field>
         ))}
         <Field label="Note" htmlFor="log-note" hint="Only work facts.">
-          <Textarea id="log-note" disabled={locked} value={note} onChange={(e) => setNote(e.target.value)} />
+          <Textarea id="log-note" disabled={locked} value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: three field visits in the Saddar market." />
         </Field>
       </SheetBody>
       <SheetFooter>
@@ -214,7 +214,7 @@ export function LiveDailyReport({ canAskProof, myEmpId }: { canAskProof: boolean
 
   if (dates.isPending) return <Skeleton className="h-48 rounded-xl" />;
   if (dates.isError) return <ErrorState error={dates.error} onRetry={() => dates.refetch()} />;
-  if (!dates.data.length) return <EmptyState title="No daily report yet" description="Reports are built every night at 00:30 for each working day." />;
+  if (!dates.data.length) return <EmptyState title="No daily report yet" description="Reports are built every night at 12:30 AM for each working day." />;
   const proofOf = (r: SalesDailyReportView) => (r.proof ? proofs.data?.find((p) => p.id === r.proof!.id) : undefined);
 
   return (
@@ -227,7 +227,7 @@ export function LiveDailyReport({ canAskProof, myEmpId }: { canAskProof: boolean
             </option>
           ))}
         </NativeSelect>
-        <p className="text-[12.5px] text-muted-foreground">Built at 00:30 and kept as it was: later changes do not alter it. {NOT_MEASURED}: emails checked.</p>
+        <p className="text-[12.5px] text-muted-foreground">Built at 12:30 AM and kept as it was: later changes do not alter it. {NOT_MEASURED}: emails checked.</p>
       </div>
       {reports.isError ? (
         <ErrorState error={reports.error} onRetry={() => reports.refetch()} />
@@ -557,14 +557,14 @@ function TargetsDialog({ row, month, onClose }: { row: SalesTargetsRowView; mont
           <span />
           {SALES_DAILY_METRICS.map((k) => (
             <Field key={k} label={`${METRIC_LABEL[k]} per day`} htmlFor={`tg-${k}`} hint={k === "emailsChecked" ? NOT_MEASURED : undefined}>
-              <Input id={`tg-${k}`} inputMode="numeric" value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value.replace(/[^0-9]/g, "") })} className="w-28 font-mono" />
+              <Input id={`tg-${k}`} inputMode="numeric" value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value.replace(/[^0-9]/g, "") })} placeholder="20" className="w-28 font-mono" />
             </Field>
           ))}
           <Field label="Meetings booked this month" htmlFor="tg-meet">
-            <Input id="tg-meet" inputMode="numeric" value={meetings} onChange={(e) => setMeetings(e.target.value.replace(/[^0-9]/g, ""))} className="w-28 font-mono" />
+            <Input id="tg-meet" inputMode="numeric" value={meetings} onChange={(e) => setMeetings(e.target.value.replace(/[^0-9]/g, ""))} placeholder="8" className="w-28 font-mono" />
           </Field>
           <Field label="Proposals sent this month" htmlFor="tg-prop">
-            <Input id="tg-prop" inputMode="numeric" value={proposals} onChange={(e) => setProposals(e.target.value.replace(/[^0-9]/g, ""))} className="w-28 font-mono" />
+            <Input id="tg-prop" inputMode="numeric" value={proposals} onChange={(e) => setProposals(e.target.value.replace(/[^0-9]/g, ""))} placeholder="5" className="w-28 font-mono" />
           </Field>
           <Field label="Deals won this month" htmlFor="tg-won" hint="Only deals in this currency count; the other is shown apart.">
             <div className="flex gap-2">
@@ -572,7 +572,7 @@ function TargetsDialog({ row, month, onClose }: { row: SalesTargetsRowView; mont
                 <option value="USD">USD</option>
                 <option value="PKR">PKR</option>
               </NativeSelect>
-              <Input id="tg-won" inputMode="decimal" value={wonAmount} onChange={(e) => setWonAmount(e.target.value.replace(/[^0-9.]/g, ""))} className="w-36 font-mono" />
+              <Input id="tg-won" inputMode="decimal" value={wonAmount} onChange={(e) => setWonAmount(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="5000" className="w-36 font-mono" />
             </div>
           </Field>
         </div>

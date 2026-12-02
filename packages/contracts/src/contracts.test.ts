@@ -4,6 +4,8 @@ import {
   billingSettingsSchema,
   commsMessageCreatedV1,
   createConversationSchema,
+  createEntrySchema,
+  updateEntrySchema,
   editMessageSchema,
   markSeqSchema,
   mentionedEmpIds,
@@ -990,5 +992,46 @@ describe('Module 15.7: commission contracts', () => {
     const n = await import('./notifications');
     expect(n.notificationTypeSchema.safeParse('sales_commission_decided').success).toBe(true);
     expect(n.isEssentialNotificationType('sales_commission_decided')).toBe(false);
+  });
+});
+
+describe('journal entry notes', () => {
+  const A = '3f0f8e1c-5b7a-4c1e-9a52-0a1b2c3d4e5f';
+  const B = '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  const entry = (extra: Record<string, unknown> = {}) => ({
+    date: '2026-10-15',
+    description: 'Hosting',
+    lines: [{ accountId: A, debit: '100.00' }, { accountId: B, credit: '100.00' }],
+    ...extra,
+  });
+
+  it('is optional', () => {
+    const r = createEntrySchema.safeParse(entry());
+    expect(r.success).toBe(true);
+    expect(r.success && r.data.notes).toBeUndefined();
+  });
+
+  it('is trimmed, and keeps line breaks inside', () => {
+    const r = createEntrySchema.parse(entry({ notes: ['  Line one', 'Line two  '].join(String.fromCharCode(10)) }));
+    expect(r.notes).toBe(['Line one', 'Line two'].join(String.fromCharCode(10)));
+  });
+
+  it('allows 2000 characters and refuses 2001, counted after trimming', () => {
+    expect(createEntrySchema.safeParse(entry({ notes: 'a'.repeat(2000) })).success).toBe(true);
+    expect(createEntrySchema.safeParse(entry({ notes: `  ${'a'.repeat(2000)}  ` })).success).toBe(true);
+    const long = createEntrySchema.safeParse(entry({ notes: 'a'.repeat(2001) }));
+    expect(long.success).toBe(false);
+    expect(!long.success && long.error.issues[0]?.path).toEqual(['notes']);
+  });
+
+  it('must be text', () => {
+    for (const notes of [5, true, ['a'], { a: 1 }, null]) expect(createEntrySchema.safeParse(entry({ notes })).success, JSON.stringify(notes)).toBe(false);
+  });
+
+  it('is part of editing a draft too, with the same limit', () => {
+    const { submit: _ignored, ...edit } = entry({ notes: 'Edited note' }) as Record<string, unknown>;
+    void _ignored;
+    expect(updateEntrySchema.parse(edit).notes).toBe('Edited note');
+    expect(updateEntrySchema.safeParse({ ...edit, notes: 'a'.repeat(2001) }).success).toBe(false);
   });
 });

@@ -161,7 +161,7 @@ function StepUpDialog({ req, close }: { req: StepUpReq; close: () => void }) {
           }}
         >
           <Field label="Password" htmlFor="stepup-pw">
-            <Input id="stepup-pw" type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input id="stepup-pw" type="password" placeholder="Your current password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           {usesCode && (
             <Field label="Authenticator code" hint={live ? "Leave empty if you do not use an authenticator app." : "Demo: any 6 digits work."}>

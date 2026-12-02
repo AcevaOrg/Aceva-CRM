@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
+import { SEARCH_LIMIT } from '../src/activity/activity.service';
 import { ActivitySummaryHooks, ActivitySummaryService, summaryJobKey } from '../src/activity/activity-summary.service';
 import { pakistanDay } from '../src/activity/rules/activity-time';
 import { OutboxDispatcher } from '../src/events/outbox-dispatcher.service';
@@ -237,6 +238,23 @@ describe('M4 who sees timelines, reports and the activity search', () => {
     expect(byDepartment.body.length).toBeGreaterThan(0);
     expect(byDepartment.body.every((e: { empId: string; action: string }) => ['ACV-0009', 'ACV-0012', 'ACV-0014'].includes(e.empId) && e.action === 'login')).toBe(true);
     await t.as(DIRECTOR).get('/api/v1/activity/events').query({ action: 'teleport' }).expect(400);
+  });
+});
+
+describe('M4 a very busy day', () => {
+  it('with more records than the limit, the timeline sends the newest ones, in time order (the screen lists the latest first)', async () => {
+    const { id } = await prisma.employee.findUniqueOrThrow({ where: { empId: WORKER }, select: { id: true } });
+    const date = '2020-03-02'; // long ago, so no other test's numbers change
+    const first = Date.parse(`${date}T04:00:00.000Z`); // 09:00 in Pakistan
+    const total = SEARCH_LIMIT + 5;
+    await prisma.activityEvent.createMany({
+      data: Array.from({ length: total }, (_, i) => ({ employeeId: id, occurredAt: new Date(first + i * 1000), action: 'browser' as const, module: 'Activity', description: `Record ${i}` })),
+    });
+    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: WORKER, date }).expect(200);
+    const words: string[] = res.body.events.map((e: { description: string }) => e.description);
+    expect(words).toHaveLength(SEARCH_LIMIT);
+    expect(words[0]).toBe('Record 5');
+    expect(words[words.length - 1]).toBe(`Record ${total - 1}`);
   });
 });
 

@@ -227,7 +227,7 @@ function InvoiceEditorForm() {
               </Field>
               <Field label="Payment terms" htmlFor="termsDays" error={errors.termsDays?.message} hint={due ? `Due ${formatDate(due)}` : undefined}>
                 <div className="relative">
-                  <Input id="termsDays" inputMode="numeric" className="pr-12" {...register("termsDays")} />
+                  <Input id="termsDays" inputMode="numeric" placeholder="14" className="pr-12" {...register("termsDays")} />
                   <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-muted-foreground">days</span>
                 </div>
               </Field>
@@ -253,7 +253,7 @@ function InvoiceEditorForm() {
                       <Input placeholder="What are you billing for?" aria-label={`Line ${i + 1} description`} {...register(`lines.${i}.description`)} aria-invalid={!!le?.description || undefined} />
                     </Field>
                     <Field label={i === 0 ? "Qty" : undefined} error={le?.qty?.message}>
-                      <Input inputMode="decimal" className="text-right font-mono" aria-label={`Line ${i + 1} quantity`} {...register(`lines.${i}.qty`)} />
+                      <Input inputMode="decimal" placeholder="1" className="text-right font-mono" aria-label={`Line ${i + 1} quantity`} {...register(`lines.${i}.qty`)} />
                     </Field>
                     <Field label={i === 0 ? "Rate" : undefined} error={le?.rate?.message}>
                       <Input inputMode="decimal" placeholder="0.00" className="text-right font-mono" aria-label={`Line ${i + 1} rate`} {...register(`lines.${i}.rate`)} aria-invalid={!!le?.rate || undefined} />

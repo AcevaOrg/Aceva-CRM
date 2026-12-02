@@ -86,6 +86,8 @@ export interface JournalEntry {
   number: string;
   date: string;
   description: string;
+  /** The maker's longer note (up to 2000 characters). */
+  notes?: string;
   source: EntrySource;
   projectId?: string;
   currency: Currency;
@@ -248,6 +250,8 @@ export interface EntryListParams {
 export interface NewEntryInput {
   date: string;
   description: string;
+  /** Blank or missing = no note. */
+  notes?: string;
   projectId?: string;
   currency: Currency;
   exchangeRate: string;

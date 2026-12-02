@@ -11,6 +11,7 @@ import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
+import { DateTimeField } from "@/components/ui/time-field";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { addWorkingDays, isoDay } from "@/lib/dates";
 import { useCreateDeal, useLogActivity } from "../hooks";
@@ -112,7 +113,7 @@ export function LogActivityDialog({
           </Field>
           {kind === "meeting" && (
             <Field label="Meeting date and time" htmlFor="la-meeting" hint="With a date, the deal moves to Meeting booked (forward only).">
-              <Input id="la-meeting" type="datetime-local" value={meetingAt} onChange={(e) => setMeetingAt(e.target.value)} />
+              <DateTimeField id="la-meeting" aria-label="Meeting" defaultTime="11:00" value={meetingAt} onChange={setMeetingAt} />
             </Field>
           )}
           {kind === "proposal" && (
@@ -210,7 +211,7 @@ export function CreateDealSheet({ open, onOpenChange, leadId, leadName, defaultC
               <Input id="dl-close" type="date" {...register("expectedClose")} />
             </Field>
             <Field label="Next step" htmlFor="dl-next" required error={formState.errors.nextStep?.message}>
-              <Input id="dl-next" {...register("nextStep")} />
+              <Input id="dl-next" placeholder="For example: send the proposal by Friday" {...register("nextStep")} />
             </Field>
             <Field label="Next step date" htmlFor="dl-next-date" required error={formState.errors.nextStepDate?.message}>
               <Input id="dl-next-date" type="date" min={isoDay(new Date())} {...register("nextStepDate")} />

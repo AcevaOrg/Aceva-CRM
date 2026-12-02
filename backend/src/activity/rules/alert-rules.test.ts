@@ -47,7 +47,7 @@ describe('login outside working hours', () => {
       kind: 'outside_hours',
       rule: 'Login outside working hours',
       severity: 'low',
-      details: 'Signed in at 23:10 (Pakistan time) from Karachi, Chrome 142 on Windows.',
+      details: 'Signed in at 11:10 PM (Pakistan time) from Karachi, Chrome 142 on Windows.',
     });
   });
 });

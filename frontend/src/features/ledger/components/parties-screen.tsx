@@ -193,14 +193,14 @@ function AddPartyDialog({ kind, onClose }: { kind: Party["kind"]; onClose: () =>
           }}
         >
           <Field label="Name" htmlFor="pt-name" required>
-            <Input id="pt-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="pt-name" autoFocus placeholder="For example: Example Technologies" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <Field label="Billing email" htmlFor="pt-email" error={!emailOk ? "Enter a valid email" : undefined}>
-            <Input id="pt-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input id="pt-email" type="email" placeholder="accounts@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Country" htmlFor="pt-country">
-              <Input id="pt-country" value={country} onChange={(e) => setCountry(e.target.value)} />
+              <Input id="pt-country" placeholder="For example: Pakistan" value={country} onChange={(e) => setCountry(e.target.value)} />
             </Field>
             <Field label="Currency">
               <SegmentedControl value={currency} onChange={setCurrency} options={[{ value: "PKR", label: "PKR" }, { value: "USD", label: "USD" }]} />

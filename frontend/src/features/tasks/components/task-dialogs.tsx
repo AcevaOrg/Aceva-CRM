@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/controls";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import { Input, Textarea } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/input";
+import { DateTimeField } from "@/components/ui/time-field";
 import { StarRating } from "@/components/shared/pickers";
 import { useNow } from "@/hooks/use-now";
 import { ApiError } from "@/lib/api/mock";
@@ -141,7 +142,7 @@ function ExtensionForm({ task, onClose }: { task: Task; onClose: () => void }) {
       </DialogHeader>
       <div className="grid gap-4">
         <Field label="New deadline" error={outOfRange ? TASK_DATE_RANGE_MESSAGE : value && tooEarly ? "Pick a date after the current deadline." : undefined}>
-          <Input type="datetime-local" min={TASK_DATETIME_INPUT_MIN} max={TASK_DATETIME_INPUT_MAX} value={value} onChange={(e) => setDate(e.target.value)} />
+          <DateTimeField aria-label="New deadline" min={TASK_DATETIME_INPUT_MIN} max={TASK_DATETIME_INPUT_MAX} value={value} onChange={setDate} />
         </Field>
         <Field label="Reason">
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why you need more time" />
@@ -213,10 +214,10 @@ function DeadlineForm({ task, onClose }: { task: Task; onClose: () => void }) {
       </DialogHeader>
       <div className="grid gap-4">
         <Field label="New deadline" error={date && badDate ? TASK_DATE_RANGE_MESSAGE : past ? "A deadline can't be in the past." : undefined}>
-          <Input type="datetime-local" min={TASK_DATETIME_INPUT_MIN} max={TASK_DATETIME_INPUT_MAX} value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateTimeField aria-label="New deadline" min={TASK_DATETIME_INPUT_MIN} max={TASK_DATETIME_INPUT_MAX} value={date} onChange={setDate} />
         </Field>
         <Field label="Reason">
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} />
+          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: the client asked for the release to move by two days." />
         </Field>
       </div>
       <DialogFooter>

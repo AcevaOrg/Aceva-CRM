@@ -64,8 +64,14 @@ export function Separator({ className, vertical }: { className?: string; vertica
   return <div role="separator" className={cn("shrink-0 bg-border", vertical ? "h-full w-px" : "h-px w-full", className)} />;
 }
 
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
+/** A grey placeholder in the shape of what is loading. Stands still for people who asked their device for less motion. */
+export function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("animate-pulse rounded-md bg-muted motion-reduce:animate-none", className)} {...props} />;
+}
+
+/** A placeholder for a stretch of text inside a sentence, a heading or a figure (a span, so it is valid inside a paragraph). */
+export function SkeletonText({ className }: { className?: string }) {
+  return <span aria-hidden className={cn("inline-block h-[0.85em] w-24 animate-pulse rounded-md bg-muted align-middle motion-reduce:animate-none", className)} />;
 }
 
 export function Kbd({ children, className }: { children: React.ReactNode; className?: string }) {

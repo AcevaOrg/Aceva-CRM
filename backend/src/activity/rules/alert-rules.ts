@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import type { AlertKindName, AlertSeverityName } from '@aceva/contracts';
+import { pkClockLabel } from '../../common/pakistan-time';
 import { PKT_OFFSET_MS } from './activity-time';
 import { plainIp } from './ip-ranges';
 
@@ -137,7 +138,7 @@ export function newSignInAlert(facts: { newDevice: boolean; newCity: boolean; de
 }
 
 export function outsideHoursAlert(at: Date, facts: { city: string | null; device: string }): AlertText {
-  return { kind: 'outside_hours', ...ALERT_RULES.outside_hours, details: `Signed in at ${pakistanClock(at)} (Pakistan time) from ${facts.city ?? 'an unknown city'}, ${facts.device}.` };
+  return { kind: 'outside_hours', ...ALERT_RULES.outside_hours, details: `Signed in at ${pkClockLabel(at)} (Pakistan time) from ${facts.city ?? 'an unknown city'}, ${facts.device}.` };
 }
 
 export function accountLockedAlert(facts: { attempts: number; device: string | null; city: string | null; ip: string | null }): AlertText {

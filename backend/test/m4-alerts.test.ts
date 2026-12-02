@@ -151,7 +151,7 @@ describe('M4 security alerts from sign-ins', () => {
     const alerts = await alertsOf(NEWBIE, 'outside_hours');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ rule: 'Login outside working hours', severity: 'low' });
-    expect(alerts[0].details).toMatch(/^Signed in at \d\d:\d\d \(Pakistan time\) from Karachi, Chrome 142 on Windows\.$/);
+    expect(alerts[0].details).toMatch(/^Signed in at \d{1,2}:\d\d (AM|PM) \(Pakistan time\) from Karachi, Chrome 142 on Windows\.$/);
   });
 
   it('five wrong passwords lock the account: one alert, mailed to the Director and the CTO; the lock is listed', async () => {

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ShieldCheck, Layers, ScrollText } from "lucide-react";
-import { AcevaLogo } from "@/components/layout/logo";
+import { AcevaLockup, AcevaLogo } from "@/components/layout/logo";
 
 /** Split layout for public pages: ink panel with drifting layer lines + form (spec §9.2). */
 export function AuthFrame({ children }: { children: React.ReactNode }) {
@@ -8,7 +8,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
       <aside className="relative hidden overflow-hidden bg-sidebar text-sidebar-foreground lg:flex lg:flex-col lg:justify-between lg:p-12">
         <Strata />
-        <AcevaLogo className="relative" />
+        <AcevaLockup size={132} className="relative shadow-[0_0_0_1px_oklch(1_0_0/0.08)]" />
         <div className="relative max-w-md">
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-signal">Aceva Digital System</p>
           <h2 className="mt-3 text-[40px] font-semibold leading-[1.05] tracking-[-0.03em] text-white">

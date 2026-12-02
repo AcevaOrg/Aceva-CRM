@@ -10,7 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, NativeSelect } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
+import { TimeField } from "@/components/ui/time-field";
 import { Avatar } from "@/components/ui/misc";
+import { SelectOrType } from "@/components/ui/select-or-type";
+import { numberProblem } from "@/components/ui/select-or-type-value";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useTasks } from "@/features/tasks/hooks";
 import { useLookup } from "@/hooks/use-directory";
@@ -26,12 +29,20 @@ import { isLive } from "@/lib/api/http";
 /** Live: files are added on the meeting page (uploaded, scanned and stored privately), not here. */
 const LIVE = isLive("m14");
 
+/** The server accepts a meeting of 5 to 480 minutes (packages/contracts: meetingDuration). */
+const MEETING_MIN = 5;
+const MEETING_MAX = 480;
+const LENGTHS = [15, 30, 45, 60, 90, 120].map((d) => ({ value: String(d), label: d < 60 ? `${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${d % 60} min` : ""}` }));
+
 const schema = z
   .object({
     title: z.string().trim().min(3, "Give the meeting a title"),
     date: z.string().min(1, "Choose a date"),
     time: z.string().regex(/^\d{2}:\d{2}$/, "Choose a time"),
-    duration: z.string(),
+    duration: z
+      .string()
+      .min(1, "Choose how long, or type the minutes")
+      .refine((d) => !numberProblem(d, MEETING_MIN, MEETING_MAX, "minutes"), `Use ${MEETING_MIN} to ${MEETING_MAX} minutes`),
     location: z.string().trim().min(2, "Where, or which video link?"),
     participants: z.array(z.string()).min(1, "Invite at least one person"),
     agenda: z.string().trim().min(5, "Share a short agenda"),
@@ -102,25 +113,30 @@ export function NewMeetingSheet({ open, onOpenChange }: { open: boolean; onOpenC
             <Field label="Title" htmlFor="mt-title" error={errors.title?.message}>
               <Input id="mt-title" autoFocus placeholder="Payslip layout review" {...register("title")} />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
               <Field label="Date" htmlFor="mt-date" error={errors.date?.message}>
                 <Input id="mt-date" type="date" {...register("date")} />
               </Field>
               <Field label="Start" htmlFor="mt-time" error={errors.time?.message}>
-                <Input id="mt-time" type="time" step={900} {...register("time")} />
+                <TimeField id="mt-time" aria-label="Start" minuteStep={15} value={v.time} onChange={(time) => setValue("time", time, { shouldValidate: formState.isSubmitted })} />
               </Field>
-              <Field label="Length" htmlFor="mt-dur">
-                <NativeSelect id="mt-dur" {...register("duration")}>
-                  {[15, 30, 45, 60, 90, 120].map((d) => (
-                    <option key={d} value={d}>
-                      {d < 60 ? `${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${d % 60} min` : ""}`}
-                    </option>
-                  ))}
-                </NativeSelect>
+              <Field label="Length" htmlFor="mt-dur" error={errors.duration?.message}>
+                <SelectOrType
+                  id="mt-dur"
+                  value={v.duration}
+                  onChange={(d) => setValue("duration", d, { shouldValidate: formState.isSubmitted })}
+                  options={LENGTHS}
+                  otherLabel="Other length (type it)"
+                  kind="number"
+                  unit="minutes"
+                  typedPlaceholder="75"
+                  maxLength={3}
+                  invalid={!!errors.duration}
+                />
               </Field>
             </div>
             <Field label="Where" htmlFor="mt-loc" error={errors.location?.message}>
-              <Input id="mt-loc" list="mt-loc-list" {...register("location")} />
+              <Input id="mt-loc" list="mt-loc-list" placeholder="For example: Online (Google Meet)" {...register("location")} />
               <datalist id="mt-loc-list">
                 <option value="Dadu HQ · meeting room" />
                 <option value="Karachi Studio · small room" />

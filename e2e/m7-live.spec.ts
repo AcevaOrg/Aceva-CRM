@@ -27,6 +27,15 @@ test('checking in on the attendance screen is recorded by the server, with the s
   await screenLoadsFromServer(page, '/attendance', /\/api\/v1\/attendance\/today$/);
   const api = await apiAs(playwright, DEV);
   const before = await (await api.get('/attendance/today')).json();
+  // Check-in is possible only inside working hours, and this test runs on the real clock. Outside them: not offered, and refused.
+  if (!before.checkIn && before.checkInWindow !== 'open') {
+    await expect(page.getByRole('button', { name: /^Check in$/ }).first()).toBeDisabled();
+    const refused = await api.post('/attendance/check-in', {});
+    expect(refused.status()).toBe(403);
+    expect((await refused.json()).code).toBe('outside_working_hours');
+    await context.close();
+    return;
+  }
   if (before.canCheckIn) {
     const saved = page.waitForResponse((r) => r.url().endsWith('/api/v1/attendance/check-in') && r.request().method() === 'POST');
     await page.getByRole('button', { name: /^Check in/ }).first().click();

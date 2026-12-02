@@ -8,7 +8,7 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
-import { Skeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ui/misc";
+import { Skeleton, SkeletonText, Table, TBody, TD, TH, THead, TR } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/layout/page-header";
 import { MakerCheckerNote } from "@/components/shared/approval-relay";
@@ -99,6 +99,7 @@ function NumInput({ value, onChange, disabled, label }: { value: number; onChang
     <input
       aria-label={label}
       inputMode="numeric"
+      placeholder="0"
       disabled={disabled}
       value={value}
       onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "") || 0))}
@@ -303,7 +304,7 @@ function CommissionTab() {
                     to payroll as a bonus line. Effective {formatDate(rule.effectiveFrom)}.
                   </>
                 ) : (
-                  "Loading…"
+                  <SkeletonText className="w-72 max-w-full" />
                 )}
               </p>
             </div>
@@ -337,10 +338,10 @@ function RuleDialog({ open, onOpenChange, id, rate }: { open: boolean; onOpenCha
           <DialogDescription>Applies to first payments from today. Lines already calculated keep their rate.</DialogDescription>
         </DialogHeader>
         <Field label="Rate (% of first payment)" htmlFor="cr-rate">
-          <Input id="cr-rate" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} className="w-28 font-mono" />
+          <Input id="cr-rate" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="5" className="w-28 font-mono" />
         </Field>
         <Field label="Reason" htmlFor="cr-reason" hint="Saved in the audit log.">
-          <Textarea id="cr-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <Textarea id="cr-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: new rate agreed with the Director for 2027" />
         </Field>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -408,7 +409,7 @@ function DncTab({ canAdd }: { canAdd: boolean }) {
             }}
           >
             <Field label="Email" htmlFor="dnc-email" required>
-              <Input id="dnc-email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+              <Input id="dnc-email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" />
             </Field>
             <Field label="Reason" htmlFor="dnc-reason" required>
               <Input id="dnc-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: unsubscribed by reply" />

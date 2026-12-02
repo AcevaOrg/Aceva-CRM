@@ -186,7 +186,17 @@ export interface TodayResponse {
   canCheckOut: boolean;
   /** False when office-only check-in is on and this connection is not one of the person's office networks. */
   checkInAllowedHere: boolean;
+  /** Check-in is possible only inside working hours: where this moment falls. */
+  checkInWindow: CheckInWindow;
+  /** The next Pakistan day and 'HH:MM' at which check-in opens; null while it is open, or when none is in the next 31 days. */
+  nextCheckIn: { date: string; start: string } | null;
 }
+
+/**
+ * 'open': a working day, from the start of working hours up to (not including) the end. 'before_hours' and 'after_hours':
+ * a working day outside those hours. 'day_off': a weekend or a public holiday. With no work schedule set it is 'open'.
+ */
+export type CheckInWindow = 'open' | 'before_hours' | 'after_hours' | 'day_off';
 
 export interface AttendanceDayView {
   empId: string;
