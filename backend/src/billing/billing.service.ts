@@ -628,25 +628,28 @@ export class BillingService {
   async overview(): Promise<BillingOverviewView> {
     const today = this.today();
     const month = monthOf(today);
-    const rows = await this.prisma.invoice.findMany({ where: { status: { in: ['issued', 'draft'] } }, include: invoiceInclude, orderBy: { dueDate: 'asc' } });
-    const views = await this.views(rows);
+    const months: string[] = [];
+    for (let i = 5; i >= 0; i--) months.push(addMonths(`${month}-01`, -i).slice(0, 7));
+    // Five reads that do not depend on each other: asked together, because each one costs a round trip to the database.
+    const [rows, received, rate, s, dealsNeedingClient] = await Promise.all([
+      this.prisma.invoice.findMany({ where: { status: { in: ['issued', 'draft'] } }, include: invoiceInclude, orderBy: { dueDate: 'asc' } }),
+      this.prisma.paymentAllocation.findMany({
+        where: { invoiceId: { not: null }, payment: { direction: 'received', paymentDate: { gte: dbDate(`${months[0]}-01`) } } },
+        select: { amount: true, payment: { select: { paymentDate: true, exchangeRate: true, journalEntryId: true } } },
+      }),
+      this.prisma.exchangeRate.findFirst({ where: { currency: 'USD' }, orderBy: { rateDate: 'desc' } }),
+      this.settingsValue(),
+      this.dealHandovers('needs_client'),
+    ]);
+    // A reversed receipt was never collected: it leaves the month of its payment date, whenever it was reversed.
+    const [views, standings] = await Promise.all([this.views(rows), entryStandings(this.prisma, received.map((r) => r.payment.journalEntryId!).filter(Boolean))]);
     const live = views.filter((v) => v.status !== 'draft' && v.status !== 'cancelled' && v.entryStatus !== 'rejected');
     const base = (v: BillingInvoiceView, amount: string) => round2(dec(amount).times(v.exchangeRate));
     const open = live.filter((v) => v.status !== 'paid');
     const overdue = open.filter((v) => v.status === 'overdue');
-    const months: string[] = [];
-    for (let i = 5; i >= 0; i--) months.push(addMonths(`${month}-01`, -i).slice(0, 7));
-    const received = await this.prisma.paymentAllocation.findMany({
-      where: { invoiceId: { not: null }, payment: { direction: 'received', paymentDate: { gte: dbDate(`${months[0]}-01`) } } },
-      select: { amount: true, payment: { select: { paymentDate: true, exchangeRate: true, journalEntryId: true } } },
-    });
-    // A reversed receipt was never collected: it leaves the month of its payment date, whenever it was reversed.
-    const standings = await entryStandings(this.prisma, received.map((r) => r.payment.journalEntryId!).filter(Boolean));
     const collectedIn = (m: string) =>
       sum(received.filter((r) => standings.get(r.payment.journalEntryId ?? '')?.standing === 'posted' && monthOf(dayOf(r.payment.paymentDate)) === m).map((r) => round2(dec(r.amount).times(r.payment.exchangeRate))));
     const billedIn = (m: string) => sum(live.filter((v) => monthOf(v.issueDate) === m).map((v) => base(v, v.total)));
-    const rate = await this.prisma.exchangeRate.findFirst({ where: { currency: 'USD' }, orderBy: { rateDate: 'desc' } });
-    const s = await this.settingsValue();
     return {
       billedThisMonth: money(billedIn(month)),
       collectedThisMonth: money(collectedIn(month)),
@@ -656,7 +659,7 @@ export class BillingService {
       upcomingDue: open.filter((v) => v.status !== 'overdue' && v.dueDate <= addDays(today, 14)),
       overdue,
       draftsFromSales: views.filter((v) => v.status === 'draft' && v.sourceDealNumber),
-      dealsNeedingClient: await this.dealHandovers('needs_client'),
+      dealsNeedingClient,
       drafts: views.filter((v) => v.status === 'draft').length,
       history: months.map((m) => ({ month: m, billed: money(billedIn(m)), collected: money(collectedIn(m)) })),
       usdRate: rate ? dec(rate.rate).toFixed(6) : null,

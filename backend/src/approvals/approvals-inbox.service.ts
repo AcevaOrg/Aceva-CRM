@@ -59,36 +59,47 @@ export class ApprovalsInbox {
 
   /** What is waiting for this person, oldest first, plus how many of their own requests were routed to someone else. */
   async list(actor: Actor): Promise<ApprovalsListResponse> {
-    const items: ApprovalItemView[] = [];
-    let routedUp = 0;
-    for (const p of this.providers) {
-      try {
-        items.push(...(await p.list(actor)).filter((i) => i.requester !== actor.empId));
-        routedUp += (await p.routedUp?.(actor)) ?? 0;
-      } catch (error) {
-        // One module's problem must not empty the whole inbox.
-        this.logger.error(`Approvals of "${p.key}" could not be listed: ${(error as Error).message}`);
-      }
-    }
+    // The modules do not depend on each other, so they are asked together (each one's items and its routed-up count too):
+    // one after another, a database far away made this inbox take several seconds. The result is put together in
+    // provider order, as before, so equal times keep the same order.
+    const answers = await Promise.all(
+      this.providers.map(async (p) => {
+        try {
+          const [listed, routed] = await Promise.all([p.list(actor), p.routedUp?.(actor)]);
+          return { items: listed.filter((i) => i.requester !== actor.empId), routedUp: routed ?? 0 };
+        } catch (error) {
+          // One module's problem must not empty the whole inbox.
+          this.logger.error(`Approvals of "${p.key}" could not be listed: ${(error as Error).message}`);
+          return { items: [] as ApprovalItemView[], routedUp: 0 };
+        }
+      }),
+    );
+    const items = answers.flatMap((a) => a.items);
+    const routedUp = answers.reduce((n, a) => n + a.routedUp, 0);
     return { items: items.sort((a, b) => a.createdAt.localeCompare(b.createdAt)), routedUp };
   }
 
   /** Everything waiting for people below the viewer (read only). Empty unless the viewer may see all activity. */
   async oversight(actor: Actor): Promise<ApprovalItemView[]> {
     if (!(await this.permissions.can(actor.id, OVERSIGHT_PERMISSION))) return [];
+    // Asked together, then merged in provider order so the first provider's copy of an item is the one kept, as before.
+    const answers = await Promise.all(
+      this.providers.map(async (p) => {
+        if (!p.oversight) return [] as ApprovalItemView[];
+        try {
+          return await p.oversight(actor);
+        } catch (error) {
+          this.logger.error(`Oversight of "${p.key}" could not be listed: ${(error as Error).message}`);
+          return [] as ApprovalItemView[];
+        }
+      }),
+    );
     const out: ApprovalItemView[] = [];
     const seen = new Set<string>();
-    for (const p of this.providers) {
-      if (!p.oversight) continue;
-      try {
-        for (const item of await p.oversight(actor)) {
-          if (item.requester === actor.empId || seen.has(item.id)) continue;
-          seen.add(item.id);
-          out.push(item);
-        }
-      } catch (error) {
-        this.logger.error(`Oversight of "${p.key}" could not be listed: ${(error as Error).message}`);
-      }
+    for (const item of answers.flat()) {
+      if (item.requester === actor.empId || seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
     }
     return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }

@@ -206,9 +206,11 @@ export class LeaveService {
       const where = await this.routing.decidableWhere(actor.id, this.today());
       rows = await this.prisma.leaveRequest.findMany({ where: { employee: where, ...statusWhere, ...yearWhere }, include: this.include, orderBy: { createdAt: 'desc' } });
     }
-    let items = await this.views(rows, actor);
-    if (query.scope === 'team') {
-      const below = new Set(await this.hierarchy.getDownlineIds(actor.id));
+    // The views and (for the team list) the people below the caller are independent reads: together.
+    const [viewed, downline] = await Promise.all([this.views(rows, actor), query.scope === 'team' ? this.hierarchy.getDownlineIds(actor.id) : undefined]);
+    let items = viewed;
+    if (downline) {
+      const below = new Set(downline);
       items = items.filter((item, i) => below.has(rows[i].employeeId) || item.canDecide);
     }
     const start = (query.page - 1) * query.pageSize;

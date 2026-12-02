@@ -54,12 +54,12 @@ export class AttendanceService {
   async todayFor(actor: Actor, client: RequestInfo): Promise<TodayResponse> {
     const now = this.clock.now();
     const date = pkDate(now);
-    const period = await this.days.load([actor.id], date, date, date);
+    // The day's records and whether the month is locked are independent reads: together (one round trip, not two).
+    const [period, locked] = await Promise.all([this.days.load([actor.id], date, date, date), this.calendar.isMonthLocked(monthOf(date))]);
     const employee = period.employees[0];
     const day = this.days.evaluate(period, employee, date);
     const schedule = period.slice.scheduleOn(date);
     const allowed = checkInAllowedFrom(client.ip, !!schedule?.officeOnlyCheckIn, schedule?.officeOnlyCheckIn ? await this.officeNetworks(actor.id) : []);
-    const locked = await this.calendar.isMonthLocked(monthOf(date));
     const hasIn = !!day.record?.checkInAt;
     return {
       empId: actor.empId,

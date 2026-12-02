@@ -730,6 +730,7 @@ model SameLevelReportingRule {
   employeeRole Role @relation("RuleEmployeeRole", fields: [employeeRoleId], references: [id])
 
   @@unique([managerRoleId, employeeRoleId])
+  @@index([employeeRoleId])
   @@map("same_level_reporting_rules")
 }
 
@@ -1498,6 +1499,7 @@ model TaskRepeatRule {
   tasks   Task[]
 
   @@index([active, every])
+  @@index([projectId])
   @@map("task_repeat_rules")
 }
 
@@ -1525,6 +1527,7 @@ model ScoreWeightVersion {
   scorecards Scorecard[]
 
   @@index([kind, departmentId, effectiveFrom])
+  @@index([departmentId])
   @@map("score_weight_versions")
 }
 
@@ -1578,6 +1581,7 @@ model Scorecard {
   @@index([reviewerId, status])
   @@index([status, month])
   @@index([month])
+  @@index([weightsVersionId])
   @@map("scorecards")
 }
 
@@ -1724,6 +1728,7 @@ model HireRequest {
   employee  Employee? @relation("HireResult", fields: [employeeId], references: [id])
 
   @@index([status, requestedAt])
+  @@index([decidedBy])
   @@map("hire_requests")
 }
 
@@ -1950,6 +1955,7 @@ model AttendanceCorrection {
 
   @@index([employeeId, workDate])
   @@index([status])
+  @@index([recordId])
   @@map("attendance_corrections")
 }
 
@@ -1993,6 +1999,7 @@ model LeaveEntitlement {
   leaveType LeaveType @relation(fields: [leaveTypeId], references: [id])
 
   @@unique([employeeId, leaveTypeId, year])
+  @@index([leaveTypeId])
   @@map("leave_entitlements")
 }
 
@@ -2020,6 +2027,7 @@ model LeaveRequest {
 
   @@index([employeeId, fromDate])
   @@index([status])
+  @@index([leaveTypeId])
   @@map("leave_requests")
 }
 
@@ -2173,6 +2181,7 @@ model PayrollItem {
   adjustment PayrollAdjustment? @relation(fields: [adjustmentId], references: [id])
 
   @@index([runId, employeeId])
+  @@index([employeeId])
   @@map("payroll_items")
 }
 
@@ -2193,6 +2202,7 @@ model PayrollAdjustment {
   item     PayrollItem?
 
   @@index([targetMonth])
+  @@index([employeeId])
   @@map("payroll_adjustments")
 }
 
@@ -2250,6 +2260,7 @@ model Payslip {
   employee Employee    @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, month])
+  @@index([runId])
   @@map("payslips")
 }
 
@@ -2300,6 +2311,7 @@ model LedgerAccount {
   bank     BankAccountDetail?
 
   @@index([group])
+  @@index([parentId])
   @@map("ledger_accounts")
 }
 
@@ -2455,6 +2467,7 @@ model JournalEntry {
   @@index([entryDate])
   @@index([status])
   @@index([reversalOfId])
+  @@index([projectId])
   @@map("journal_entries")
 }
 
@@ -2653,6 +2666,7 @@ model PaymentAllocation {
 
   @@index([invoiceId])
   @@index([billId])
+  @@index([paymentId])
   @@map("payment_allocations")
 }
 
@@ -2774,6 +2788,7 @@ model OutboxConsumption {
 
   @@unique([consumer, eventId])
   @@index([consumer, status, nextAttemptAt])
+  @@index([eventId])
   @@map("outbox_consumptions")
 }
 
@@ -3031,6 +3046,7 @@ model RecurringBillingRule {
   invoices   Invoice[]
 
   @@index([status, nextPeriodStart])
+  @@index([partyId])
   @@map("recurring_billing_rules")
 }
 
@@ -3363,6 +3379,7 @@ model Message {
   @@unique([authorId, clientKey])
   @@index([conversationId, parentId, seq])
   @@index([authorId, createdAt])
+  @@index([parentId])
   @@map("messages")
 }
 
@@ -3408,6 +3425,7 @@ model MessageReaction {
   employee Employee @relation(fields: [employeeId], references: [id])
 
   @@unique([messageId, employeeId, emoji])
+  @@index([employeeId])
   @@map("message_reactions")
 }
 
@@ -3422,6 +3440,7 @@ model SavedMessage {
 
   @@id([employeeId, messageId])
   @@index([employeeId, savedAt])
+  @@index([messageId])
   @@map("saved_messages")
 }
 
@@ -3683,6 +3702,7 @@ model SalesCompany {
   deals SalesDeal[]
 
   @@index([name])
+  @@index([partyId])
   @@map("sales_companies")
 }
 
@@ -3733,6 +3753,7 @@ model SalesLead {
   @@index([ownerId])
   @@index([companyId])
   @@index([lastActivityAt])
+  @@index([importBatchId])
   @@map("sales_leads")
 }
 
@@ -3837,6 +3858,8 @@ model SalesDeal {
   @@index([leadId])
   @@index([companyId])
   @@index([stage])
+  @@index([wonRequestedById])
+  @@index([wonConfirmedById])
   @@map("sales_deals")
 }
 
@@ -4016,6 +4039,7 @@ model SalesReassignmentIssue {
   resolvedTo Employee? @relation("SalesReassignResolvedTo", fields: [resolvedToId], references: [id])
 
   @@index([employeeId])
+  @@index([resolvedToId])
   @@map("sales_reassignment_issues")
 }
 
@@ -4136,6 +4160,7 @@ model SalesDailyReport {
 
   @@unique([employeeId, day])
   @@index([day])
+  @@index([logId])
   @@map("sales_daily_reports")
 }
 
@@ -4163,6 +4188,8 @@ model SalesProofRequest {
 
   @@index([employeeId, day])
   @@index([status])
+  @@index([logId])
+  @@index([closedById])
   @@map("sales_proof_requests")
 }
 
@@ -4346,6 +4373,7 @@ model SalesCommissionLine {
 
   @@index([earnerId, status])
   @@index([status])
+  @@index([ruleId])
   @@map("sales_commission_lines")
 }
 
@@ -4499,6 +4527,9 @@ model IntegrationItem {
   @@index([tool, externalUserId])
   @@index([mailboxAddress, occurredAt])
   @@index([createdAt])
+  @@index([activityId])
+  @@index([duplicateOfId])
+  @@index([leadId])
   @@map("integration_items")
 }
 
@@ -4546,6 +4577,7 @@ model IntegrationEmailCheck {
   lead        SalesLead? @relation(fields: [leadId], references: [id])
 
   @@index([emailHash, checkedAt])
+  @@index([leadId])
   @@map("integration_email_checks")
 }
 
@@ -4602,5 +4634,6 @@ model IntegrationCountFlag {
 
   @@index([itemId])
   @@index([flaggedById])
+  @@index([resolvedById])
   @@map("integration_count_flags")
 }

@@ -133,11 +133,21 @@ export class SessionService {
    * the person doing anything. Such a check applies the limit of the screen the person was last active on (idleLimitOf),
    * or the finance limit when the request itself is for a finance screen.
    */
-  async authenticate(token: string, options: { financeScreen: boolean; touch?: boolean; financeFallback?: boolean }): Promise<SessionCheck> {
+  /**
+   * The session a cookie names, as the cache (or, if the cache lost it, the database) has it. Checks nothing and records
+   * nothing: authenticate() decides. It lets a caller start other reads about the same person while authenticate() runs.
+   */
+  async peek(token: string): Promise<CachedSession | null> {
+    const tokenHash = this.crypto.sha256(token);
+    return (await this.store.get(tokenHash)) ?? (await this.restoreFromDatabase(tokenHash));
+  }
+
+  /** `known`: the result of peek() for the same token, so the cache and the database are not asked twice. */
+  async authenticate(token: string, options: { financeScreen: boolean; touch?: boolean; financeFallback?: boolean; known?: CachedSession }): Promise<SessionCheck> {
     const now = this.clock.now().getTime();
     const tokenHash = this.crypto.sha256(token);
 
-    let session = await this.store.get(tokenHash);
+    let session = options.known ?? (await this.store.get(tokenHash));
     if (!session) session = await this.restoreFromDatabase(tokenHash);
     if (!session) return { ok: false, reason: 'invalid' };
 

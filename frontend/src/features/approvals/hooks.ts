@@ -1,4 +1,5 @@
 "use client";
+import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/session";
 import { approvalsApi } from "./api";
@@ -17,8 +18,23 @@ export function useOversight() {
   return useQuery({ queryKey: ["approvals", "oversight", empId], queryFn: approvalsApi.oversight, enabled: !!empId });
 }
 
+/** How long the menu's badge waits after the app opens before it asks for the approvals (see useApprovalsCount). */
+export const BADGE_DELAY_MS = 1500;
+
+/**
+ * The number on the menu's Approvals item. Counting what is waiting asks the server (and several modules) for the whole
+ * inbox, on every page, and the screen's own data is what the person is waiting for, so the badge asks a moment later.
+ * Screens that SHOW the inbox (Home, Approvals) use useApprovals and are not delayed: they share the same request.
+ */
 export function useApprovalsCount() {
-  return useApprovals().data?.items.length ?? 0;
+  const empId = useSession((s) => s.empId);
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => {
+    const timer = setTimeout(() => setReady(true), BADGE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const query = useQuery({ queryKey: approvalKeys.list(empId), queryFn: approvalsApi.list, enabled: !!empId && ready });
+  return query.data?.items.length ?? 0;
 }
 
 /**

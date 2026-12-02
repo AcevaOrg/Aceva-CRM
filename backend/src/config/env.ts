@@ -113,6 +113,13 @@ export const envSchema = z.object({
   OUTBOX_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(0).max(600_000).default(5000),
   /** Module 4: build the nightly activity summaries at 00:15 Pakistan time ("off" in the automated tests). */
   ACTIVITY_SUMMARY_SCHEDULE: z.enum(['on', 'off']).default('on'),
+  /**
+   * Monitoring: a request that takes this many milliseconds or more is written to the log as a warning (route pattern,
+   * status, time and request id; never the address with its ids or any content). 0 switches the log off.
+   */
+  SLOW_REQUEST_MS: z.coerce.number().int().min(0).max(600_000).default(1000),
+  /** Monitoring: a database statement that takes this many milliseconds or more is logged (SQL text only, no values). 0 = off. */
+  SLOW_QUERY_MS: z.coerce.number().int().min(0).max(600_000).default(500),
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production' && env.COOKIE_SECURE === false) {
     ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'The session cookie must be Secure in production' });

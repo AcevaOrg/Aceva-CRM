@@ -40,12 +40,12 @@ describe('GET /api/v1/health', () => {
     expect(response.body.paths['/api/v1/health']).toBeDefined();
   });
 
-  it('reports "degraded" (not a crash) when the database stops answering', async () => {
+  it('reports "degraded" with status 503 (not a crash) when the database stops answering', async () => {
     const prisma = app.get(PrismaService);
     const original = prisma.$queryRaw;
     (prisma as unknown as { $queryRaw: () => Promise<never> }).$queryRaw = () => Promise.reject(new Error('down'));
     try {
-      const response = await request(app.getHttpServer()).get('/api/v1/health').expect(200);
+      const response = await request(app.getHttpServer()).get('/api/v1/health').expect(503);
       expect(response.body).toMatchObject({ status: 'degraded', database: 'down' });
     } finally {
       (prisma as unknown as { $queryRaw: unknown }).$queryRaw = original;

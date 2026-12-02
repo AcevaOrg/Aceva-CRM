@@ -80,7 +80,13 @@ export class CorrectionsService {
   private readonly include = { employee: { select: { empId: true, fullName: true } }, record: { select: { checkInAt: true, checkOutAt: true } } } as const;
 
   async list(actor: Actor, query: CorrectionListQuery): Promise<Page<CorrectionView>> {
-    const canDecide = await this.permissions.can(actor.id, 'attendance.approve_correction');
+    // The permission checks and the routing are independent reads: together (a round trip each otherwise).
+    const team = query.scope !== 'mine';
+    const [canDecide, canViewTeam, decidable] = await Promise.all([
+      this.permissions.can(actor.id, 'attendance.approve_correction'),
+      team ? this.permissions.can(actor.id, 'attendance.view_team') : false,
+      team ? this.routing.decidableWhere(actor.id, this.today()) : undefined,
+    ]);
     let rows: CorrectionRow[];
     if (query.scope === 'mine') {
       rows = await this.prisma.attendanceCorrection.findMany({
@@ -89,19 +95,18 @@ export class CorrectionsService {
         orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }],
       });
     } else {
-      const canView = canDecide || (await this.permissions.can(actor.id, 'attendance.view_team'));
-      if (!canView) throw forbidden('forbidden', 'You do not have access to this');
-      const where = await this.routing.decidableWhere(actor.id, this.today());
+      if (!(canDecide || canViewTeam)) throw forbidden('forbidden', 'You do not have access to this');
       rows = await this.prisma.attendanceCorrection.findMany({
-        where: { employee: where, ...(query.status ? { status: query.status } : {}) },
+        where: { employee: decidable!, ...(query.status ? { status: query.status } : {}) },
         include: this.include,
         orderBy: [{ createdAt: 'desc' }],
       });
     }
-    let items = await this.view(rows, actor, canDecide);
-    if (query.scope === 'team') {
+    const [viewed, downline] = await Promise.all([this.view(rows, actor, canDecide), query.scope === 'team' ? this.hierarchy.getDownlineIds(actor.id) : undefined]);
+    let items = viewed;
+    if (downline) {
       // Outside the caller's own line, only what is routed to them (as a stand-in) right now.
-      const below = new Set(await this.hierarchy.getDownlineIds(actor.id));
+      const below = new Set(downline);
       items = items.filter((item, i) => below.has(rows[i].employeeId) || item.canDecide);
     }
     const start = (query.page - 1) * query.pageSize;

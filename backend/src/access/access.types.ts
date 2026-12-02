@@ -1,3 +1,5 @@
+import type { SessionStage } from '../identity/identity.provider';
+
 /** The logged-in employee, attached to the request by AccessGuard. */
 export interface Actor {
   /** Internal UUID (never sent to the browser). */
@@ -21,5 +23,7 @@ declare module 'express-serve-static-core' {
     scopeTarget?: ScopeTarget;
     /** The id of the session behind this request (null/undefined only for requests without a session). */
     sessionId?: string | null;
+    /** How far this session's login has got, as the guard found it for this very request (so a handler need not look again). */
+    loginStage?: SessionStage;
   }
 }

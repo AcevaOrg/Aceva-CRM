@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { loadAuthFacts } from '../access/access-facts';
 import { ENV } from '../config/config.module';
 import { twoFactorOn, type Env } from '../config/env';
 import type { SessionStage } from '../identity/identity.provider';
@@ -33,28 +34,20 @@ export class AuthStateService {
   }
 
   async get(employeeId: string, db: Db = this.prisma): Promise<AuthState | null> {
-    const e = await db.employee.findUnique({
-      where: { id: employeeId },
-      select: {
-        status: true,
-        level: { select: { number: true } },
-        credential: { select: { mustChangePassword: true, loginDisabledAt: true, lockedAt: true, mustEnrollTwoFactor: true } },
-        totpSecret: { select: { confirmedAt: true } },
-        duties: { where: { endedAt: null }, select: { duty: { select: { key: true, requiresTwoFactor: true } } } },
-      },
-    });
+    // One statement, not one step per related record (access-facts.ts).
+    const e = await loadAuthFacts(db, employeeId);
     if (!e) return null;
-    const dutyNeeds2fa = e.duties.some((d) => d.duty.requiresTwoFactor);
+    const dutyNeeds2fa = e.duties.some((d) => d.requiresTwoFactor);
     const codesOn = twoFactorOn(this.env);
-    const enabled = codesOn && !!e.totpSecret?.confirmedAt;
+    const enabled = codesOn && !!e.totpConfirmedAt;
     return {
-      canLogIn: !!e.credential && !e.credential.loginDisabledAt && e.status !== 'left',
-      locked: !!e.credential?.lockedAt,
-      mustChangePassword: e.credential?.mustChangePassword ?? false,
+      canLogIn: e.hasCredential && !e.loginDisabledAt && e.status !== 'left',
+      locked: !!e.lockedAt,
+      mustChangePassword: e.mustChangePassword,
       // Plan section 6: mandatory for levels 1 to 3 and for anyone with Finance duty; optional for others.
-      twoFactorRequired: codesOn && (e.level.number <= 3 || dutyNeeds2fa || !!e.credential?.mustEnrollTwoFactor),
+      twoFactorRequired: codesOn && (e.levelNumber <= 3 || dutyNeeds2fa || e.mustEnrollTwoFactor),
       twoFactorEnabled: enabled,
-      hasFinanceDuty: e.duties.some((d) => d.duty.key === 'finance'),
+      hasFinanceDuty: e.duties.some((d) => d.key === 'finance'),
     };
   }
 

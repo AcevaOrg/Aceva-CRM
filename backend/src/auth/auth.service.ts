@@ -243,8 +243,8 @@ export class AuthService {
   // ===================================================================== who am I
 
   async me(actor: Actor, sessionToken: string | null, stage: SessionStage): Promise<MeResponse> {
-    const access = await this.permissions.getEffectiveAccess(actor.id);
-    const authState = await this.state.get(actor.id);
+    // What the person may do and their login state are independent reads: together (one round trip).
+    const [access, authState] = await Promise.all([this.permissions.getEffectiveAccess(actor.id), this.state.get(actor.id)]);
     return {
       empId: actor.empId,
       name: actor.fullName,

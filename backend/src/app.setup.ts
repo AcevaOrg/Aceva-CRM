@@ -6,6 +6,8 @@ import { ENV } from './config/config.module';
 import { apiDocsOn, type Env } from './config/env';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { RealtimeAdapter } from './comms/realtime/realtime.adapter';
+import { MetricsService } from './monitoring/metrics.service';
+import { requestTiming } from './monitoring/request-timing';
 
 /** The interactive API documentation (outside the /api/v1 prefix). Not served in production unless API_DOCS=on. */
 export const API_DOCS_PATH = 'api/docs';
@@ -49,6 +51,10 @@ export function configureApp(app: INestApplication): void {
   express.set('trust proxy', env.TRUST_PROXY);
   // First: every request gets an id that the audit log and the activity recorder share (Module 4 "Changes").
   app.use(requestContextMiddleware);
+  // Then the stopwatch: every answer is timed, and a slow one is written to the log (SLOW_REQUEST_MS). A test module built
+  // without the monitoring module simply has no stopwatch.
+  const metrics = app.get(MetricsService, { strict: false });
+  if (metrics) app.use(requestTiming(metrics));
   app.use(securityHeaders({ production: env.NODE_ENV === 'production', docs }));
   app.use(cookieParser());
   // Module 14, part 2: Socket.IO on the same server (/socket.io), WebSocket only, Origin checked before the upgrade.

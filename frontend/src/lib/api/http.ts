@@ -136,14 +136,35 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+/**
+ * Reads that are on their way right now, by address. When a second part of the screen asks for the SAME thing while the first
+ * request is still travelling (a screen opens and several widgets each need the payroll runs or the holidays), they share
+ * that one request instead of sending it again. Only requests in flight are shared (nothing is kept afterwards, so an answer
+ * can never be stale), and each caller gets its own copy of the data, so one cannot change what another sees.
+ */
+const flights = new Map<string, { promise: Promise<unknown>; callers: number }>();
+
+function sharedGet<T>(path: string, params: Params | undefined, headers: Record<string, string> | undefined): Promise<T> {
+  const key = `${url(path, params)}|${JSON.stringify(headers ?? {})}`;
+  let flight = flights.get(key);
+  if (!flight) {
+    const promise = request<T>("GET", path, undefined, params, "json", headers).finally(() => flights.delete(key));
+    flight = { promise, callers: 0 };
+    flights.set(key, flight);
+  }
+  const shared = flight;
+  shared.callers++;
+  return shared.promise.then((data) => (shared.callers > 1 ? structuredClone(data) : data)) as Promise<T>;
+}
+
 export const http = {
-  get: <T>(path: string, params?: Params, headers?: Record<string, string>) => request<T>("GET", path, undefined, params, "json", headers),
+  get: <T>(path: string, params?: Params, headers?: Record<string, string>) => sharedGet<T>(path, params, headers),
   /**
    * Module 14: a read the screen makes on its own (live updates, catching up). The server checks the session exactly as
    * usual but does not count it as the person's activity, so an open screen never keeps an idle session alive. (Real
    * activity is reported by the "still here" heartbeat, only for minutes with mouse or keyboard use.)
    */
-  getPassive: <T>(path: string, params?: Params) => request<T>("GET", path, undefined, params, "json", { "X-Aceva-Passive": "1" }),
+  getPassive: <T>(path: string, params?: Params) => sharedGet<T>(path, params, { "X-Aceva-Passive": "1" }),
   post: <T>(path: string, body?: unknown, headers?: Record<string, string>) => request<T>("POST", path, body, undefined, "json", headers),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
