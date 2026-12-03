@@ -31,3 +31,32 @@ export function partyProblem(name: string, email: string): string | undefined {
   if (email.trim() && !EMAIL_RE.test(email.trim())) return "Enter a valid email, or leave it empty";
   return undefined;
 }
+
+/** The first digit of an account code in each group (packages/contracts: GROUP_FIRST_DIGIT): assets 1 ... expenses 5. */
+export const ACCOUNT_GROUP_DIGIT = { asset: "1", liability: "2", equity: "3", income: "4", expense: "5" } as const;
+export type QuickAccountGroup = keyof typeof ACCOUNT_GROUP_DIGIT;
+
+/**
+ * The next free 4-digit account code in a group: one above the highest code the group already has (5701 after 5700),
+ * skipping codes that are taken. A group with no accounts starts at its first digit and 001 (5001). Empty when the
+ * group's 999 codes are all used (the person then types a longer code).
+ */
+export function suggestAccountCode(existing: Array<{ code: string; group: string }>, group: QuickAccountGroup): string {
+  const base = Number(ACCOUNT_GROUP_DIGIT[group]) * 1000;
+  const taken = new Set(existing.map((a) => a.code));
+  const inGroup = existing.filter((a) => a.group === group && /^\d{4}$/.test(a.code)).map((a) => Number(a.code));
+  const start = inGroup.length ? Math.max(...inGroup) + 1 : base + 1;
+  for (const from of [start, base + 1]) {
+    for (let n = from; n <= base + 999; n++) if (!taken.has(String(n))) return String(n);
+  }
+  return "";
+}
+
+/** What is wrong with a new account's name, group and code, in plain words (nothing when all are fine). Same rules as the server. */
+export function accountProblem(code: string, name: string, group: QuickAccountGroup): string | undefined {
+  if (name.trim().length < 2) return "Enter a name (at least 2 letters)";
+  const c = code.trim();
+  if (!/^[1-5]\d{3,5}$/.test(c)) return "A code is 4 to 6 digits starting with 1 to 5";
+  if (!c.startsWith(ACCOUNT_GROUP_DIGIT[group])) return `A ${group} account's code starts with ${ACCOUNT_GROUP_DIGIT[group]}`;
+  return undefined;
+}

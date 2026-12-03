@@ -75,11 +75,11 @@ A dropdown of existing records can end with **+ Add new…**. It opens a small b
 
 | Form | Dropdown |
 |---|---|
-| New journal entry | Project or client (adds a project: name and a short code made from the name); each line's Client or vendor (asks "client or vendor?" first) |
-| New bill | Vendor (adds a vendor) |
+| New journal entry | Project or client (adds a project: name and a short code made from the name); each line's Client or vendor (asks "client or vendor?" first); each line's Account (adds an account) |
+| New bill | Vendor (adds a vendor); Expense or asset account (adds an account: name, kind, and the next free code of that kind, for example 5901 for an expense) |
 | New invoice | Customer (opens the existing New client box) |
 
-Code: `src/components/ui/select-with-add.tsx` (the dropdown), `src/features/ledger/components/quick-add.tsx` (the two small boxes), `src/features/ledger/quick-add-logic.ts` (the project code rule, tested). Projects could not be created from the website before. This is different from section 2 (type your own value): a project, client or vendor is a record, so "add new" creates one instead of keeping a typed text.
+Code: `src/components/ui/select-with-add.tsx` (the dropdown), `src/features/ledger/components/quick-add.tsx` (the small boxes for a client or vendor, a project and an account), `src/features/ledger/quick-add-logic.ts` (the project code rule, tested). Projects could not be created from the website before. This is different from section 2 (type your own value): a project, client or vendor is a record, so "add new" creates one instead of keeping a typed text.
 
 ## How to check by hand
 

@@ -35,7 +35,7 @@ import { stashReceiptFile } from "../live-api";
 import type { Bill, Party } from "../types";
 import { AccountPicker } from "./account-picker";
 import { FinanceRoleNote } from "./ledger-bits";
-import { QuickAddPartyDialog } from "./quick-add";
+import { QuickAddAccountDialog, QuickAddPartyDialog } from "./quick-add";
 
 const billStatus = statusMap<Bill["status"]>({
   unpaid: { label: "Unpaid", tone: "warning" },
@@ -232,6 +232,8 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
   const [receipt, setReceipt] = React.useState<Attachment | undefined>();
   const [notes, setNotes] = React.useState("");
   const [addingVendor, setAddingVendor] = React.useState(false);
+  // "+ Add new account…" in the account list: null = closed, otherwise what was typed in the search box.
+  const [addingAccount, setAddingAccount] = React.useState<string | null>(null);
   // A vendor made with "+ Add new…": listed at once and selected as soon as its option is on the screen.
   const [addedVendor, setAddedVendor] = React.useState<Party | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
@@ -310,7 +312,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
                 control={control}
                 name="categoryAccountId"
                 render={({ field }) => (
-                  <AccountPicker accounts={accounts.data ?? []} value={field.value} onChange={field.onChange} filter={(a) => a.group === "expense" || a.kind === "fixed_asset" || a.kind === "prepayment"} invalid={!!e.categoryAccountId} />
+                  <AccountPicker accounts={accounts.data ?? []} value={field.value} onChange={field.onChange} filter={(a) => a.group === "expense" || a.kind === "fixed_asset" || a.kind === "prepayment"} invalid={!!e.categoryAccountId} onAdd={canAddVendor ? setAddingAccount : undefined} />
                 )}
               />
             </Field>
@@ -360,6 +362,9 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
           </SheetFooter>
         </form>
         {addingVendor && <QuickAddPartyDialog kind="vendor" onCreated={setAddedVendor} onClose={() => setAddingVendor(false)} />}
+        {addingAccount !== null && (
+          <QuickAddAccountDialog accounts={accounts.data ?? []} defaultGroup="expense" initialName={addingAccount} onCreated={(a) => setValue("categoryAccountId", a.id, { shouldValidate: true })} onClose={() => setAddingAccount(null)} />
+        )}
       </SheetContent>
     </Sheet>
   );

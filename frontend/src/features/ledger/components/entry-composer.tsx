@@ -30,7 +30,7 @@ import { approverFor, balanceCheck, ceoNotified, CEO_NOTIFY_ABOVE, DIRECTOR_MADE
 import { AccountPicker } from "./account-picker";
 import { BalanceMeter } from "./balance-meter";
 import { ApprovalChip } from "./ledger-bits";
-import { QuickAddPartyDialog, QuickAddProjectDialog } from "./quick-add";
+import { QuickAddAccountDialog, QuickAddPartyDialog, QuickAddProjectDialog } from "./quick-add";
 
 interface DraftLine {
   key: string;
@@ -86,6 +86,8 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
   // "+ Add new…" in the project list, and in a line's client or vendor list (the kind is asked first: kind null = not chosen yet).
   const [addingProject, setAddingProject] = React.useState(false);
   const [addingParty, setAddingParty] = React.useState<{ lineKey: string; kind: Party["kind"] | null } | null>(null);
+  // "+ Add new account…" in a line's account list: which line, and what was typed in the search box.
+  const [addingAccount, setAddingAccount] = React.useState<{ lineKey: string; typed: string } | null>(null);
 
   // A loaded draft initialises the form once (the component is keyed by the draft id).
   const [date, setDate] = React.useState(() => (draft ? toYmd(draft.date) : todayYmd()));
@@ -269,7 +271,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
                 <li key={l.key} className="grid gap-2 px-4 py-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.5fr)_minmax(140px,1fr)_130px_130px_minmax(150px,1fr)_minmax(150px,1fr)_40px] xl:items-center">
                   <div className="sm:col-span-2 xl:col-span-1">
                     <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground xl:hidden">Line {i + 1}</span>
-                    <AccountPicker id={`acct-${l.key}`} accounts={accounts} value={l.accountId} onChange={(id) => update(l.key, { accountId: id })} invalid={lineInvalid} />
+                    <AccountPicker id={`acct-${l.key}`} accounts={accounts} value={l.accountId} onChange={(id) => update(l.key, { accountId: id })} invalid={lineInvalid} onAdd={canAdd ? (typed) => setAddingAccount({ lineKey: l.key, typed }) : undefined} />
                   </div>
                   <Input value={l.description} onChange={(e) => update(l.key, { description: e.target.value })} onKeyDown={onEnter} placeholder="Optional" aria-label={`Line ${i + 1} description`} className="sm:col-span-2 xl:col-span-1" />
                   <Input inputMode="decimal" value={l.debit} onChange={(e) => update(l.key, { debit: e.target.value.replace(/[^\d.]/g, "") })} onKeyDown={onEnter} placeholder="Debit" aria-label={`Line ${i + 1} debit`} className="text-right font-mono" />
@@ -395,6 +397,9 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
 
       {addingProject && <QuickAddProjectDialog onCreated={(project) => setProjectId(project.id)} onClose={() => setAddingProject(false)} />}
       {addingParty && addingParty.kind === null && <PartyKindDialog onChoose={(kind) => setAddingParty({ lineKey: addingParty.lineKey, kind })} onClose={() => setAddingParty(null)} />}
+      {addingAccount && (
+        <QuickAddAccountDialog accounts={accounts} defaultGroup="expense" initialName={addingAccount.typed} onCreated={(a) => update(addingAccount.lineKey, { accountId: a.id })} onClose={() => setAddingAccount(null)} />
+      )}
       {addingParty && addingParty.kind !== null && (
         <QuickAddPartyDialog kind={addingParty.kind} onCreated={(party) => update(addingParty.lineKey, { partyId: party.id })} onClose={() => setAddingParty(null)} />
       )}
