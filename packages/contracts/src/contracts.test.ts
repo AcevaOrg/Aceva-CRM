@@ -1072,6 +1072,12 @@ describe('finance notes', () => {
       expect(financeNoteSchema.safeParse('Account PK36SCBL0000001123456702').success).toBe(true);
     });
 
+    it('refuses only digits that pass the card check: the same length that fails it is a normal note', () => {
+      expect(financeNoteSchema.safeParse('Reference 4111111111111111').success).toBe(false); // passes the card check
+      expect(financeNoteSchema.safeParse('Reference 4111111111111112').success).toBe(true); // 16 digits that do not
+      expect(financeNoteSchema.safeParse('Invoice INV-2026-0001, 12 digits 202612031234').success).toBe(true);
+    });
+
     it('still finds card numbers after the check moved to its own file', () => {
       expect(looksLikeCardNumber('4111111111111111')).toBe(true);
       expect(looksLikeCardNumber('4111111111111112')).toBe(false);

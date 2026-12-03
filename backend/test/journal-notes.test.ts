@@ -192,7 +192,8 @@ describe('a posted entry keeps its note for good', () => {
 
 describe('the search finds a note', () => {
   it('matches words in the note, in any letter case, as well as the number and description', async () => {
-    const word = `zebracrossing${Date.now()}`;
+    // Letters only: a long run of digits (such as a timestamp) can look like a card number to the note check and be refused.
+    const word = 'zebracrossingquartz';
     const withNote = (await create({ notes: `Paid through the ${word} account`, description: 'Plain description' }).expect(201)).body;
     const without = (await create({ description: 'Another plain description' }).expect(201)).body;
     const search = async (q: string) => ((await t.as(FINANCE).get(`${API}/journal-entries`).query({ q }).expect(200)).body.items as Array<{ id: string }>).map((e) => e.id);
