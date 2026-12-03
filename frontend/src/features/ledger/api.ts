@@ -12,12 +12,13 @@ import { uid } from "@/lib/utils";
 import type { Attachment, Currency } from "@/types";
 import { APPROVAL_LIMITS, m2, monthKeyOf, num } from "./logic";
 import {
-  accountsTable, accountsWithBalances, approveClose, approveEntry, billsTable, cashLines, checklistFor, closeMonth, correctionFor,
-  currentRate, entriesTable, findEntry, partiesTable, partyBalances, periodsTable, projectsList, ratesTable, receivablesTable,
-  rejectClose, rejectEntry, reopenMonth, revaluationPreview, reverseEntry, saveEntry, statementTable, submitEntry, suggestMatches,
+  accountsTable, accountsWithBalances, addAccount, addBankAccount, addParty, addProject, approveClose, approveEntry, billsTable, cashLines,
+  checklistFor, cleanNote, closeMonth, correctionFor, currentRate, entriesTable, findEntry, partyBalances, periodsTable, projectsWithDetails,
+  ratesTable, receivablesTable, rejectClose, rejectEntry, reopenMonth, revaluationPreview, reverseEntry, saveEntry, setAccountNotes,
+  setBillNotes, setPartyNotes, setPeriodNotes, setProjectNotes, statementTable, submitEntry, suggestMatches,
 } from "./store";
 import { liveLedgerApi } from "./live-api";
-import type { Account, AccountGroup, Bill, EntryListParams, FinancePeriod, JournalEntry, NewEntryInput, Party } from "./types";
+import type { AccountGroup, Bill, EntryListParams, FinancePeriod, JournalEntry, NewEntryInput, Party } from "./types";
 
 function guard(p: Permission = "finance.view") {
   const v = getViewer();
@@ -30,13 +31,24 @@ export const mockLedgerApi = {
   accounts: () => mock(() => (guard(), accountsWithBalances())),
 
   /** POST /accounts */
-  createAccount: (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency }) =>
+  createAccount: (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency; notes?: string }) =>
     mock(() => {
       guard("finance.entry_create");
-      if (accountsTable().some((a) => a.code === input.code)) throw new ApiError("validation", `Code ${input.code} is already used.`);
-      const a: Account = { id: `acc-${input.code}`, ...input, kind: input.group === "income" ? "revenue" : input.group === "expense" ? "expense" : undefined, active: true, balance: { amount: "0.00", currency: "PKR" } };
-      accountsTable().push(a);
-      return a;
+      return addAccount(input);
+    }),
+
+  /** POST /bank-accounts */
+  createBankAccount: (input: { code: string; name: string; currency: Currency; bankName: string; accountNumber: string; notes?: string }) =>
+    mock(() => {
+      guard("finance.entry_create");
+      return addBankAccount(input);
+    }),
+
+  /** PUT /accounts/:id/notes { notes } (a bank account's note is its ledger account's note); blank clears it */
+  saveAccountNotes: (accountId: string, notes: string) =>
+    mock(() => {
+      guard("finance.entry_create");
+      return setAccountNotes(accountId, notes);
     }),
 
   /** GET /journal-entries?status&month&source */
@@ -79,9 +91,30 @@ export const mockLedgerApi = {
   createParty: (input: Omit<Party, "id" | "balance">) =>
     mock(() => {
       guard("finance.entry_create");
-      const p: Party = { ...input, id: uid(input.kind === "client" ? "cl" : "vn"), balance: { amount: "0.00", currency: "PKR" } };
-      partiesTable().push(p);
-      return p;
+      return addParty(input);
+    }),
+
+  /** PATCH /parties/:id { notes } (omitted = unchanged, blank = clear) */
+  updateParty: (id: string, input: { notes?: string }) =>
+    mock(() => {
+      guard("finance.entry_create");
+      if (input.notes !== undefined) setPartyNotes(id, input.notes);
+      return partyBalances().find((p) => p.id === id) ?? notFound("Party");
+    }),
+
+  /** POST /finance-projects */
+  createProject: (input: { code: string; name: string; notes?: string }) =>
+    mock(() => {
+      guard("finance.entry_create");
+      return addProject(input);
+    }),
+
+  /** PATCH /finance-projects/:id { notes } (omitted = unchanged, blank = clear) */
+  updateProject: (id: string, input: { notes?: string }) =>
+    mock(() => {
+      guard("finance.entry_create");
+      if (input.notes !== undefined) setProjectNotes(id, input.notes);
+      return projectsWithDetails().find((p) => p.id === id) ?? notFound("Project");
     }),
 
   /** GET /parties/:id/entries */
@@ -101,9 +134,10 @@ export const mockLedgerApi = {
   bills: () => mock(() => (guard(), [...billsTable()].sort((a, b) => b.date.localeCompare(a.date)))),
 
   /** POST /bills (creates the bill and its entry for approval) */
-  createBill: (input: { vendorId: string; date: string; dueDate: string; description: string; categoryAccountId: string; amount: number; receipt?: Attachment }) =>
+  createBill: (input: { vendorId: string; date: string; dueDate: string; description: string; categoryAccountId: string; amount: number; notes?: string; receipt?: Attachment }) =>
     mock(() => {
       const v = guard("finance.entry_create");
+      const notes = cleanNote(input.notes);
       const n = billsTable().reduce((m, b) => Math.max(m, Number(b.number.split("-").pop())), 0) + 1;
       const number = `BILL-${new Date().getFullYear()}-${String(n).padStart(4, "0")}`;
       const e = saveEntry(
@@ -135,15 +169,24 @@ export const mockLedgerApi = {
         status: "unpaid",
         receipt: input.receipt,
         entryId: e.id,
+        notes,
       };
       billsTable().unshift(bill);
       return bill;
     }),
 
-  /** POST /bills/:id/payments (creates a payment entry for approval) */
-  payBill: (billId: string, amount: number, bankAccountId: string) =>
+  /** PUT /bills/:id/notes { notes }; blank clears it */
+  saveBillNotes: (billId: string, notes: string) =>
+    mock(() => {
+      guard("finance.entry_create");
+      return setBillNotes(billId, notes);
+    }),
+
+  /** POST /bills/:id/payments (creates a payment entry for approval); the payment's note is kept on that entry in the demo */
+  payBill: (billId: string, amount: number, bankAccountId: string, notes?: string) =>
     mock(() => {
       const v = guard("finance.entry_create");
+      const paymentNotes = cleanNote(notes);
       const b = billsTable().find((x) => x.id === billId);
       if (!b) notFound("Bill");
       const outstanding = num(b.total.amount) - num(b.paid.amount);
@@ -152,6 +195,7 @@ export const mockLedgerApi = {
         {
           date: new Date().toISOString(),
           description: `Payment for ${b.number}`,
+          notes: paymentNotes,
           currency: "PKR",
           exchangeRate: "1",
           source: "payment",
@@ -314,6 +358,13 @@ export const mockLedgerApi = {
       return e;
     }),
 
+  /** PUT /periods/:month/notes { notes }; allowed in any month status, a closed month included */
+  savePeriodNotes: (month: string, notes: string) =>
+    mock(() => {
+      guard("finance.entry_create");
+      return setPeriodNotes(month, notes);
+    }),
+
   /** POST /periods/:month/close (the finance person runs it) */
   runClose: (month: string) => mock(() => closeMonth(month, guard().employee.empId)),
 
@@ -329,8 +380,8 @@ export const mockLedgerApi = {
   /** GET /exchange-rates */
   rates: () => mock(() => (guard(), ratesTable())),
 
-  /** GET /projects */
-  projects: () => mock(() => projectsList(), { delay: 60 }),
+  /** GET /finance-projects (name is "CODE · Name" for the dropdowns; code, projectName, notes and active are for the Projects tab) */
+  projects: () => mock(() => projectsWithDetails(), { delay: 60 }),
 
   /** GET /settings/approval-limits */
   approvalLimits: () => mock(() => APPROVAL_LIMITS, { delay: 60 }),

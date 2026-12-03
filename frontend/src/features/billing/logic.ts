@@ -5,6 +5,7 @@ import { addDays, differenceInCalendarDays, startOfDay } from "date-fns";
 import type { BadgeTone } from "@/components/ui/badge";
 import { isLive } from "@/lib/api/http";
 import type { Currency, Money } from "@/types";
+import type { PreviewInvoice } from "./components/invoice-preview";
 import type {
   Invoice, InvoiceLine, InvoiceStatus, InvoiceType, PaymentMethod, ReminderRule, Subscription, SubscriptionCategory,
   SubscriptionPeriod, SubscriptionStatus, BillingPeriod,
@@ -36,6 +37,28 @@ export function invoiceTotals(lines: Pick<InvoiceLine, "qty" | "rate" | "taxRate
   const subtotal = round2(lines.reduce((s, l) => s + lineAmount(l), 0));
   const tax = round2(lines.reduce((s, l) => s + lineTax(l), 0));
   return { subtotal, tax, total: round2(subtotal + tax) };
+}
+
+/**
+ * What the invoice preview (the page the customer receives) is given. Only the customer-facing fields are copied: the team's
+ * internal note, the ledger details and everything else on the invoice never reach the preview.
+ */
+export function previewInvoiceOf(inv: Invoice): PreviewInvoice {
+  return {
+    number: inv.number,
+    type: inv.type,
+    period: inv.period,
+    issueDate: inv.issueDate,
+    dueDate: inv.dueDate,
+    currency: inv.currency,
+    notes: inv.notes,
+    status: inv.status,
+    lines: inv.lines.map((l) => ({ description: l.description, qty: l.qty, rate: l.rate, taxRate: l.taxRate })),
+    subtotal: Number(inv.subtotal.amount),
+    tax: Number(inv.tax.amount),
+    total: Number(inv.total.amount),
+    paid: Number(inv.paid.amount),
+  };
 }
 
 /** Due date = issue date + payment terms (calendar days). */

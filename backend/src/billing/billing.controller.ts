@@ -8,6 +8,7 @@ import {
   costMonthParamSchema,
   createBillingInvoiceSchema,
   dealHandoverListQuerySchema,
+  entityNotesSchema,
   issueInvoiceSchema,
   recordInvoicePaymentSchema,
   renewalDecisionSchema,
@@ -29,6 +30,7 @@ import { SubscriptionsService } from './subscriptions.service';
 class InvoiceListQueryDto extends createZodDto(billingInvoiceListQuerySchema) {}
 class CreateInvoiceDto extends createZodDto(createBillingInvoiceSchema) {}
 class UpdateInvoiceDto extends createZodDto(updateBillingInvoiceSchema) {}
+class InternalNotesDto extends createZodDto(entityNotesSchema) {}
 class IssueInvoiceDto extends createZodDto(issueInvoiceSchema) {}
 class CancelInvoiceDto extends createZodDto(cancelInvoiceSchema) {}
 class RecordPaymentDto extends createZodDto(recordInvoicePaymentSchema) {}
@@ -102,6 +104,13 @@ export class BillingController {
   @ApiOperation({ summary: 'Edit a draft' })
   update(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: UpdateInvoiceDto, @ClientInfo() client: RequestInfo) {
     return this.billing.updateInvoice(actor, id, body, client);
+  }
+
+  @Put('invoices/:id/internal-notes')
+  @RequirePermission(VIEW, MANAGE)
+  @ApiOperation({ summary: 'Save the private note of an invoice, in any state (blank clears it; for our team only, never sent to the customer; logged without the text)' })
+  internalNotes(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: InternalNotesDto, @ClientInfo() client: RequestInfo) {
+    return this.billing.setInternalNotes(actor, id, body.notes, client);
   }
 
   @Post('invoices/:id/issue')

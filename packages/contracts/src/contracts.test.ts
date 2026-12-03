@@ -6,6 +6,17 @@ import {
   createConversationSchema,
   createEntrySchema,
   updateEntrySchema,
+  createAccountSchema,
+  createBankAccountSchema,
+  createBillSchema,
+  createPartySchema,
+  createPaymentSchema,
+  createProjectSchema,
+  entityNotesSchema,
+  financeNoteSchema,
+  looksLikeCardNumber,
+  updatePartySchema,
+  updateProjectSchema,
   editMessageSchema,
   markSeqSchema,
   mentionedEmpIds,
@@ -1033,5 +1044,106 @@ describe('journal entry notes', () => {
     void _ignored;
     expect(updateEntrySchema.parse(edit).notes).toBe('Edited note');
     expect(updateEntrySchema.safeParse({ ...edit, notes: 'a'.repeat(2001) }).success).toBe(false);
+  });
+});
+
+describe('finance notes', () => {
+  const U = '3f0f8e1c-5b7a-4c1e-9a52-0a1b2c3d4e5f';
+  const V = '7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  const NL = String.fromCharCode(10);
+
+  describe('the shared rule', () => {
+    it('trims, keeps line breaks inside, and allows blank (blank clears)', () => {
+      expect(financeNoteSchema.parse('  One' + NL + 'Two  ')).toBe('One' + NL + 'Two');
+      expect(financeNoteSchema.parse('   ')).toBe('');
+      expect(financeNoteSchema.parse('')).toBe('');
+    });
+
+    it('allows 2000 characters after trimming and refuses 2001', () => {
+      expect(financeNoteSchema.safeParse('a'.repeat(2000)).success).toBe(true);
+      expect(financeNoteSchema.safeParse(`  ${'a'.repeat(2000)}  `).success).toBe(true);
+      expect(financeNoteSchema.safeParse('a'.repeat(2001)).success).toBe(false);
+    });
+
+    it('refuses a payment card number anywhere in the text, but not other long numbers', () => {
+      expect(financeNoteSchema.safeParse('Customer paid by card 4111 1111 1111 1111 today').success).toBe(false);
+      expect(financeNoteSchema.safeParse('4111-1111-1111-1111').success).toBe(false);
+      expect(financeNoteSchema.safeParse('Transfer TT-778899 on 2026-11-18, invoice 20261118001').success).toBe(true);
+      expect(financeNoteSchema.safeParse('Account PK36SCBL0000001123456702').success).toBe(true);
+    });
+
+    it('still finds card numbers after the check moved to its own file', () => {
+      expect(looksLikeCardNumber('4111111111111111')).toBe(true);
+      expect(looksLikeCardNumber('4111111111111112')).toBe(false);
+      expect(containsCardNumber('Card 4111 1111 1111 1111')).toBe(true);
+    });
+
+    it('must be text', () => {
+      for (const notes of [5, true, ['a'], { a: 1 }, null, undefined]) expect(financeNoteSchema.safeParse(notes).success, JSON.stringify(notes)).toBe(false);
+    });
+  });
+
+  describe('the "save the note" body', () => {
+    it('takes only a note (blank clears) and nothing else', () => {
+      expect(entityNotesSchema.safeParse({ notes: 'Paid late, agreed with the client' }).success).toBe(true);
+      expect(entityNotesSchema.safeParse({ notes: '' }).success).toBe(true);
+      expect(entityNotesSchema.safeParse({}).success).toBe(false);
+      expect(entityNotesSchema.safeParse({ notes: 'x', total: '5' }).success).toBe(false);
+      expect(entityNotesSchema.safeParse({ notes: 'a'.repeat(2001) }).success).toBe(false);
+    });
+  });
+
+  describe('every record that gets a Notes box accepts it when created', () => {
+    const cases: Array<[string, { parse: (v: unknown) => any; safeParse: (v: unknown) => { success: boolean } }, Record<string, unknown>]> = [
+      ['account', createAccountSchema, { code: '5400', name: 'Hosting', group: 'expense' }],
+      ['bank account', createBankAccountSchema, { code: '1010', name: 'Main bank', currency: 'PKR', bankName: 'Example Bank', accountNumber: 'PK36SCBL0000001123456702' }],
+      ['client or vendor', createPartySchema, { kind: 'vendor', name: 'Example Hosting' }],
+      ['project', createProjectSchema, { code: 'ACME-WEB', name: 'Acme website' }],
+      ['bill', createBillSchema, { partyId: U, billDate: '2026-12-01', dueDate: '2026-12-15', accountId: V, description: 'Hosting', total: '100.00' }],
+      ['payment', createPaymentSchema, { direction: 'made', partyId: U, bankAccountId: V, paymentDate: '2026-12-01', amount: '100.00' }],
+    ];
+    for (const [name, schema, base] of cases) {
+      it(`${name}: optional, trimmed, 2000 at most, no card number`, () => {
+        expect(schema.safeParse(base).success, 'without a note').toBe(true);
+        expect(schema.parse({ ...base, notes: '  Pays monthly  ' }).notes).toBe('Pays monthly');
+        expect(schema.safeParse({ ...base, notes: 'a'.repeat(2001) }).success).toBe(false);
+        expect(schema.safeParse({ ...base, notes: 'Card 4111 1111 1111 1111' }).success).toBe(false);
+      });
+    }
+  });
+
+  describe('changing a client, vendor or project', () => {
+    it('takes a note (blank clears) and leaves it alone when it is not sent', () => {
+      expect(updatePartySchema.parse({ notes: 'Net 30' }).notes).toBe('Net 30');
+      expect(updatePartySchema.parse({ notes: '' }).notes).toBe('');
+      expect(updatePartySchema.parse({ name: 'New name' }).notes).toBeUndefined();
+      // an edit never adds a currency of its own: a USD client or vendor must stay USD when only the name or the note changes
+      expect('currency' in updatePartySchema.parse({ name: 'New name' })).toBe(false);
+      expect('currency' in updatePartySchema.parse({ notes: 'Net 30' })).toBe(false);
+      expect(updatePartySchema.parse({ currency: 'USD' }).currency).toBe('USD');
+      expect(updateProjectSchema.parse({ notes: 'Fixed price' }).notes).toBe('Fixed price');
+      expect(updateProjectSchema.parse({ archived: true }).notes).toBeUndefined();
+      expect(updatePartySchema.safeParse({ notes: 'a'.repeat(2001) }).success).toBe(false);
+      expect(updateProjectSchema.safeParse({ notes: 'Card 4111 1111 1111 1111' }).success).toBe(false);
+    });
+  });
+
+  describe('invoices: the private note and the payment note', () => {
+    const base = { requestKey: U, partyId: V, issueDate: '2026-12-01', termsDays: 14, lines: [{ description: 'Build', quantity: '1', unitPrice: '100.00' }] };
+    it('has an internal note next to the customer note, trimmed and limited', () => {
+      const r = createBillingInvoiceSchema.parse({ ...base, notes: 'Thank you', internalNotes: '  Customer asked to pay in two parts  ' });
+      expect(r.notes).toBe('Thank you');
+      expect(r.internalNotes).toBe('Customer asked to pay in two parts');
+      expect(createBillingInvoiceSchema.parse(base).internalNotes).toBeUndefined();
+      expect(createBillingInvoiceSchema.safeParse({ ...base, internalNotes: 'a'.repeat(2001) }).success).toBe(false);
+      expect(createBillingInvoiceSchema.safeParse({ ...base, internalNotes: 'Card 4111 1111 1111 1111' }).success).toBe(false);
+    });
+
+    it('a payment can carry a note, with the same rules', () => {
+      const p = { requestKey: U, bankAccountId: V, date: '2026-12-01', amount: '10.00', method: 'bank_transfer' };
+      expect(recordInvoicePaymentSchema.parse({ ...p, notes: ' Part payment ' }).notes).toBe('Part payment');
+      expect(recordInvoicePaymentSchema.safeParse({ ...p, notes: 'Card 4111 1111 1111 1111' }).success).toBe(false);
+      expect(recordInvoicePaymentSchema.safeParse({ ...p, notes: 'a'.repeat(2001) }).success).toBe(false);
+    });
   });
 });

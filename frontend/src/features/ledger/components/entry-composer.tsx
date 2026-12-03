@@ -6,16 +6,18 @@ import { CornerDownLeft, Lock, Paperclip, Plus, Send, Trash2, X } from "lucide-r
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
+import { SegmentedControl } from "@/components/ui/controls";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { Tip } from "@/components/ui/overlays";
+import { SelectWithAdd } from "@/components/ui/select-with-add";
 import { RequireAccess } from "@/components/shared/can";
 import { EmployeeSelect } from "@/components/shared/pickers";
 import { ListSkeleton } from "@/components/shared/states";
 import { FileCard } from "@/components/shared/timeline";
 import { useLookup } from "@/hooks/use-directory";
-import { useViewer } from "@/lib/auth/viewer";
+import { useCan, useViewer } from "@/lib/auth/viewer";
 import { isLive } from "@/lib/api/http";
 import { formatMonthKey } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
@@ -23,11 +25,12 @@ import { useUi } from "@/lib/ui-store";
 import { cn, uid } from "@/lib/utils";
 import type { Attachment, Currency } from "@/types";
 import { useAccounts, useEntry, useFinanceProjects, useParties, usePeriods, useRates, useSaveEntry } from "../hooks";
-import type { JournalEntry } from "../types";
+import type { JournalEntry, Party } from "../types";
 import { approverFor, balanceCheck, ceoNotified, CEO_NOTIFY_ABOVE, DIRECTOR_MADE_IT, monthKeyOf, num, round2, touchesCapitalOrLoan } from "../logic";
 import { AccountPicker } from "./account-picker";
 import { BalanceMeter } from "./balance-meter";
 import { ApprovalChip } from "./ledger-bits";
+import { QuickAddPartyDialog, QuickAddProjectDialog } from "./quick-add";
 
 interface DraftLine {
   key: string;
@@ -79,6 +82,10 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
   const rates = useRates();
   const save = useSaveEntry();
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed);
+  const canAdd = useCan("finance.entry_create");
+  // "+ Add new…" in the project list, and in a line's client or vendor list (the kind is asked first: kind null = not chosen yet).
+  const [addingProject, setAddingProject] = React.useState(false);
+  const [addingParty, setAddingParty] = React.useState<{ lineKey: string; kind: Party["kind"] | null } | null>(null);
 
   // A loaded draft initialises the form once (the component is keyed by the draft id).
   const [date, setDate] = React.useState(() => (draft ? toYmd(draft.date) : todayYmd()));
@@ -216,14 +223,14 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
             <Input id="je-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Annual hosting prepayment" />
           </Field>
           <Field label="Project or client" htmlFor="je-project" hint="Optional: shows profit by project">
-            <NativeSelect id="je-project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <SelectWithAdd id="je-project" value={projectId} onChange={(e) => setProjectId(e.target.value)} onAdd={() => setAddingProject(true)} canAdd={canAdd}>
               <option value="">No project</option>
               {(projects.data ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
-            </NativeSelect>
+            </SelectWithAdd>
           </Field>
           <Field label="Currency">
             <SegmentedControl value={currency} onChange={setCurrency} options={[{ value: "PKR", label: "PKR" }, { value: "USD", label: "USD" }]} ariaLabel="Currency" />
@@ -267,7 +274,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
                   <Input value={l.description} onChange={(e) => update(l.key, { description: e.target.value })} onKeyDown={onEnter} placeholder="Optional" aria-label={`Line ${i + 1} description`} className="sm:col-span-2 xl:col-span-1" />
                   <Input inputMode="decimal" value={l.debit} onChange={(e) => update(l.key, { debit: e.target.value.replace(/[^\d.]/g, "") })} onKeyDown={onEnter} placeholder="Debit" aria-label={`Line ${i + 1} debit`} className="text-right font-mono" />
                   <Input inputMode="decimal" value={l.credit} onChange={(e) => update(l.key, { credit: e.target.value.replace(/[^\d.]/g, "") })} onKeyDown={onEnter} placeholder="Credit" aria-label={`Line ${i + 1} credit`} className="text-right font-mono" />
-                  <NativeSelect value={l.partyId} onChange={(e) => update(l.key, { partyId: e.target.value })} aria-label={`Line ${i + 1} client or vendor`}>
+                  <SelectWithAdd value={l.partyId} onChange={(e) => update(l.key, { partyId: e.target.value })} onAdd={() => setAddingParty({ lineKey: l.key, kind: null })} canAdd={canAdd} aria-label={`Line ${i + 1} client or vendor`}>
                     <option value="">No client or vendor</option>
                     <optgroup label="Clients">
                       {(parties.data ?? []).filter((p) => p.kind === "client").map((p) => (
@@ -283,7 +290,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
                         </option>
                       ))}
                     </optgroup>
-                  </NativeSelect>
+                  </SelectWithAdd>
                   <EmployeeSelect value={l.empId} onChange={(v) => update(l.key, { empId: v })} placeholder="No employee" />
                   <Tip content="Remove line">
                     <Button size="icon-sm" variant="ghost" onClick={() => setLines((ls) => (ls.length > 2 ? ls.filter((x) => x.key !== l.key) : ls.map((x) => (x.key === l.key ? blank() : x))))} aria-label={`Remove line ${i + 1}`} className="justify-self-end">
@@ -385,6 +392,39 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
           </div>
         </div>
       </div>
+
+      {addingProject && <QuickAddProjectDialog onCreated={(project) => setProjectId(project.id)} onClose={() => setAddingProject(false)} />}
+      {addingParty && addingParty.kind === null && <PartyKindDialog onChoose={(kind) => setAddingParty({ lineKey: addingParty.lineKey, kind })} onClose={() => setAddingParty(null)} />}
+      {addingParty && addingParty.kind !== null && (
+        <QuickAddPartyDialog kind={addingParty.kind} onCreated={(party) => update(addingParty.lineKey, { partyId: party.id })} onClose={() => setAddingParty(null)} />
+      )}
     </>
+  );
+}
+
+/** The small first step of "+ Add new…" on a line: a line can take a client or a vendor, so ask which one to add. */
+function PartyKindDialog({ onChoose, onClose }: { onChoose: (kind: Party["kind"]) => void; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent size="sm">
+        <DialogHeader>
+          <DialogTitle>Add a client or a vendor</DialogTitle>
+          <DialogDescription>Which one do you want to add to this line?</DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          <Button type="button" variant="outline" onClick={() => onChoose("client")}>
+            Client
+          </Button>
+          <Button type="button" variant="outline" onClick={() => onChoose("vendor")}>
+            Vendor
+          </Button>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

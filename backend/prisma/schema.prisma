@@ -2299,6 +2299,8 @@ model LedgerAccount {
   isOci                 Boolean      @default(false) @map("is_oci")
   /// A system role used by automatic postings, e.g. salary_expense, salary_payable, tax_payable, employee_advances.
   systemRole            String?      @unique @map("system_role")
+  /// A longer note (up to 2000 characters, checked by the database too). Bank accounts are ledger accounts: their note is here.
+  notes                 String?
   archivedAt            DateTime?    @map("archived_at") @db.Timestamptz(3)
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   createdBy             String?      @map("created_by") @db.Uuid
@@ -2340,6 +2342,8 @@ model Party {
   country    String?
   address    String?
   currency   Currency  @default(PKR)
+  /// A longer note (up to 2000 characters, checked by the database too), for example payment terms or contacts.
+  notes      String?
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   createdBy  String?   @map("created_by") @db.Uuid
@@ -2363,6 +2367,8 @@ model FinanceProject {
   id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code       String    @unique
   name       String
+  /// A longer note (up to 2000 characters, checked by the database too).
+  notes      String?
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   createdBy  String?   @map("created_by") @db.Uuid
@@ -2393,6 +2399,8 @@ model FinancePeriod {
   month            String              @id
   status           FinancePeriodStatus @default(open)
   checklist        Json?
+  /// A longer note about the month and its close (up to 2000 characters, checked by the database too).
+  notes            String?
   closeRequestedBy String?             @map("close_requested_by") @db.Uuid
   closeRequestedAt DateTime?           @map("close_requested_at") @db.Timestamptz(3)
   closedBy         String?             @map("closed_by") @db.Uuid
@@ -2529,7 +2537,10 @@ model Invoice {
   exchangeRate   Decimal   @default(1) @map("exchange_rate") @db.Decimal(18, 6)
   total          Decimal   @db.Decimal(14, 2)
   projectId      String?   @map("project_id") @db.Uuid
+  /// Shown to the customer on the invoice.
   notes          String?
+  /// For our team only: never on the invoice, the customer email or the invoice document (up to 2000 characters).
+  internalNotes  String?   @map("internal_notes")
   journalEntryId String?   @unique @map("journal_entry_id") @db.Uuid
   cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2615,6 +2626,8 @@ model Bill {
   accountId      String    @map("account_id") @db.Uuid
   projectId      String?   @map("project_id") @db.Uuid
   description    String
+  /// A longer note (up to 2000 characters, checked by the database too). Not accounting data: it can be changed any time.
+  notes          String?
   journalEntryId String?   @unique @map("journal_entry_id") @db.Uuid
   cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2642,6 +2655,8 @@ model Payment {
   amount         Decimal          @db.Decimal(14, 2)
   method         String?
   reference      String?
+  /// A longer note (up to 2000 characters, checked by the database too). Not accounting data: it can be changed any time.
+  notes          String?
   journalEntryId String?          @unique @map("journal_entry_id") @db.Uuid
   /// M13: the client's retry key, so recording the same payment twice never makes a second one.
   requestKey     String?          @unique @map("request_key")

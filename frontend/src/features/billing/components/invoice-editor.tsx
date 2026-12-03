@@ -11,15 +11,19 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox, NativeSelect, SegmentedControl } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
+import { SelectWithAdd } from "@/components/ui/select-with-add";
 import { PageHeader } from "@/components/layout/page-header";
 import { RequireAccess } from "@/components/shared/can";
+import { NotesField } from "@/components/shared/notes-field";
 import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
+import { useCan } from "@/lib/auth/viewer";
 import { formatDate, isoDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useCreateInvoice, useCustomerList } from "../hooks";
 import { DEFAULT_REMINDERS, dueDateFrom, invoiceTotals, lineAmount, reminderLabel, reminderSchedule } from "../logic";
-import type { NewInvoiceInput } from "../types";
+import type { Customer, NewInvoiceInput } from "../types";
+import { NewCustomerDialog } from "./billing-settings";
 import { InvoicePreview } from "./invoice-preview";
 
 const amount = z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Enter an amount, e.g. 1500 or 1500.50");
@@ -46,6 +50,7 @@ const schema = z
       .min(1, "Add at least one line"),
     reminders: z.array(z.number()),
     notes: z.string(),
+    internalNotes: z.string(),
   })
   .refine((v) => v.type === "one_time" || !v.periodEnd || v.periodEnd >= v.periodStart, { path: ["periodEnd"], message: "The end must be after the start" });
 
@@ -69,6 +74,11 @@ function InvoiceEditorForm() {
   const router = useRouter();
   const customers = useCustomerList();
   const create = useCreateInvoice();
+  // The server needs both to add a client (a finance client with its billing details): show the choice only to people who have both.
+  const canManageBilling = useCan("billing.manage");
+  const canCreateClients = useCan("finance.entry_create");
+  const canAddCustomer = canManageBilling && canCreateClients;
+  const [addingCustomer, setAddingCustomer] = React.useState(false);
   const [sending, setSending] = React.useState<"draft" | "send" | null>(null);
   const today = isoDay(new Date());
   // One key per form: sending it again (a retry, a double click) returns the same draft instead of a second invoice.
@@ -88,6 +98,7 @@ function InvoiceEditorForm() {
       lines: [{ description: "", qty: "1", rate: "", taxRate: LIVE ? "0" : "15" }],
       reminders: DEFAULT_REMINDERS.map((r) => r.offsetDays),
       notes: "",
+      internalNotes: "",
     },
   });
   const { register, control, handleSubmit, setValue, formState } = form;
@@ -102,14 +113,16 @@ function InvoiceEditorForm() {
   const totals = invoiceTotals(lines);
   const schedule = due ? reminderSchedule(due, (v.reminders ?? []).map((offsetDays) => ({ offsetDays }))) : [];
 
-  const onCustomer = (id: string) => {
-    setValue("customerId", id, { shouldValidate: true });
-    const c = customers.data?.find((x) => x.id === id);
-    if (!c) return;
+  const applyCustomer = (c: Customer) => {
     setValue("currency", c.currency);
     setValue("termsDays", String(c.termsDays));
     // Mock data only: Sindh sales tax on services for local customers; exports are zero-rated. Live has no tax (D13).
     if (!LIVE) (form.getValues("lines") ?? []).forEach((_, i) => setValue(`lines.${i}.taxRate`, c.currency === "PKR" ? "15" : "0"));
+  };
+  const onCustomer = (id: string) => {
+    setValue("customerId", id, { shouldValidate: true });
+    const c = customers.data?.find((x) => x.id === id);
+    if (c) applyCustomer(c);
   };
 
   const submit = (send: boolean) =>
@@ -127,6 +140,7 @@ function InvoiceEditorForm() {
         lines: values.lines.map((l) => ({ description: l.description.trim(), qty: Number(l.qty), rate: Number(l.rate).toFixed(2), taxRate: Number(l.taxRate) || undefined })),
         reminders: values.reminders.map((offsetDays) => ({ offsetDays })),
         notes: values.notes.trim() || undefined,
+        internalNotes: values.internalNotes.trim() || undefined,
         requestKey,
       };
       try {
@@ -173,14 +187,14 @@ function InvoiceEditorForm() {
             </CardHeader>
             <CardContent className="grid gap-4">
               <Field label="Customer" htmlFor="customerId" required error={errors.customerId?.message}>
-                <NativeSelect id="customerId" value={v.customerId} onChange={(e) => onCustomer(e.target.value)} aria-invalid={!!errors.customerId || undefined}>
+                <SelectWithAdd id="customerId" value={v.customerId} onChange={(e) => onCustomer(e.target.value)} onAdd={() => setAddingCustomer(true)} canAdd={canAddCustomer} aria-invalid={!!errors.customerId || undefined}>
                   <option value="">Choose a customer</option>
                   {customers.data?.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} · {c.currency}
                     </option>
                   ))}
-                </NativeSelect>
+                </SelectWithAdd>
               </Field>
               <Field label="Type">
                 <SegmentedControl
@@ -319,10 +333,19 @@ function InvoiceEditorForm() {
           </Card>
 
           <Card>
-            <CardContent className="pt-5">
+            <CardContent className="grid gap-4 pt-5">
               <Field label="Note on the invoice (optional)" htmlFor="notes" hint="Shown to the customer under the payment details.">
                 <Textarea id="notes" rows={2} placeholder="Thank you for your business." {...register("notes")} />
               </Field>
+              <NotesField
+                id="internalNotes"
+                label="Internal note (optional)"
+                hint="Only your team sees this. It is never printed on the invoice or sent to the customer."
+                value={v.internalNotes ?? ""}
+                onChange={(text) => setValue("internalNotes", text)}
+                placeholder="For example: We agreed a 5% discount by phone. Follow up on the 20th if unpaid."
+                rows={2}
+              />
             </CardContent>
           </Card>
         </form>
@@ -348,6 +371,17 @@ function InvoiceEditorForm() {
           />
         </div>
       </div>
+
+      {addingCustomer && (
+        <NewCustomerDialog
+          onClose={() => setAddingCustomer(false)}
+          onCreated={(c) => {
+            // The client lists were refreshed before this runs, so the new client is in the dropdown and can be selected.
+            setValue("customerId", c.id, { shouldValidate: true });
+            applyCustomer(c);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -196,6 +196,7 @@ export class BillingService {
         sourceDealOwnerEmpId: r.sourceDealOwnerId ? (emp.get(r.sourceDealOwnerId) ?? null) : null,
         projectId: r.projectId,
         notes: r.notes,
+        internalNotes: r.internalNotes,
         lines: r.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, quantity: dec(l.quantity).toFixed(2), unitPrice: money(l.unitPrice), amount: money(l.amount), accountId: l.accountId, accountCode: code.get(l.accountId) ?? '' })),
       };
     });
@@ -304,6 +305,9 @@ export class BillingService {
             },
             client,
           );
+          // The private note (for our team only) is saved beside the draft; the draft code itself never sees it.
+          const internalNotes = dto.internalNotes?.trim() || null;
+          if (internalNotes) await tx.invoice.update({ where: { id: draft.id }, data: { internalNotes } });
           return draft.id;
         }),
       );
@@ -339,9 +343,28 @@ export class BillingService {
           },
           client,
         );
+        // Not given = the private note stays; blank = it is cleared (the draft edit above replaces the customer note).
+        if (dto.internalNotes !== undefined) await tx.invoice.update({ where: { id }, data: { internalNotes: dto.internalNotes.trim() || null } });
       }),
     );
     return this.invoiceDetail(id);
+  }
+
+  /**
+   * The private note of an invoice, for our team only (never on the invoice, its document or any email to the customer).
+   * Works for an invoice in ANY state, issued, paid or cancelled too: the database rule that protects an issued invoice
+   * lists the columns it guards and this note is not one of them. Nothing else changes. The log says only that it changed.
+   */
+  async setInternalNotes(actor: Actor, id: string, notes: string, client: RequestInfo): Promise<BillingInvoiceView> {
+    const text = notes.trim() || null;
+    await this.prisma.$transaction(async (tx) => {
+      const inv = await tx.invoice.findUnique({ where: { id }, select: { number: true } });
+      if (!inv) throw notFound('Invoice');
+      await tx.invoice.update({ where: { id }, data: { internalNotes: text } });
+      await this.audit.record({ actorId: actor.id, action: 'billing.invoice.internal_notes_updated', targetType: 'invoice', targetId: inv.number, details: { cleared: text === null }, ...client }, tx);
+    });
+    const row = await this.prisma.invoice.findUniqueOrThrow({ where: { id }, include: invoiceInclude });
+    return (await this.views([row]))[0];
   }
 
   /**
@@ -486,6 +509,7 @@ export class BillingService {
         exchangeRate: dto.exchangeRate,
         method: dto.method,
         reference: dto.reference,
+        notes: dto.notes,
         projectId: inv.projectId ?? undefined,
         allocations: [{ invoiceId: id, amount: dto.amount }],
         requestKey: dto.requestKey,
@@ -539,6 +563,7 @@ export class BillingService {
         amount: money(r.amount),
         method: r.payment.method,
         reference: r.payment.reference,
+        notes: r.payment.notes,
         bankAccountName: bank.get(r.payment.bankAccountId) ?? '',
         entryNumber: e?.number ?? null,
         entryStatus: e?.status ?? null,
@@ -937,8 +962,12 @@ export class BillingService {
   }
 }
 
-/** Values are escaped. Company details come from the billing settings; a detail that is not set is left out. */
-export function renderInvoiceHtml(inv: BillingInvoiceView, customer: BillingCustomerView, s: BillingSettings): string {
+/**
+ * Values are escaped. Company details come from the billing settings; a detail that is not set is left out. This page is
+ * also the body of the email to the client, so the private note of the invoice (internalNotes) is left out of the type:
+ * it cannot be printed here.
+ */
+export function renderInvoiceHtml(inv: Omit<BillingInvoiceView, 'internalNotes'>, customer: BillingCustomerView, s: BillingSettings): string {
   const esc = (v: string | null | undefined) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
   const c = s.company;
   const companyLines = [c.address, c.email, c.phone, c.taxNumbers].filter((x): x is string => !!x).map(esc).join('<br>');

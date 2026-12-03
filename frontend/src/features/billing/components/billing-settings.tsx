@@ -19,6 +19,7 @@ import { useCan } from "@/lib/auth/viewer";
 import { formatDateTime } from "@/lib/dates";
 import { useBillingSettings, useCreateCustomer, useSaveBillingSettings } from "../hooks";
 import { reminderLabel } from "../logic";
+import type { Customer } from "../types";
 
 const COMPANY_FIELDS: Array<{ key: keyof BillingSettings["company"]; label: string; multiline?: boolean; hint?: string; placeholder?: string }> = [
   { key: "legalName", label: "Legal name", hint: "Printed at the top of every invoice.", placeholder: "For example: Northwind Digital (Pvt) Ltd" },
@@ -158,8 +159,11 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
   );
 }
 
-/** A new client (a Module 9 client with its billing details). */
-export function NewCustomerDialog({ onClose }: { onClose: () => void }) {
+/**
+ * A new client (a Module 9 client with its billing details). `onCreated` gets the saved client once the client lists show it
+ * (the save refreshes them first), so a form can select it right away.
+ */
+export function NewCustomerDialog({ onClose, onCreated }: { onClose: () => void; onCreated?: (customer: Customer) => void }) {
   const create = useCreateCustomer();
   const [v, setV] = React.useState({ name: "", contactName: "", email: "", country: "", address: "", taxId: "", termsDays: "14", currency: "PKR" as "PKR" | "USD" });
   const ok = v.name.trim().length > 1 && /^\d{1,3}$/.test(v.termsDays) && (!v.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email));
@@ -168,6 +172,7 @@ export function NewCustomerDialog({ onClose }: { onClose: () => void }) {
     try {
       const c = await create.mutateAsync({ name: v.name.trim(), contactName: v.contactName.trim(), email: v.email.trim(), country: v.country.trim(), address: v.address.trim(), taxId: v.taxId.trim(), termsDays: Number(v.termsDays), currency: v.currency });
       toast.success(`${c.name} added`);
+      onCreated?.(c);
       onClose();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");

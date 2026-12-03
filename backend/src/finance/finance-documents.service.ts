@@ -93,7 +93,7 @@ export class FinanceDocumentsService {
 
   async createInvoice(
     actor: Actor,
-    dto: { partyId: string; issueDate: string; dueDate: string; currency: Currency; exchangeRate?: string; projectId?: string; notes?: string; lines: Array<{ description: string; quantity: string; unitPrice: string; accountId?: string; accountCode?: string }> },
+    dto: { partyId: string; issueDate: string; dueDate: string; currency: Currency; exchangeRate?: string; projectId?: string; notes?: string; internalNotes?: string; lines: Array<{ description: string; quantity: string; unitPrice: string; accountId?: string; accountCode?: string }> },
     client: RequestInfo,
   ): Promise<InvoiceView> {
     const ctx = { actorId: actor.id, ...client };
@@ -122,6 +122,7 @@ export class FinanceDocumentsService {
             total,
             projectId: dto.projectId ?? null,
             notes: dto.notes ?? null,
+            internalNotes: dto.internalNotes?.trim() || null,
             createdBy: actor.id,
             updatedBy: actor.id,
             lines: { create: lines.map((l, i) => ({ lineNo: i + 1, ...l })) },
@@ -189,6 +190,7 @@ export class FinanceDocumentsService {
         status: LedgerQueryService.documentStatus(dec(r.total), a.paid),
         projectId: r.projectId,
         notes: r.notes,
+        internalNotes: r.internalNotes,
         entryId: r.journalEntryId,
         entryNumber: e?.number ?? null,
         entryStatus: e?.status ?? null,
@@ -197,9 +199,12 @@ export class FinanceDocumentsService {
     });
   }
 
-  /** A printable HTML invoice (no PDF library is approved yet: decision D15). Values are escaped. */
+  /**
+   * A printable HTML invoice (no PDF library is approved yet: decision D15). Values are escaped. The private note of the
+   * invoice (internalNotes) is for our team only: it is left out of the type below, so this page cannot print it.
+   */
   async invoiceDocument(actor: Actor, id: string, client: RequestInfo): Promise<string> {
-    const inv = await this.invoice(id);
+    const inv: Omit<InvoiceView, 'internalNotes'> = await this.invoice(id);
     const party = await this.prisma.party.findUniqueOrThrow({ where: { id: inv.partyId } });
     await this.audit.record({ actorId: actor.id, action: 'finance.invoice.document_viewed', targetType: 'invoice', targetId: inv.number, ...client });
     const esc = (s: string | null | undefined) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -225,7 +230,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
 
   async createBill(
     actor: Actor,
-    dto: { partyId: string; billDate: string; dueDate: string; currency: Currency; exchangeRate?: string; accountId?: string; accountCode?: string; projectId?: string; description: string; vendorRef?: string; total: string },
+    dto: { partyId: string; billDate: string; dueDate: string; currency: Currency; exchangeRate?: string; accountId?: string; accountCode?: string; projectId?: string; description: string; notes?: string; vendorRef?: string; total: string },
     client: RequestInfo,
   ): Promise<BillView> {
     const ctx = { actorId: actor.id, ...client };
@@ -249,6 +254,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
             accountId: account.id,
             projectId: dto.projectId ?? null,
             description: dto.description.trim(),
+            notes: dto.notes?.trim() || null,
             createdBy: actor.id,
             updatedBy: actor.id,
           },
@@ -297,6 +303,21 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
     return (await this.billViews([row]))[0];
   }
 
+  /**
+   * Saves, changes or clears (blank) the note of a bill. A note is not accounting data: it changes nothing else (amounts,
+   * dates, status and ledger entry stay as they are) and can be changed at any time. The log says only that it changed.
+   */
+  async setBillNotes(actor: Actor, id: string, notes: string, client: RequestInfo): Promise<BillView> {
+    const text = notes.trim() || null;
+    await this.prisma.$transaction(async (tx) => {
+      const bill = await tx.bill.findUnique({ where: { id }, select: { number: true } });
+      if (!bill) throw notFound('Bill');
+      await tx.bill.update({ where: { id }, data: { notes: text } });
+      await this.audit.record({ actorId: actor.id, action: 'finance.bill.notes_updated', targetType: 'bill', targetId: bill.number, details: { cleared: text === null }, ...client }, tx);
+    });
+    return this.bill(id);
+  }
+
   private async billViews(rows: Array<Prisma.BillGetPayload<{ include: { party: { select: { name: true } }; receipts: true } }>>): Promise<BillView[]> {
     const [alloc, entries, accounts] = await Promise.all([
       this.ledger.allocationTotals('bill', rows.map((r) => r.id)),
@@ -326,6 +347,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
         accountCode: code.get(r.accountId) ?? '',
         projectId: r.projectId,
         description: r.description,
+        notes: r.notes,
         entryId: r.journalEntryId,
         entryNumber: e?.number ?? null,
         entryStatus: e?.status ?? null,
@@ -392,7 +414,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
 
   async createPayment(
     actor: Actor,
-    dto: { direction: 'received' | 'made'; partyId: string; bankAccountId: string; paymentDate: string; amount: string; exchangeRate?: string; method?: string; reference?: string; projectId?: string; allocations: Array<{ invoiceId?: string; billId?: string; amount: string }>; requestKey?: string },
+    dto: { direction: 'received' | 'made'; partyId: string; bankAccountId: string; paymentDate: string; amount: string; exchangeRate?: string; method?: string; reference?: string; notes?: string; projectId?: string; allocations: Array<{ invoiceId?: string; billId?: string; amount: string }>; requestKey?: string },
     client: RequestInfo,
   ): Promise<PaymentView> {
     const ctx = { actorId: actor.id, ...client };
@@ -453,6 +475,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
               amount,
               method: dto.method ?? null,
               reference: dto.reference ?? null,
+              notes: dto.notes?.trim() || null,
               requestKey: dto.requestKey ?? null,
               createdBy: actor.id,
               allocations: { create: [...perDoc.entries()].map(([docId, a]) => (received ? { invoiceId: docId, amount: a } : { billId: docId, amount: a })) },
@@ -528,11 +551,23 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
       amount: money(p.amount),
       method: p.method,
       reference: p.reference,
+      notes: p.notes,
       entryId: p.journalEntryId,
       entryNumber: e?.number ?? null,
       entryStatus: e?.status ?? null,
       allocations: p.allocations.map((a) => ({ invoiceId: a.invoiceId, billId: a.billId, documentNumber: a.invoice?.number ?? a.bill?.number ?? '', amount: money(a.amount) })),
     };
+  }
+
+  /** Saves, changes or clears (blank) the note of a payment. Same rules as the note of a bill: nothing else changes. */
+  async setPaymentNotes(actor: Actor, id: string, notes: string, client: RequestInfo): Promise<PaymentView> {
+    const text = notes.trim() || null;
+    await this.prisma.$transaction(async (tx) => {
+      if (!(await tx.payment.findUnique({ where: { id }, select: { id: true } }))) throw notFound('Payment');
+      await tx.payment.update({ where: { id }, data: { notes: text } });
+      await this.audit.record({ actorId: actor.id, action: 'finance.payment.notes_updated', targetType: 'payment', targetId: id, details: { cleared: text === null }, ...client }, tx);
+    });
+    return this.payment(id);
   }
 
   // ------------------------------------------------------------------------------------------------ transfers

@@ -480,6 +480,22 @@ Module 10's `/reports`.
 | `GET /ledger/reports/{trial-balance, general-ledger, ar-aging, ap-due, profit-by-project, profit-by-client}` | `finance.view` | |
 | `GET /ledger/export?from&to` | `finance.export` + "confirm again" | CSV with a watermark line; formula injection blocked; audited |
 
+### Notes on finance records
+
+Every finance record can carry a free-text **note**: up to 2000 characters, trimmed, blank = none, and a payment card number is refused (`400`). The database checks the length too (`<table>_notes_length`). A note is not accounting data: it never changes an amount, a status, a ledger entry or a history event, and it is logged in the audit log without its text (`{ cleared }` only). The journal entry note is the exception: it is set with the entry and changed only while the entry is a draft (see above).
+
+| Record | Set when created | Changed later | Shown as |
+|---|---|---|---|
+| Client or vendor | `notes` on `POST /parties` | `notes` on `PATCH /parties/:id` (omitted = unchanged, blank = clear) | `PartyView.notes` |
+| Project | `notes` on `POST /finance-projects` | `notes` on `PATCH /finance-projects/:id` | `FinanceProjectView.notes` |
+| Ledger account, bank account | `notes` on `POST /accounts`, `POST /bank-accounts` | `PUT /accounts/:id/notes {notes}` (a bank account is a ledger account; no reason or "confirm again") | `AccountView.notes`, `BankAccountView.notes` |
+| Bill | `notes` on `POST /bills` | `PUT /bills/:id/notes {notes}` | `BillView.notes` |
+| Payment | `notes` on `POST /payments` and on `POST /billing/invoices/:id/payments` | `PUT /payments/:id/notes {notes}` | `PaymentView.notes`, `BillingPaymentView.notes` |
+| Month | none | `PUT /periods/:month/notes {notes}`, any month status (a month without a row gets one, status open, no event) | `PeriodView.notes` |
+| Invoice (private) | `internalNotes` on `POST /billing/invoices`, `POST /invoices` | `internalNotes` on `PATCH /billing/invoices/:id` (draft), `PUT /billing/invoices/:id/internal-notes {notes}` for any status | `BillingInvoiceView.internalNotes`, `InvoiceView.internalNotes` |
+
+Permissions are the ones that create the record (`finance.entry_create`; `finance.close` for a month; `billing.manage` for the invoice note); a person without them gets `404` like on every finance route. **The invoice's private note is for our team only**: it is never in the invoice document, the invoice or reminder emails, or the exports (the document renderers cannot even receive the field). The invoice's customer-facing `notes` field is unchanged. A recurring rule has no private note: invoices the daily job creates later start without one.
+
 ## Cycle 3 foundation: notifications and module settings
 
 | Endpoint | Who | Notes |

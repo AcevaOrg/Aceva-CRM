@@ -13,12 +13,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Tip } from "@/components/ui/overlays";
+import { SelectWithAdd } from "@/components/ui/select-with-add";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Can, RequireAccess } from "@/components/shared/can";
 import { DeadlineChip, StatusBadge, statusMap } from "@/components/shared/chips";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { StatCard } from "@/components/shared/metrics";
 import { Money, Mono } from "@/components/shared/money";
+import { NotesCard } from "@/components/shared/notes-card";
+import { NotesField } from "@/components/shared/notes-field";
+import { DetailList } from "@/components/shared/pickers";
 import { EmptyState } from "@/components/shared/states";
 import { FileCard } from "@/components/shared/timeline";
 import { useCan, useViewer } from "@/lib/auth/viewer";
@@ -26,11 +30,12 @@ import { formatDate } from "@/lib/dates";
 import { formatMoneyCompact, toNumber } from "@/lib/format";
 import { uid } from "@/lib/utils";
 import type { Attachment } from "@/types";
-import { useAccounts, useBankAccounts, useBills, useCreateBill, useParties, usePayBill } from "../hooks";
+import { useAccounts, useBankAccounts, useBills, useCreateBill, useParties, usePayBill, useSaveBillNotes } from "../hooks";
 import { stashReceiptFile } from "../live-api";
-import type { Bill } from "../types";
+import type { Bill, Party } from "../types";
 import { AccountPicker } from "./account-picker";
 import { FinanceRoleNote } from "./ledger-bits";
+import { QuickAddPartyDialog } from "./quick-add";
 
 const billStatus = statusMap<Bill["status"]>({
   unpaid: { label: "Unpaid", tone: "warning" },
@@ -54,6 +59,7 @@ function Bills() {
   const [filter, setFilter] = React.useState<"open" | "all" | "paid">("open");
   const [adding, setAdding] = React.useState(false);
   const [paying, setPaying] = React.useState<Bill | null>(null);
+  const [viewing, setViewing] = React.useState<string | null>(null);
   const [now] = React.useState(() => Date.now());
   const vendor = (id: string) => parties.data?.find((p) => p.id === id)?.name ?? id;
   const all = q.data ?? [];
@@ -131,6 +137,7 @@ function Bills() {
         loading={q.isPending}
         columns={columns}
         rowKey={(b) => b.id}
+        onRowClick={(b) => setViewing(b.id)}
         searchable
         searchText={(b) => `${b.number} ${vendor(b.vendorId)} ${b.description}`}
         searchPlaceholder="Search bills"
@@ -151,7 +158,48 @@ function Bills() {
       />
       {adding && <NewBillSheet onClose={() => setAdding(false)} />}
       {paying && <PayBillDialog bill={paying} vendor={vendor(paying.vendorId)} onClose={() => setPaying(null)} />}
+      {viewing && <BillSheet billId={viewing} vendor={vendor} onClose={() => setViewing(null)} />}
     </>
+  );
+}
+
+/** One bill in detail, with its Notes. The bill is read from the list again after a save, so the note shown is always the saved one. */
+function BillSheet({ billId, vendor, onClose }: { billId: string; vendor: (id: string) => string; onClose: () => void }) {
+  const bills = useBills();
+  const canEdit = useCan("finance.entry_create");
+  const save = useSaveBillNotes();
+  const bill = bills.data?.find((b) => b.id === billId);
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent size="lg">
+        <SheetHeader>
+          <SheetTitle>{bill?.number ?? "Bill"}</SheetTitle>
+          <SheetDescription>{bill ? `${vendor(bill.vendorId)} · ${bill.description}` : "Loading the bill…"}</SheetDescription>
+        </SheetHeader>
+        <SheetBody className="grid content-start gap-6">
+          {bill && (
+            <>
+              <DetailList
+                columns={2}
+                items={[
+                  ["Bill date", formatDate(bill.date)],
+                  ["Due", formatDate(bill.dueDate)],
+                  ["Total", <Money key="t" value={bill.total} exact />],
+                  ["Outstanding", <Money key="o" value={toNumber(bill.total) - toNumber(bill.paid)} exact className="font-semibold" />],
+                  ["Status", <StatusBadge key="s" {...billStatus(bill.status)} />],
+                ]}
+              />
+              <NotesCard
+                value={bill.notes}
+                canEdit={canEdit}
+                onSave={(notes) => save.mutateAsync({ billId: bill.id, notes })}
+                placeholder="For example: Prepaid for 12 months. Ask the vendor for a receipt each quarter."
+              />
+            </>
+          )}
+        </SheetBody>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -180,13 +228,23 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
   const vendors = useParties("vendor");
   const accounts = useAccounts();
   const create = useCreateBill();
+  const canAddVendor = useCan("finance.entry_create");
   const [receipt, setReceipt] = React.useState<Attachment | undefined>();
+  const [notes, setNotes] = React.useState("");
+  const [addingVendor, setAddingVendor] = React.useState(false);
+  // A vendor made with "+ Add new…": listed at once and selected as soon as its option is on the screen.
+  const [addedVendor, setAddedVendor] = React.useState<Party | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
-  const { register, handleSubmit, control, formState } = useForm<BillForm, unknown, BillOut>({
+  const { register, handleSubmit, control, formState, setValue } = useForm<BillForm, unknown, BillOut>({
     resolver: zodResolver(billSchema),
     defaultValues: { vendorId: "", date: ymdIn(0), dueDate: ymdIn(30), categoryAccountId: "", amount: "", description: "" },
   });
   const e = formState.errors;
+  const vendorList = [...(vendors.data ?? [])];
+  if (addedVendor && !vendorList.some((p) => p.id === addedVendor.id)) vendorList.push(addedVendor);
+  React.useEffect(() => {
+    if (addedVendor) setValue("vendorId", addedVendor.id, { shouldValidate: true });
+  }, [addedVendor, setValue]);
 
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
@@ -207,6 +265,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
                 categoryAccountId: out.categoryAccountId,
                 amount: out.amount,
                 description: out.description,
+                notes,
                 receipt,
               });
               toast.success(`${bill.number} saved`, { description: "Its ledger entry is waiting for approval." });
@@ -218,14 +277,30 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
         >
           <SheetBody className="grid content-start gap-4">
             <Field label="Vendor" htmlFor="b-vendor" required error={e.vendorId?.message}>
-              <NativeSelect id="b-vendor" {...register("vendorId")} aria-invalid={!!e.vendorId}>
-                <option value="">Choose a vendor</option>
-                {(vendors.data ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Controller
+                control={control}
+                name="vendorId"
+                render={({ field }) => (
+                  <SelectWithAdd
+                    id="b-vendor"
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    aria-invalid={!!e.vendorId}
+                    canAdd={canAddVendor}
+                    onAdd={() => setAddingVendor(true)}
+                  >
+                    <option value="">Choose a vendor</option>
+                    {vendorList.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </SelectWithAdd>
+                )}
+              />
             </Field>
             <Field label="What it's for" htmlFor="b-desc" required error={e.description?.message}>
               <Input id="b-desc" {...register("description")} placeholder="e.g. LinkedIn ads for November" />
@@ -273,6 +348,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
                 }}
               />
             </Field>
+            <NotesField id="b-notes" value={notes} onChange={setNotes} placeholder="For example: Prepaid for 12 months. The vendor gives 5% off when paid within 10 days." />
           </SheetBody>
           <SheetFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -283,6 +359,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
             </Button>
           </SheetFooter>
         </form>
+        {addingVendor && <QuickAddPartyDialog kind="vendor" onCreated={setAddedVendor} onClose={() => setAddingVendor(false)} />}
       </SheetContent>
     </Sheet>
   );
@@ -294,6 +371,7 @@ function PayBillDialog({ bill, vendor, onClose }: { bill: Bill; vendor: string; 
   const outstanding = toNumber(bill.total) - toNumber(bill.paid);
   const [amount, setAmount] = React.useState(outstanding.toFixed(2));
   const [bank, setBank] = React.useState("acc-1120");
+  const [notes, setNotes] = React.useState("");
   const n = Number(amount);
   const invalid = !(n > 0 && n <= outstanding + 0.005);
   return (
@@ -321,6 +399,7 @@ function PayBillDialog({ bill, vendor, onClose }: { bill: Bill; vendor: string; 
               ))}
             </NativeSelect>
           </Field>
+          <NotesField id="pay-notes" value={notes} onChange={setNotes} rows={2} placeholder="For example: Paid by bank transfer. Reference number 48213." />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
@@ -331,7 +410,7 @@ function PayBillDialog({ bill, vendor, onClose }: { bill: Bill; vendor: string; 
             loading={pay.isPending}
             onClick={async () => {
               try {
-                const e = await pay.mutateAsync({ billId: bill.id, amount: n, bankAccountId: bank });
+                const e = await pay.mutateAsync({ billId: bill.id, amount: n, bankAccountId: bank, notes });
                 toast.success(`Payment ${e.number} sent for approval`, { description: <Link href={`/finance/ledger/${e.id}`} className="underline">Open the entry</Link> });
                 onClose();
               } catch (err) {

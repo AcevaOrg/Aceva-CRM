@@ -57,6 +57,7 @@ function mapAccount(a: AccountView, bank?: BankAccountView): Account {
     // Never the number: the masked form only. The full number comes from the logged reveal (revealBankNumber).
     bankAccountNumber: bank?.accountNumberMasked ?? undefined,
     bankName: bank?.bankName ?? undefined,
+    notes: a.notes ?? undefined,
     active: a.active,
     balance: PKR(a.balance),
     foreignBalance: a.foreignBalance ? { amount: a.foreignBalance, currency: "USD" } : undefined,
@@ -134,7 +135,36 @@ export function mapEntry(e: EntryView): JournalEntry {
   };
 }
 
-const mapParty = (p: PartyView): Party => ({ id: p.id, kind: p.kind, name: p.name, email: p.email ?? undefined, country: p.country ?? undefined, currency: p.currency, balance: PKR(p.balance) });
+const mapParty = (p: PartyView): Party => ({
+  id: p.id,
+  kind: p.kind,
+  name: p.name,
+  email: p.email ?? undefined,
+  country: p.country ?? undefined,
+  currency: p.currency,
+  balance: PKR(p.balance),
+  notes: p.notes ?? undefined,
+});
+
+/** `name` is what the dropdowns show ("CODE · Name"); the Projects tab uses the other fields. */
+export const mapProject = (p: FinanceProjectView): FinanceProject => ({ id: p.id, name: `${p.code} · ${p.name}`, code: p.code, projectName: p.name, active: p.active, notes: p.notes ?? undefined });
+
+/** A bank account the server just created (the ledger account behind it is an asset, kind "cash"). */
+const mapBankAccount = (b: BankAccountView): Account => ({
+  id: b.id,
+  code: b.code,
+  name: b.name,
+  group: "asset",
+  kind: "cash",
+  currency: b.currency,
+  isBank: true,
+  bankAccountNumber: b.accountNumberMasked ?? undefined,
+  bankName: b.bankName ?? undefined,
+  notes: b.notes ?? undefined,
+  active: b.active,
+  balance: PKR(b.balance),
+  foreignBalance: b.foreignBalance ? { amount: b.foreignBalance, currency: "USD" } : undefined,
+});
 
 const times = (a: string, rate: string) => (Number(a) * Number(rate)).toFixed(2); // display only (the server keeps the exact amounts)
 
@@ -166,6 +196,7 @@ const mapBill = (b: BillView): Bill => ({
   status: b.status,
   receipt: b.receipts[0] ? { id: b.receipts[0].id, fileName: b.receipts[0].fileName, sizeBytes: b.receipts[0].sizeBytes, mimeType: b.receipts[0].mimeType, uploadedAt: b.receipts[0].uploadedAt, uploadedBy: "" } : undefined,
   entryId: b.entryId ?? undefined,
+  notes: b.notes ?? undefined,
 });
 
 function mapPeriod(p: PeriodView): FinancePeriod {
@@ -180,6 +211,7 @@ function mapPeriod(p: PeriodView): FinancePeriod {
     approvedAt: p.closedAt ?? undefined,
     reopenReason: reopen?.reason ? `${reopen.reason} (${reopen.action === "reopened" ? "reopened" : "close sent back"} by ${reopen.byEmpId})` : undefined,
     canApproveClose: p.canApproveClose,
+    notes: p.notes ?? undefined,
   };
 }
 
@@ -239,7 +271,15 @@ export const liveLedgerApi: Api & {
   },
 
   /** POST /accounts */
-  createAccount: async (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency }) => mapAccount(await http.post<AccountView>("/accounts", input)),
+  createAccount: async (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency; notes?: string }) =>
+    mapAccount(await http.post<AccountView>("/accounts", { ...input, notes: input.notes?.trim() || undefined })),
+
+  /** POST /bank-accounts */
+  createBankAccount: async (input: { code: string; name: string; currency: Currency; bankName: string; accountNumber: string; notes?: string }) =>
+    mapBankAccount(await http.post<BankAccountView>("/bank-accounts", { ...input, notes: input.notes?.trim() || undefined })),
+
+  /** PUT /accounts/:id/notes { notes } (also for a bank account: its note is the ledger account's note); blank clears it */
+  saveAccountNotes: async (accountId: string, notes: string) => mapAccount(await http.put<AccountView>(`/accounts/${accountId}/notes`, { notes: notes.trim() })),
 
   /** GET /journal-entries?status&month&source */
   entries: (params: EntryListParams = {}) => allEntries({ status: params.status, month: params.month, source: params.source }),
@@ -320,7 +360,28 @@ export const liveLedgerApi: Api & {
 
   /** POST /parties */
   createParty: async (input: Omit<Party, "id" | "balance">) =>
-    mapParty(await http.post<PartyView>("/parties", { kind: input.kind, name: input.name, email: input.email || undefined, country: input.country || undefined, currency: input.currency })),
+    mapParty(
+      await http.post<PartyView>("/parties", {
+        kind: input.kind,
+        name: input.name,
+        email: input.email || undefined,
+        country: input.country || undefined,
+        currency: input.currency,
+        notes: input.notes?.trim() || undefined,
+      }),
+    ),
+
+  /** PATCH /parties/:id { notes }: left out = unchanged, blank = clears the note */
+  updateParty: async (id: string, input: { notes?: string }) =>
+    mapParty(await http.patch<PartyView>(`/parties/${id}`, input.notes === undefined ? {} : { notes: input.notes.trim() })),
+
+  /** POST /finance-projects */
+  createProject: async (input: { code: string; name: string; notes?: string }): Promise<FinanceProject> =>
+    mapProject(await http.post<FinanceProjectView>("/finance-projects", { code: input.code, name: input.name, notes: input.notes?.trim() || undefined })),
+
+  /** PATCH /finance-projects/:id { notes }: left out = unchanged, blank = clears the note */
+  updateProject: async (id: string, input: { notes?: string }) =>
+    mapProject(await http.patch<FinanceProjectView>(`/finance-projects/${id}`, input.notes === undefined ? {} : { notes: input.notes.trim() })),
 
   /** GET /journal-entries?partyId */
   partyEntries: (partyId: string) => allEntries({ partyId, pageSize: 12 }),
@@ -332,13 +393,14 @@ export const liveLedgerApi: Api & {
   bills: async () => (await http.get<Page<BillView>>("/bills", { pageSize: 200 })).items.map(mapBill),
 
   /** POST /bills, then POST /bills/:id/receipt with the chosen file */
-  createBill: async (input: { vendorId: string; date: string; dueDate: string; description: string; categoryAccountId: string; amount: number; receipt?: Attachment }) => {
+  createBill: async (input: { vendorId: string; date: string; dueDate: string; description: string; categoryAccountId: string; amount: number; notes?: string; receipt?: Attachment }) => {
     let bill = await http.post<BillView>("/bills", {
       partyId: input.vendorId,
       billDate: input.date.slice(0, 10),
       dueDate: input.dueDate.slice(0, 10),
       accountId: input.categoryAccountId,
       description: input.description,
+      notes: input.notes?.trim() || undefined,
       total: in2(input.amount),
     });
     const file = input.receipt ? pendingReceipts.get(input.receipt.id) : undefined;
@@ -352,11 +414,22 @@ export const liveLedgerApi: Api & {
     return mapBill(bill);
   },
 
+  /** PUT /bills/:id/notes { notes }; blank clears it */
+  saveBillNotes: async (billId: string, notes: string) => mapBill(await http.put<BillView>(`/bills/${billId}/notes`, { notes: notes.trim() })),
+
   /** POST /payments (made, allocated to the bill) */
-  payBill: async (billId: string, amount: number, bankAccountId: string) => {
+  payBill: async (billId: string, amount: number, bankAccountId: string, notes?: string) => {
     const bill = await http.get<BillView>(`/bills/${billId}`);
     const today = new Date().toISOString().slice(0, 10);
-    const pay = await http.post<PaymentView>("/payments", { direction: "made", partyId: bill.partyId, bankAccountId, paymentDate: today, amount: in2(amount), allocations: [{ billId, amount: in2(amount) }] });
+    const pay = await http.post<PaymentView>("/payments", {
+      direction: "made",
+      partyId: bill.partyId,
+      bankAccountId,
+      paymentDate: today,
+      amount: in2(amount),
+      notes: notes?.trim() || undefined,
+      allocations: [{ billId, amount: in2(amount) }],
+    });
     return mapEntry(await http.get<EntryView>(`/journal-entries/${pay.entryId}`));
   },
 
@@ -434,6 +507,9 @@ export const liveLedgerApi: Api & {
   /** POST /periods/:month/revalue { rate } → revaluation entry for approval */
   postRevaluation: async (month: string, rate: number) => mapEntry(await http.post<EntryView>(`/periods/${month}/revalue`, { rate: String(rate) })),
 
+  /** PUT /periods/:month/notes { notes }: allowed in any month status, a closed month included; blank clears it */
+  savePeriodNotes: async (month: string, notes: string) => mapPeriod(await http.put<PeriodView>(`/periods/${month}/notes`, { notes: notes.trim() })),
+
   /** POST /periods/:month/close */
   runClose: async (month: string) => {
     await http.post(`/periods/${month}/close`);
@@ -462,8 +538,8 @@ export const liveLedgerApi: Api & {
     return [...byMonth.values()];
   },
 
-  /** GET /projects */
-  projects: async (): Promise<FinanceProject[]> => (await http.get<FinanceProjectView[]>("/finance-projects")).map((p) => ({ id: p.id, name: `${p.code} · ${p.name}` })),
+  /** GET /finance-projects (name is "CODE · Name" for the dropdowns; code, projectName, notes and active are for the Projects tab) */
+  projects: async (): Promise<FinanceProject[]> => (await http.get<FinanceProjectView[]>("/finance-projects")).map(mapProject),
 
   /** There are no approval tiers any more (decision D26): the Director approves any amount. */
   approvalLimits: async (): Promise<ApprovalLimit[]> => [{ role: "director", label: "Director", upTo: null }],

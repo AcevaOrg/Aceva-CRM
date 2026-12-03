@@ -60,7 +60,10 @@ export interface Invoice {
   /** Draft created automatically when a deal is marked Won (M15). */
   source?: { kind: "deal"; dealId: string; dealNumber: string; ownerEmpId: string };
   ledgerEntryNumber?: string;
+  /** The note the customer sees on the invoice. */
   notes?: string;
+  /** For our team only: never on the invoice, the invoice document or any email to the customer. */
+  internalNotes?: string;
   createdBy: string;
   createdAt: string;
   sentAt?: string;
@@ -123,6 +126,8 @@ export interface Payment {
   amount: Money;
   method: PaymentMethod;
   reference?: string;
+  /** A longer note on the payment. */
+  notes?: string;
   ledgerEntryNumber?: string;
   recordedBy: string;
   /** Live: the payment's ledger entry status (paid only once posted). */
@@ -281,6 +286,8 @@ export interface NewInvoiceInput {
   lines: Omit<InvoiceLine, "id">[];
   reminders: ReminderRule[];
   notes?: string;
+  /** For our team only: never printed on the invoice or sent to the customer. */
+  internalNotes?: string;
   /** Live: the same key sent again (a retry, a double click) returns the same draft. */
   requestKey?: string;
 }
@@ -290,6 +297,8 @@ export interface RecordPaymentInput {
   amount: string;
   method: PaymentMethod;
   reference?: string;
+  /** A longer note on the payment (optional). */
+  notes?: string;
   /** Live: the Module 9 bank account it was received in. */
   bankAccountId?: string;
   /** Live: the same key sent again records nothing more. */

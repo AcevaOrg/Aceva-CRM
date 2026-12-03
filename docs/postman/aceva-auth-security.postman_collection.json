@@ -1,0 +1,624 @@
+{
+  "info": {
+    "name": "Aceva auth security checks",
+    "description": "Sign-in and forgot-password checks that match the real API: base URL .../api/v1, sign in with { empId, password }, forgot password at /auth/password/forgot with { empId }. A refused sign-in and a blocked address are reported as HTTP 200 with a status in the body ('invalid', 'rate_limited'), by design (docs/API.md).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Login",
+      "item": [
+        {
+          "name": "Login: SQL injection in the Emp-ID is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('the Emp-ID is refused as badly formed (400)', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('it is never a server error', () => pm.expect(pm.response.code).to.be.below(500));",
+                  "pm.test('no session cookie is given', () => pm.expect(noSessionCookie()).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"ACV-0001' OR '1'='1\", \"password\": \"x\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "An Emp-ID looks like ACV-0001. Anything else is refused by the server before it touches the database."
+          }
+        },
+        {
+          "name": "Login: SQL injection in the password gets the normal refusal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('the answer is 200 with status \"invalid\" (this API reports a refused sign-in in the body)', () => { pm.response.to.have.status(200); pm.expect(body.status).to.eql('invalid'); });",
+                  "pm.test('no session cookie and no CSRF token', () => { pm.expect(noSessionCookie()).to.be.true; pm.expect(body.csrfToken).to.be.undefined; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"{{unknownEmpId}}\", \"password\": \"' OR 1=1 --\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login: wrong password is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('HTTP 200 with status \"invalid\": that is how this API refuses a sign-in (it never answers 401)', () => { pm.response.to.have.status(200); pm.expect(body.status).to.eql('invalid'); });",
+                  "pm.test('the refusal gives no session cookie and no CSRF token', () => { pm.expect(noSessionCookie()).to.be.true; pm.expect(body.csrfToken).to.be.undefined; });",
+                  "pm.collectionVariables.set('refusalA', JSON.stringify(body));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"{{unknownEmpId}}\", \"password\": \"Wrong-Password-123\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Uses an Emp-ID that does not exist, so no real account is ever locked by this test."
+          }
+        },
+        {
+          "name": "Login: the refusal is generic and the same for any Emp-ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('the message does not say what was wrong', () => pm.expect(pm.response.text().toLowerCase()).to.not.match(/not found|does not exist|no such|unknown (user|employee|account)|wrong password|incorrect password|invalid password|invalid emp/));",
+                  "pm.test('a different Emp-ID gets the identical answer (so nobody can find out which Emp-IDs exist)', () => pm.expect(JSON.stringify(body)).to.eql(pm.collectionVariables.get('refusalA')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"ACV-9998\", \"password\": \"Wrong-Password-123\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Forgot password",
+      "item": [
+        {
+          "name": "Forgot password: a well-formed Emp-ID gets the standard answer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('the answer is 200 {sent: true}', () => { pm.response.to.have.status(200); pm.expect(body.sent).to.eql(true); });",
+                  "pm.collectionVariables.set('forgotUnknown', JSON.stringify({ code: pm.response.code, body }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"{{unknownEmpId}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            },
+            "description": "The real route is /auth/password/forgot and the body is { empId } (this system signs in with an Emp-ID, not an email). The answer is always the same, whether or not the person exists."
+          }
+        },
+        {
+          "name": "Forgot password: an invalid Emp-ID format returns 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('400 (or 422)', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('no email was claimed to be sent', () => pm.expect(body && body.sent).to.not.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"not-an-emp-id\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forgot password: a missing Emp-ID returns 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('400 (or 422)', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forgot password: an empty string is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('400 (or 422)', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forgot password: a very long value does not crash the server",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.variables.set('veryLongValue', 'ACV-' + 'a'.repeat(200000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('refused (400, or 413 for a body that is too big), never a server error', () => { pm.expect(pm.response.code).to.be.oneOf([400, 413, 422]); pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"{{veryLongValue}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forgot password: GET is not allowed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('404 or 405: there is no GET route', () => pm.expect(pm.response.code).to.be.oneOf([404, 405]));",
+                  "pm.test('nothing is sent or changed', () => pm.expect(body && body.sent).to.not.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forgot password: a second Emp-ID gets the same answer as the first",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// knownEmpId is optional: set it to a real Emp-ID in the environment to compare a real person with an unknown one.",
+                  "pm.variables.set('compareEmpId', pm.environment.get('knownEmpId') || 'ACV-9997');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "const first = JSON.parse(pm.collectionVariables.get('forgotUnknown'));",
+                  "pm.test('same status as the first request', () => pm.expect(pm.response.code).to.eql(first.code));",
+                  "pm.test('same body as the first request (an Emp-ID that exists looks exactly like one that does not)', () => pm.expect(body).to.eql(first.body));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"{{compareEmpId}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/password/forgot",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "password",
+                "forgot"
+              ]
+            },
+            "description": "Runs after the previous 'standard answer' request and compares with it. Leave knownEmpId empty unless you want a real person to receive a reset email."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Rate limiting (run last)",
+      "item": [
+        {
+          "name": "Rate limiting: repeated failed logins from one address are blocked",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The server slows an address down after 5 failures and blocks it after 15 within 15 minutes. This sends failures until it is blocked",
+                  "// (at most 20, one at a time, the later ones wait a few seconds each), then the request below must be refused as rate_limited.",
+                  "const url = pm.variables.replaceIn('{{baseUrl}}/auth/login');",
+                  "const send = (n) => {",
+                  "  if (n >= 20) return;",
+                  "  pm.sendRequest({ url, method: 'POST', header: { 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify({ empId: pm.variables.get('unknownEmpId'), password: 'Wrong-Password-123' }) } }, (err, res) => {",
+                  "    if (err) return;",
+                  "    let status; try { status = res.json().status; } catch (e) { status = null; }",
+                  "    if (status !== 'rate_limited') send(n + 1);",
+                  "  });",
+                  "};",
+                  "send(0);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The body of the answer as an object (null when it is not JSON).",
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                  "const noSessionCookie = () => !pm.response.headers.has('Set-Cookie');",
+                  "pm.test('the address is blocked: HTTP 200 with status \"rate_limited\" (this API never answers 429 for a sign-in)', () => { pm.response.to.have.status(200); pm.expect(body.status).to.eql('rate_limited'); });",
+                  "pm.test('it says how long to wait', () => pm.expect(body.retryAfterSec).to.be.above(0));",
+                  "pm.test('no session cookie', () => pm.expect(noSessionCookie()).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"empId\": \"{{unknownEmpId}}\", \"password\": \"Wrong-Password-123\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "WARNING: this blocks your computer's address from signing in to the server for up to 15 minutes (the website too). Run it last, and not against the live server. It writes failed-attempt rows for the made-up Emp-ID."
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000/api/v1"
+    },
+    {
+      "key": "unknownEmpId",
+      "value": "ACV-9999"
+    }
+  ]
+}

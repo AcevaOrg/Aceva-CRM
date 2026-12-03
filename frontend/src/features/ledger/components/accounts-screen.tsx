@@ -2,7 +2,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ChevronDown, ListTree, Plus, Search } from "lucide-react";
+import { ChevronDown, ListTree, Plus, Search, StickyNote } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,12 +13,14 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Can, RequireAccess } from "@/components/shared/can";
 import { Money } from "@/components/shared/money";
+import { NotesField } from "@/components/shared/notes-field";
 import { ErrorState, ListSkeleton } from "@/components/shared/states";
 import { cn } from "@/lib/utils";
 import type { Currency } from "@/types";
 import { useAccounts, useCreateAccount } from "../hooks";
 import { GROUP_CODE, GROUP_LABEL, GROUP_ORDER } from "../logic";
 import type { Account, AccountGroup } from "../types";
+import { AccountNotesSheet } from "./account-notes-sheet";
 import { FinanceRoleNote } from "./ledger-bits";
 
 export function AccountsScreen() {
@@ -42,6 +44,7 @@ function Accounts() {
   const [search, setSearch] = React.useState("");
   const [open, setOpen] = React.useState<Record<string, boolean>>({});
   const [adding, setAdding] = React.useState(false);
+  const [noted, setNoted] = React.useState<string | null>(null);
   const accounts = q.data ?? [];
   const needle = search.trim().toLowerCase();
   const matches = (a: Account) => !needle || a.code.includes(needle) || a.name.toLowerCase().includes(needle);
@@ -61,7 +64,10 @@ function Accounts() {
         >
           <span className="flex min-w-0 items-center gap-3">
             <span className="w-11 shrink-0 font-mono text-[12.5px] text-muted-foreground">{a.code}</span>
-            <span className={cn("truncate text-[13.5px]", a.isHeader ? "font-semibold" : "font-medium")}>{a.name}</span>
+            <button type="button" onClick={() => setNoted(a.id)} title="Open the details and notes" className={cn("truncate text-left text-[13.5px] hover:underline", a.isHeader ? "font-semibold" : "font-medium")}>
+              {a.name}
+            </button>
+            {a.notes && <StickyNote className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has a note" />}
             {a.currency === "USD" && <Badge tone="info">USD</Badge>}
             {a.isBank && <Badge tone="outline">Bank</Badge>}
             {a.kind === "accumulated_depreciation" && <Badge tone="outline">Contra</Badge>}
@@ -147,6 +153,7 @@ function Accounts() {
         </div>
       )}
       {adding && <AddAccountDialog accounts={accounts} onClose={() => setAdding(false)} />}
+      {noted && <AccountNotesSheet accountId={noted} onClose={() => setNoted(null)} />}
     </>
   );
 }
@@ -158,6 +165,7 @@ function AddAccountDialog({ accounts, onClose }: { accounts: Account[]; onClose:
   const [name, setName] = React.useState("");
   const [parentOverride, setParentId] = React.useState<string | null>(null);
   const [currency, setCurrency] = React.useState<Currency>("PKR");
+  const [notes, setNotes] = React.useState("");
   const prefix = GROUP_CODE[group][0];
   const headers = accounts.filter((a) => a.isHeader && a.group === group);
   const codeError = code && (!/^\d{4}$/.test(code) ? "Use 4 digits" : code[0] !== prefix ? `${GROUP_LABEL[group]} codes start with ${prefix}` : accounts.some((a) => a.code === code) ? "This code is already used" : undefined);
@@ -178,7 +186,7 @@ function AddAccountDialog({ accounts, onClose }: { accounts: Account[]; onClose:
             e.preventDefault();
             if (!valid) return;
             try {
-              await create.mutateAsync({ code, name: name.trim(), group, parentId: parentId || undefined, currency });
+              await create.mutateAsync({ code, name: name.trim(), group, parentId: parentId || undefined, currency, notes });
               toast.success(`Account ${code} · ${name.trim()} added`, { description: "The change is saved in the audit log." });
               onClose();
             } catch (err) {
@@ -223,6 +231,7 @@ function AddAccountDialog({ accounts, onClose }: { accounts: Account[]; onClose:
               <SegmentedControl value={currency} onChange={setCurrency} options={[{ value: "PKR", label: "PKR" }, { value: "USD", label: "USD" }]} />
             </Field>
           </div>
+          <NotesField id="acc-notes" value={notes} onChange={setNotes} placeholder="For example: Used for the monthly hosting card. Reviewed every quarter." />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel

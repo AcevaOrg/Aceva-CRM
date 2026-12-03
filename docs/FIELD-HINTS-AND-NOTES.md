@@ -54,6 +54,33 @@ the short description.
   `migrate dev` against Supabase.
 * **Not changed:** the finance CSV/PDF exports have fixed columns and do not include notes.
 
+## 4. Notes on the other finance records
+
+Besides journal entries (section 3), these records have a Notes box (up to 2000 characters, blank = none, a payment card number is refused):
+
+| Where | What you see |
+|---|---|
+| Bills and expenses | a Notes box in the new-bill form and in the pay-a-bill box; a bill row opens a sheet with the bill's Notes card (editable) |
+| Clients and vendors | a Notes box in the add box; a Notes card on each client's or vendor's sheet (editable) |
+| Clients and vendors, **Projects** tab (new) | the projects with their code, name and note; "Add project"; a project's Notes card (editable) |
+| Accounts (and bank accounts) | a Notes box when adding an account; click an account's name to open its Notes card (editable) |
+| Month close | a Notes card for each open month, and for closed months a Notes column that opens the card (editable in any status) |
+| Invoices | a private **Internal note** next to the note the customer sees, in the invoice form and as a card on the invoice page (editable in any status, also after it is sent or paid); a Notes box when recording a payment |
+
+The internal note is for the team only: it is not on the invoice preview, the invoice document or any email to the customer, and the document code is typed so that it cannot receive it. Notes are plain text and are saved the moment you press Save note; they never change amounts or approvals. The server API for all of this is in `docs/API.md` ("Notes on finance records"); the database change is migration `20261215090000_finance_notes` (seven nullable columns, each with a 2000-character CHECK).
+
+## 5. "+ Add new…" in dropdowns
+
+A dropdown of existing records can end with **+ Add new…**. It opens a small box, creates the real record (the same one the Clients and vendors screen creates), waits until the lists show it, and selects it, so nobody has to leave the form. People who may not create the record do not see the choice (`finance.entry_create`; for an invoice's customer also `billing.manage`).
+
+| Form | Dropdown |
+|---|---|
+| New journal entry | Project or client (adds a project: name and a short code made from the name); each line's Client or vendor (asks "client or vendor?" first) |
+| New bill | Vendor (adds a vendor) |
+| New invoice | Customer (opens the existing New client box) |
+
+Code: `src/components/ui/select-with-add.tsx` (the dropdown), `src/features/ledger/components/quick-add.tsx` (the two small boxes), `src/features/ledger/quick-add-logic.ts` (the project code rule, tested). Projects could not be created from the website before. This is different from section 2 (type your own value): a project, client or vendor is a record, so "add new" creates one instead of keeping a typed text.
+
 ## How to check by hand
 
 1. **Hints:** open a few forms (Add a lead, a new invoice, Settings > Company, the sign-in page). Every empty text box shows a
@@ -64,3 +91,5 @@ the short description.
 3. **Notes:** Finance > Ledger > New entry: write a note, save as draft, open the entry (Notes card), edit the draft and change
    or clear the note, submit and post it (the note stays, and "Continue editing" is gone). Search the ledger for a word that is
    only in a note.
+4. **Finance notes:** Bills and expenses: add a bill with a note, click its row, change the note. Clients and vendors: open a client, add a note; open the Projects tab, add a project, open it and add a note. Accounts: click an account's name, add a note. Month close: add a note to a month. Invoice: open an invoice, add an Internal note, and check the preview on the left does not show it.
+5. **+ Add new:** New journal entry: Project > "+ Add new…", type a name, Add project (it is selected). On a line: Client or vendor > "+ Add new…" > Client > a name. New bill: Vendor > "+ Add new…". Someone without finance entry rights does not see the choice.

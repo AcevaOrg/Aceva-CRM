@@ -110,6 +110,9 @@ export async function connectedDatabase(prisma: PrismaClient): Promise<string> {
   return rows[0].name;
 }
 
+/** The first Owner and the first Director must have addresses on the company domain. */
+const COMPANY_EMAIL_DOMAIN = '@acevatech.com';
+
 /** The same rule as StructureService: an office code is made from its name. */
 const officeCode = (name: string) =>
   `off-${name
@@ -132,6 +135,9 @@ function checkPerson(who: 'owner' | 'director', p: BootstrapPerson): CheckedPers
   if (!name.success) throw problem('name', name.error.issues[0].message);
   const email = createEmployeeRequestSchema.shape.officialEmail.safeParse(p.email);
   if (!email.success) throw problem('official email', email.error.issues[0].message);
+  // The application accepts any valid email for employees, but the first two accounts are the company's own: they
+  // must sit on the company domain, so a typo cannot lock the first Owner out of password reset.
+  if (!email.data.endsWith(COMPANY_EMAIL_DOMAIN)) throw problem('official email', `the first accounts must use a ${COMPANY_EMAIL_DOMAIN.slice(1)} address`);
   const office = (p.office ?? '').trim();
   const code = officeCode(office);
   if (office.length < 2 || office.length > 120 || code === 'off-') throw problem('office', 'give a name of 2 to 120 characters with letters or digits');

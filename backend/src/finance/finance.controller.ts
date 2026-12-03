@@ -17,6 +17,7 @@ import {
   createRateSchema,
   createTransferSchema,
   documentListQuerySchema,
+  entityNotesSchema,
   financeSettingsSchema,
   generalLedgerQuerySchema,
   ledgerDayQuerySchema,
@@ -81,6 +82,7 @@ class DayQueryDto extends createZodDto(ledgerDayQuerySchema) {}
 class RangeQueryDto extends createZodDto(reportRangeQuerySchema) {}
 class GeneralLedgerQueryDto extends createZodDto(generalLedgerQuerySchema) {}
 class MonthParamDto extends createZodDto(z.object({ month: monthSchema })) {}
+class EntityNotesDto extends createZodDto(entityNotesSchema) {}
 
 const VIEW = 'finance.view';
 const CREATE = 'finance.entry_create';
@@ -111,6 +113,13 @@ export class AccountsController {
   @ApiOperation({ summary: 'Rename, archive or flag an account (reason required, logged)' })
   update(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: UpdateAccountDto, @ClientInfo() client: RequestInfo) {
     return this.data.updateAccount(actor, id, body, client);
+  }
+
+  @Put(':id/notes')
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Save the note of an account or bank account (blank clears it; no reason needed, logged without the text)' })
+  notes(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: EntityNotesDto, @ClientInfo() client: RequestInfo) {
+    return this.data.setAccountNotes(actor, id, body, client);
   }
 }
 
@@ -296,6 +305,13 @@ export class BillsController {
     return this.docs.createBill(actor, body, client);
   }
 
+  @Put(':id/notes')
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Save the note of a bill (blank clears it; no reason needed, logged without the text)' })
+  notes(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: EntityNotesDto, @ClientInfo() client: RequestInfo) {
+    return this.docs.setBillNotes(actor, id, body.notes, client);
+  }
+
   @Post(':id/receipt')
   @RequirePermission(VIEW, CREATE)
   @ApiConsumes('multipart/form-data')
@@ -354,6 +370,13 @@ export class PaymentsController {
   @ApiOperation({ summary: 'Payment received (Dr bank / Cr receivable) or made (Dr payable / Cr bank), allocated to invoices or bills; waits for approval' })
   create(@CurrentActor() actor: Actor, @Body() body: CreatePaymentDto, @ClientInfo() client: RequestInfo) {
     return this.docs.createPayment(actor, body, client);
+  }
+
+  @Put(':id/notes')
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Save the note of a payment (blank clears it; no reason needed, logged without the text)' })
+  notes(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: EntityNotesDto, @ClientInfo() client: RequestInfo) {
+    return this.docs.setPaymentNotes(actor, id, body.notes, client);
   }
 }
 
@@ -479,6 +502,13 @@ export class PeriodsController {
   @ApiOperation({ summary: 'Run the close (finance duty): every checklist item must be done' })
   close(@CurrentActor() actor: Actor, @Param() p: MonthParamDto, @ClientInfo() client: RequestInfo) {
     return this.periods.close(actor, p.month, client);
+  }
+
+  @Put(':month/notes')
+  @RequirePermission(VIEW, 'finance.close')
+  @ApiOperation({ summary: 'Save the note of a month, in any status including closed (blank clears it; the status and history do not change; logged without the text)' })
+  notes(@CurrentActor() actor: Actor, @Param() p: MonthParamDto, @Body() body: EntityNotesDto, @ClientInfo() client: RequestInfo) {
+    return this.periods.setNotes(actor, p.month, body, client);
   }
 
   @Post(':month/approve-close')
