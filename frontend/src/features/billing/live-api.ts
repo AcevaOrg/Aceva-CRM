@@ -50,6 +50,7 @@ export function mapInvoice(v: BillingInvoiceView): Invoice {
     cancelEntryNumber: v.cancelEntryNumber ?? undefined,
     cancelEntryStatus: v.cancelEntryStatus ?? undefined,
     notes: v.notes ?? undefined,
+    internalNotes: v.internalNotes ?? undefined,
     createdBy: v.createdByEmpId ?? "",
     createdAt: v.createdAt,
     sentAt: v.issuedAt ?? undefined,
@@ -93,6 +94,7 @@ function mapPayment(p: BillingPaymentView): Payment {
     amount: M(p.amount, p.currency),
     method: (p.method && p.method in PAYMENT_METHOD ? p.method : "other") as PaymentMethod,
     reference: p.reference ?? undefined,
+    notes: p.notes ?? undefined,
     ledgerEntryNumber: p.entryNumber ?? undefined,
     ledgerEntryStatus: p.entryStatus ?? undefined,
     bankAccountName: p.bankAccountName,
@@ -213,6 +215,7 @@ export const liveBillingApi = {
       lines: input.lines.map((l) => ({ description: l.description, quantity: String(l.qty), unitPrice: Number(l.rate).toFixed(2) })),
       reminderOffsets: input.reminders.map((r) => r.offsetDays),
       notes: input.notes,
+      internalNotes: input.internalNotes?.trim() || undefined,
     });
     if (!send) return mapInvoice(d.invoice);
     const issued = await http.post<BillingInvoiceDetailView>(`/billing/invoices/${d.invoice.id}/issue`, {});
@@ -238,9 +241,13 @@ export const liveBillingApi = {
       amount: Number(input.amount).toFixed(2),
       method: input.method,
       reference: input.reference || undefined,
+      notes: input.notes?.trim() || undefined,
     });
     return mapPayment(d.payments[0]);
   },
+
+  /** PUT /billing/invoices/:id/internal-notes { notes }: the team's private note, in any status (blank clears it) */
+  saveInvoiceInternalNotes: async (id: string, notes: string): Promise<Invoice> => mapInvoice(await http.put<BillingInvoiceView>(`/billing/invoices/${id}/internal-notes`, { notes: notes.trim() })),
 
   customers: async (): Promise<CustomerSummary[]> => (await http.get<BillingCustomerView[]>("/billing/customers")).map(mapCustomer),
   customerList: async (): Promise<Customer[]> => (await http.get<BillingCustomerView[]>("/billing/customers")).map(mapCustomer),

@@ -77,6 +77,9 @@ export function securityHeaders(apiUrl: string | undefined, development: boolean
 
 const baseConfig: NextConfig = {
   reactStrictMode: true,
+  // Next.js adds "X-Powered-By: Next.js" to every page by default. It tells an attacker which framework to look up
+  // known weaknesses for, and nothing needs it. (The API switches its own off in app.setup.ts.)
+  poweredByHeader: false,
   devIndicators: false,
   // AG Grid and ECharts ship large ESM bundles; let Next optimise their imports.
   experimental: {

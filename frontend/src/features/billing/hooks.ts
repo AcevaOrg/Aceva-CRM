@@ -89,6 +89,12 @@ export function useRecordPayment() {
   return useMutation({ mutationFn: ({ id, input }: { id: string; input: RecordPaymentInput }) => billingApi.recordPayment(id, input), onSuccess: done });
 }
 
+/** The team's private note on an invoice (any status). Blank clears it. */
+export function useSaveInvoiceInternalNotes() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: ({ id, notes }: { id: string; notes: string }) => billingApi.saveInvoiceInternalNotes(id, notes), onSuccess: done });
+}
+
 export function useSaveSubscription() {
   const done = useInvalidate();
   return useMutation({ mutationFn: (s: Omit<Subscription, "status"> & { status?: Subscription["status"] }) => billingApi.saveSubscription(s), onSuccess: done });

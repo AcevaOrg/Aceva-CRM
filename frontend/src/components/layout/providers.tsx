@@ -15,6 +15,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
           {children}
           <Toaster
             position="bottom-right"
+            // Every pop-up goes away after 3 seconds (none of the app's toasts sets its own length). It waits while the pointer is on it.
+            duration={3000}
             toastOptions={{
               classNames: {
                 toast: "!rounded-xl !border-border !bg-popover !text-popover-foreground !shadow-float",

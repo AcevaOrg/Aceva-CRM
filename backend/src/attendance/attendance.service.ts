@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { AttendanceMonthResponse, TeamMonthResponse, TeamTodayResponse, TeamTodayState, TodayResponse } from '@aceva/contracts';
+import type { AttendanceMonthResponse, CheckInWindow, TeamMonthResponse, TeamTodayResponse, TeamTodayState, TodayResponse } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
@@ -7,16 +7,17 @@ import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
-import { addDays, dayOf, daysBetween, dbDate, firstDayOfMonth, lastDayOfMonth, monthOf, pkDate, pkInstant, pkMinuteOfDay } from '../common/pakistan-time';
+import { addDays, clockLabel, dayOf, daysBetween, dbDate, firstDayOfMonth, lastDayOfMonth, monthOf, pkDate, pkInstant, pkMinuteOfDay } from '../common/pakistan-time';
 import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { averageClock, checkInAllowedFrom, lateMinutesFor } from './attendance-rules';
+import { averageClock, checkInAllowedFrom, checkInWindowAt, clockOf, lateMinutesFor } from './attendance-rules';
 import { AttendanceDaysService, type EmployeeSpan, type LoadedPeriod } from './attendance-days.service';
 import { badRequest, conflict, forbidden, notFound, periodLocked } from './errors';
 import { scheduleView, WorkCalendarService } from './work-calendar.service';
 
 export const CLOSE_DAY_JOB = 'attendance.close_day';
-const LAST_MINUTE = 23 * 60 + 59;
+/** How far ahead "check-in opens again" is looked for. */
+const NEXT_CHECK_IN_DAYS = 31;
 
 /**
  * Check-in, check-out, the missed check-out job and the attendance views (plan section 11).
@@ -51,16 +52,28 @@ export class AttendanceService {
 
   // ------------------------------------------------------------------ today
 
+  /** When check-in opens again: later today, or the start of the next working day. */
+  private async nextCheckIn(date: string, window: CheckInWindow, todayStartMinute: number | undefined): Promise<TodayResponse['nextCheckIn']> {
+    if (window === 'open') return null;
+    if (window === 'before_hours' && todayStartMinute !== undefined) return { date, start: clockOf(todayStartMinute) };
+    const from = addDays(date, 1);
+    const to = addDays(date, NEXT_CHECK_IN_DAYS);
+    const slice = await this.calendar.slice(from, to);
+    const day = slice.workingDayList(from, to)[0];
+    return day ? { date: day, start: clockOf(slice.scheduleOn(day)!.startMinute) } : null;
+  }
+
   async todayFor(actor: Actor, client: RequestInfo): Promise<TodayResponse> {
     const now = this.clock.now();
     const date = pkDate(now);
-    const period = await this.days.load([actor.id], date, date, date);
+    // The day's records and whether the month is locked are independent reads: together (one round trip, not two).
+    const [period, locked] = await Promise.all([this.days.load([actor.id], date, date, date), this.calendar.isMonthLocked(monthOf(date))]);
     const employee = period.employees[0];
     const day = this.days.evaluate(period, employee, date);
     const schedule = period.slice.scheduleOn(date);
     const allowed = checkInAllowedFrom(client.ip, !!schedule?.officeOnlyCheckIn, schedule?.officeOnlyCheckIn ? await this.officeNetworks(actor.id) : []);
-    const locked = await this.calendar.isMonthLocked(monthOf(date));
     const hasIn = !!day.record?.checkInAt;
+    const window = checkInWindowAt(pkMinuteOfDay(now), schedule, day.working);
     return {
       empId: actor.empId,
       date,
@@ -74,9 +87,11 @@ export class AttendanceService {
       lateMinutes: day.lateMinutes,
       missedCheckout: day.missedCheckout,
       status: day.status,
-      canCheckIn: day.employed && !hasIn && !locked && allowed,
+      canCheckIn: day.employed && !hasIn && !locked && allowed && window === 'open',
       canCheckOut: day.employed && !!day.effectiveIn && !day.record?.checkOutAt && !locked,
       checkInAllowedHere: allowed,
+      checkInWindow: window,
+      nextCheckIn: await this.nextCheckIn(date, window, schedule?.startMinute),
     };
   }
 
@@ -92,15 +107,30 @@ export class AttendanceService {
     if (await this.calendar.isMonthLocked(monthOf(date))) throw periodLocked(monthOf(date));
     const slice = await this.calendar.slice(date, date);
     const schedule = slice.scheduleOn(date);
-    if (schedule?.officeOnlyCheckIn && !checkInAllowedFrom(client.ip, true, await this.officeNetworks(actor.id))) {
-      await this.audit.record({ actorId: actor.id, action: 'attendance.check_in_refused', targetType: 'employee', targetId: actor.empId, outcome: 'denied', reason: 'outside_office_network', details: { date }, ...client });
-      throw forbidden('outside_office_network', 'Check-in is only allowed from the office network');
-    }
     const working = slice.isWorkingDay(date);
-    const late = schedule ? lateMinutesFor(pkMinuteOfDay(now), schedule, working) : 0;
 
     const existing = await this.prisma.attendanceRecord.findUnique({ where: { employeeId_workDate: { employeeId: actor.id, workDate: dbDate(date) } } });
     if (existing?.checkInAt) throw conflict('already_checked_in', 'You have already checked in today');
+
+    const refused = async (code: string, message: string) => {
+      await this.audit.record({ actorId: actor.id, action: 'attendance.check_in_refused', targetType: 'employee', targetId: actor.empId, outcome: 'denied', reason: code, details: { date }, ...client });
+      return forbidden(code, message);
+    };
+    const window = checkInWindowAt(pkMinuteOfDay(now), schedule, working);
+    if (schedule && window !== 'open') {
+      const hours = `Working hours are ${clockLabel(schedule.startMinute)} to ${clockLabel(schedule.endMinute)} (Pakistan time).`;
+      const holiday = slice.holiday(date);
+      const why = {
+        before_hours: `Check-in opens at ${clockLabel(schedule.startMinute)}. ${hours}`,
+        after_hours: `Check-in closed at ${clockLabel(schedule.endMinute)}. ${hours}`,
+        day_off: holiday ? `No check-in today: ${holiday} is a public holiday.` : 'No check-in today: it is not a working day.',
+      }[window];
+      throw await refused('outside_working_hours', why);
+    }
+    if (schedule?.officeOnlyCheckIn && !checkInAllowedFrom(client.ip, true, await this.officeNetworks(actor.id))) {
+      throw await refused('outside_office_network', 'Check-in is only allowed from the office network');
+    }
+    const late = schedule ? lateMinutesFor(pkMinuteOfDay(now), schedule, working) : 0;
 
     try {
       await withDbRules(() =>
@@ -122,8 +152,8 @@ export class AttendanceService {
             recordId = created.id;
           }
           if (schedule) {
-            const end = pkInstant(date, schedule.endMinute);
-            const closeAt = now.getTime() < end.getTime() ? end : pkInstant(date, LAST_MINUTE);
+            // A check-in is only taken before the end of hours, so the day is closed then if there is no check-out.
+            const closeAt = pkInstant(date, schedule.endMinute);
             await this.jobs.schedule(CLOSE_DAY_JOB, `attendance.close:${recordId}`, closeAt, { recordId, closeAt: closeAt.toISOString() }, actor.id, tx);
           }
           await this.audit.record({ actorId: actor.id, action: 'attendance.checked_in', targetType: 'attendance_record', targetId: recordId, details: { date, lateMinutes: late, workingDay: working }, ...client }, tx);

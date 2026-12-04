@@ -19,16 +19,21 @@ const base = {
 
 /** A Director with Finance duty and a confirmed authenticator: the strictest case. */
 function authState(env: object, options: { mustChangePassword?: boolean; enrolled?: boolean } = {}) {
+  // The login state is read with one SQL statement (access/access-facts.ts): the fake answers with that row.
   const prisma = {
-    employee: {
-      findUnique: async () => ({
+    $queryRaw: async () => [
+      {
         status: 'active',
-        level: { number: 2 },
-        credential: { mustChangePassword: options.mustChangePassword ?? false, loginDisabledAt: null, lockedAt: null, mustEnrollTwoFactor: true },
-        totpSecret: options.enrolled === false ? null : { confirmedAt: now },
-        duties: [{ duty: { key: 'finance', requiresTwoFactor: true } }],
-      }),
-    },
+        level_number: 2,
+        has_credential: true,
+        must_change_password: options.mustChangePassword ?? false,
+        login_disabled_at: null,
+        locked_at: null,
+        must_enroll_two_factor: true,
+        totp_confirmed_at: options.enrolled === false ? null : now,
+        duties: [{ key: 'finance', requiresTwoFactor: true }],
+      },
+    ],
   };
   return new AuthStateService(prisma as never, env as never);
 }
@@ -61,7 +66,7 @@ describe('TWO_FACTOR setting', () => {
   });
 
   it('off: nobody is reported as required to use two-step login', async () => {
-    const prisma = { employee: { findUniqueOrThrow: async () => ({ level: { number: 1 }, role: { rolePermissions: [] }, duties: [] }) } };
+    const prisma = { $queryRaw: async () => [{ level_number: 1, role_permissions: [], duties: [] }] };
     expect((await new PermissionService(prisma as never, { TWO_FACTOR: 'off' } as never).getEffectiveAccess('x')).twoFactorRequired).toBe(false);
     expect((await new PermissionService(prisma as never, {} as never).getEffectiveAccess('x')).twoFactorRequired).toBe(true);
   });

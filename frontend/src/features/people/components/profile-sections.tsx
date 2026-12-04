@@ -46,7 +46,7 @@ const basicSchema = z.object({
   designation: z.string().trim().min(2, "Enter a designation."),
   departmentId: z.string().min(1),
   officeId: z.string().min(1),
-  officialEmail: z.string().trim().email("Enter a valid email.").refine((v) => v.endsWith("@acevatech.com"), "Use an @acevatech.com address."),
+  officialEmail: z.string().trim().email("Enter a valid email."),
 });
 
 /** The profile photo (live): the employee, or the Director/HR for people below them, can change it. JPEG or PNG, 2 MB. */
@@ -138,7 +138,7 @@ export function BasicSection({ view }: { view: ProfileView }) {
             ["Designation", e.designation],
             ["Department", lookup.department(e.departmentId)?.name],
             ["Office", lookup.office(e.officeId)?.name],
-            ["Official email", <a key="m" href={`mailto:${e.officialEmail}`} className="text-primary hover:underline">{e.officialEmail}</a>],
+            ["Email", <a key="m" href={`mailto:${e.officialEmail}`} className="text-primary hover:underline">{e.officialEmail}</a>],
           ]}
         />
       ) : (
@@ -155,10 +155,10 @@ export function BasicSection({ view }: { view: ProfileView }) {
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Full name" htmlFor="b-name" error={form.formState.errors.name?.message} required>
-              <Input id="b-name" {...form.register("name")} aria-invalid={!!form.formState.errors.name} />
+              <Input id="b-name" placeholder="For example: Sara Example" {...form.register("name")} aria-invalid={!!form.formState.errors.name} />
             </Field>
             <Field label="Designation" htmlFor="b-des" error={form.formState.errors.designation?.message} required>
-              <Input id="b-des" {...form.register("designation")} />
+              <Input id="b-des" placeholder="Software Developer" {...form.register("designation")} />
             </Field>
             <Field label="Department" htmlFor="b-dep">
               <NativeSelect id="b-dep" {...form.register("departmentId")}>
@@ -170,8 +170,8 @@ export function BasicSection({ view }: { view: ProfileView }) {
                 {lookup.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="Official email" htmlFor="b-mail" error={form.formState.errors.officialEmail?.message} className="sm:col-span-2">
-              <Input id="b-mail" {...form.register("officialEmail")} />
+            <Field label="Email" htmlFor="b-mail" error={form.formState.errors.officialEmail?.message} className="sm:col-span-2">
+              <Input id="b-mail" placeholder="name@example.com" {...form.register("officialEmail")} />
             </Field>
           </div>
           <FormActions onCancel={() => { form.reset(); setEditing(false); }} saving={update.isPending} />
@@ -278,7 +278,7 @@ export function JobSection({ view }: { view: ProfileView }) {
               </NativeSelect>
             </Field>
             <Field label="Weekly capacity (hours)" htmlFor="j-cap" error={form.formState.errors.weeklyCapacityHours?.message}>
-              <Input id="j-cap" type="number" {...form.register("weeklyCapacityHours", { valueAsNumber: true })} />
+              <Input id="j-cap" type="number" placeholder="40" {...form.register("weeklyCapacityHours", { valueAsNumber: true })} />
             </Field>
           </div>
           <FormActions onCancel={() => { form.reset(); setEditing(false); }} saving={update.isPending} note="You'll be asked for a reason." />
@@ -353,25 +353,25 @@ export function PersonalSection({ view }: { view: ProfileView }) {
           <div className="grid gap-4 sm:grid-cols-2">
             {mode === "all" ? (
               <Field label="CNIC" htmlFor="p-cnic" error={fe.cnic?.message}>
-                <Input id="p-cnic" className="font-mono" {...form.register("cnic")} />
+                <Input id="p-cnic" className="font-mono" placeholder="42101-1234567-1" {...form.register("cnic")} />
               </Field>
             ) : (
               <p className="self-end text-[12.5px] text-muted-foreground sm:col-span-2">You can update your phone, address and emergency contact. Ask the Director (HR duty) to change your CNIC.</p>
             )}
             <Field label="Phone" htmlFor="p-phone" error={fe.phone?.message}>
-              <Input id="p-phone" inputMode="tel" {...form.register("phone")} />
+              <Input id="p-phone" inputMode="tel" placeholder="+92 300 1234567" {...form.register("phone")} />
             </Field>
             <Field label="Home address" htmlFor="p-addr" error={fe.address?.message} className="sm:col-span-2">
-              <Textarea id="p-addr" rows={2} {...form.register("address")} />
+              <Textarea id="p-addr" rows={2} placeholder="For example: House 12, Street 4, Block B, Karachi" {...form.register("address")} />
             </Field>
             <Field label="Emergency contact name" htmlFor="p-ecn" error={fe.ecName?.message}>
-              <Input id="p-ecn" {...form.register("ecName")} />
+              <Input id="p-ecn" placeholder="For example: Hamza Example" {...form.register("ecName")} />
             </Field>
             <Field label="Relation" htmlFor="p-ecr" error={fe.ecRelation?.message}>
-              <Input id="p-ecr" {...form.register("ecRelation")} />
+              <Input id="p-ecr" placeholder="For example: Brother" {...form.register("ecRelation")} />
             </Field>
             <Field label="Emergency contact phone" htmlFor="p-ecp" error={fe.ecPhone?.message}>
-              <Input id="p-ecp" inputMode="tel" {...form.register("ecPhone")} />
+              <Input id="p-ecp" inputMode="tel" placeholder="+92 321 7654321" {...form.register("ecPhone")} />
             </Field>
           </div>
           <FormActions onCancel={() => { form.reset(); setEditing(false); }} saving={update.isPending} />
@@ -488,7 +488,7 @@ export function PaySection({ view }: { view: ProfileView }) {
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Base salary (PKR / month)" htmlFor="pay-base" error={form.formState.errors.baseSalary?.message}>
-              <Input id="pay-base" type="number" className="font-mono" {...form.register("baseSalary", { valueAsNumber: true })} />
+              <Input id="pay-base" type="number" className="font-mono" placeholder="85000" {...form.register("baseSalary", { valueAsNumber: true })} />
             </Field>
             <div className="grid gap-2 sm:col-span-2">
               <p className="text-[13px] font-medium">Allowances</p>
@@ -506,10 +506,10 @@ export function PaySection({ view }: { view: ProfileView }) {
               </Button>
             </div>
             <Field label="Bank" htmlFor="pay-bank" error={form.formState.errors.bankName?.message}>
-              <Input id="pay-bank" {...form.register("bankName")} />
+              <Input id="pay-bank" placeholder="For example: Example Bank" {...form.register("bankName")} />
             </Field>
             <Field label="Account number" htmlFor="pay-acc" error={form.formState.errors.accountNumber?.message}>
-              <Input id="pay-acc" className="font-mono" {...form.register("accountNumber")} />
+              <Input id="pay-acc" className="font-mono" placeholder="PK00EXAM0000123456789012" {...form.register("accountNumber")} />
             </Field>
           </div>
           <FormActions onCancel={() => { form.reset(); setEditing(false); }} saving={update.isPending} label="Save pay" note="Encrypted at rest. You'll be asked for a reason." />

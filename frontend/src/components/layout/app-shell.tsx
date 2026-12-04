@@ -22,8 +22,10 @@ import { useSession } from "@/lib/auth/session";
 import { useViewer } from "@/lib/auth/viewer";
 import { useUi } from "@/lib/ui-store";
 import { EMPLOYEES } from "@/mocks/seed/people";
+import { AppShellSkeleton } from "./app-skeleton";
 import { AcevaMark } from "./logo";
 import { CommandPalette } from "./command-palette";
+import { CompanionPrompt } from "./companion-prompt";
 import { MobileSidebar, Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
@@ -152,16 +154,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // nothing is built from a guess.
   const waitingForServer = (isLive("m2") && !viewer) || (isLive("m3") && directory.isPending);
   if (!hydrated || stage !== "signed_in" || waitingForServer) {
+    // Someone who is not signed in is about to be sent to the sign-in page: no app frame for them, just the logo.
+    if (hydrated && stage !== "signed_in") {
+      return (
+        <div className="grid min-h-dvh place-content-center">
+          <AcevaMark size={40} className="animate-pulse motion-reduce:animate-none" />
+        </div>
+      );
+    }
+    // Starting up, or waiting for the server to say who this is: the page's frame as grey shapes.
     return (
-      <div className="grid min-h-dvh place-content-center justify-items-center gap-4">
-        <AcevaMark size={40} className="animate-pulse" />
-        {hydrated && stage === "signed_in" && unreachable && !viewer && (
-          <>
+      <div className="relative">
+        <AppShellSkeleton />
+        {hydrated && unreachable && !viewer && (
+          <div className="fixed inset-0 z-50 grid place-content-center justify-items-center gap-3 bg-background/85 backdrop-blur-[2px]">
             <p className="text-[13px] text-muted-foreground">Can&apos;t reach the server.</p>
             <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
               Try again
             </Button>
-          </>
+          </div>
         )}
       </div>
     );
@@ -176,6 +187,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <MobileSidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar session={timers} />
+        <CompanionPrompt />
         <main id="main" className="flex-1 px-4 pb-16 sm:px-6 lg:px-8">
           <React.Suspense fallback={null}>{children}</React.Suspense>
         </main>

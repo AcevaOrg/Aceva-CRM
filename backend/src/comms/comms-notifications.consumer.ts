@@ -1,5 +1,6 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import type { OutboxEvent } from '@aceva/contracts';
+import { pkClockLabel } from '../common/pakistan-time';
 import { OutboxConsumerRunner } from '../events/outbox-consumer-runner.service';
 import { Prisma } from '../generated/prisma/client';
 import { NotificationService } from '../notifications/notification.service';
@@ -67,7 +68,7 @@ export class CommsNotificationsConsumer implements OnModuleInit {
         select: { startsAt: true, organizer: { select: { fullName: true, empId: true } }, participants: { select: { employee: { select: { id: true, empId: true } } } } },
       });
       if (!m) return;
-      const when = MEETING_TIME.format(m.startsAt);
+      const when = `${MEETING_DAY.format(m.startsAt)}, ${pkClockLabel(m.startsAt)}`;
       const invited = event.type === 'comms.meeting.invited' ? new Set(event.payload.empIds) : null;
       for (const { employee } of m.participants) {
         if (employee.empId === p.byEmpId || (invited && !invited.has(employee.empId))) continue;
@@ -199,7 +200,7 @@ export class CommsNotificationsConsumer implements OnModuleInit {
 }
 
 /** "25 Nov, 11:00" in Pakistan time. */
-const MEETING_TIME = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const MEETING_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', day: 'numeric', month: 'short' });
 
 /** "#design-review", "Launch group" (a group), "a direct message". */
 function where(c: Conversation): string {

@@ -72,7 +72,7 @@ export function FollowUpDialog({
         >
           {mode === "done" && (
             <Field label="What happened" htmlFor="fu-summary">
-              <Textarea id="fu-summary" value={summary} onChange={(e) => setSummary(e.target.value)} className="min-h-16" />
+              <Textarea id="fu-summary" value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="For example: called the client, they asked for a revised quote" className="min-h-16" />
             </Field>
           )}
           <Field label="Next step" htmlFor="fu-next" required>

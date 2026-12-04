@@ -18,7 +18,10 @@ const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(LOCALE
 const F = {
   date: fmt({ day: "numeric", month: "short", year: "numeric" }),
   dateShort: fmt({ day: "numeric", month: "short" }),
-  time: fmt({ hour: "2-digit", minute: "2-digit", hour12: false }),
+  // People read a 12-hour clock ("6:30 PM", never "18:30"). Only inputs and the API use 24-hour "HH:MM".
+  time: fmt({ hour: "numeric", minute: "2-digit", hourCycle: "h12" }),
+  timeSeconds: fmt({ hour: "numeric", minute: "2-digit", second: "2-digit", hourCycle: "h12" }),
+  clockValue: fmt({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
   weekday: fmt({ weekday: "short" }),
   weekdayLong: fmt({ weekday: "long", day: "numeric", month: "long" }),
   month: fmt({ month: "long", year: "numeric" }),
@@ -29,9 +32,32 @@ const F = {
 export const formatDate = (d: DateInput) => (Number.isNaN(toDate(d).getTime()) ? "—" : F.date.format(toDate(d)));
 /** 9 Nov */
 export const formatDateShort = (d: DateInput) => F.dateShort.format(toDate(d));
-/** 09:02 */
-export const formatTime = (d: DateInput) => F.time.format(toDate(d));
-/** 9 Nov 2026, 09:02 */
+/** Intl writes "9:02 am" here; the app writes "9:02 AM", kept on one line (the space does not break). */
+const twelveHour = (f: Intl.DateTimeFormat, d: DateInput) =>
+  f
+    .formatToParts(toDate(d))
+    .map((p) => (p.type === "dayPeriod" ? p.value.replace(/[.\s]/g, "").toUpperCase() : p.type === "literal" && !p.value.trim() ? " " : p.value))
+    .join("");
+
+/** 9:02 AM */
+export const formatTime = (d: DateInput) => twelveHour(F.time, d);
+/** 9:02:41 AM */
+export const formatTimeWithSeconds = (d: DateInput) => twelveHour(F.timeSeconds, d);
+/** "18:05" in Pakistan time: the value a time input or the API takes, not for reading. */
+export const toClockValue = (d: DateInput) => F.clockValue.format(toDate(d));
+
+/** A wall-clock "HH:MM" (a schedule, an average) as people read it: "18:00" is "6:00 PM". Other text is returned as it is. */
+export function formatClock(clock: string) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(clock);
+  if (!match) return clock;
+  const hour = Number(match[1]) % 24;
+  return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+/** An hour of the day for a time axis: 8 is "8 AM", 20 is "8 PM". */
+export const formatHour = (hour: number) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
+
+/** 9 Nov 2026, 9:02 AM */
 export const formatDateTime = (d: DateInput) => `${formatDate(d)}, ${formatTime(d)}`;
 /** Mon */
 export const formatWeekday = (d: DateInput) => F.weekday.format(toDate(d));

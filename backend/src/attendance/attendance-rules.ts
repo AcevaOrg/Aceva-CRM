@@ -2,6 +2,7 @@
  * Pure Module 7 rules (plan section 11). No database, so they are unit-tested directly (attendance-rules.test.ts).
  * All days are Pakistan days ('YYYY-MM-DD'); minutes are minutes after midnight in Pakistan.
  */
+import type { CheckInWindow } from '@aceva/contracts';
 
 export interface ScheduleRule {
   startMinute: number;
@@ -19,6 +20,18 @@ export function lateMinutesFor(minuteOfDay: number, schedule: Pick<ScheduleRule,
   if (!workingDay) return 0;
   const limit = schedule.startMinute + schedule.graceMinutes;
   return minuteOfDay > limit ? minuteOfDay - limit : 0;
+}
+
+/**
+ * Check-in is possible only inside working hours: on a working day, from the start up to (not including) the end.
+ * With no schedule there are no working hours to hold anyone to (a new installation has none until the Director adds one),
+ * so it stays open. Check-out is never limited by this.
+ */
+export function checkInWindowAt(minuteOfDay: number, schedule: Pick<ScheduleRule, 'startMinute' | 'endMinute'> | null, workingDay: boolean): CheckInWindow {
+  if (!schedule) return 'open';
+  if (!workingDay) return 'day_off';
+  if (minuteOfDay < schedule.startMinute) return 'before_hours';
+  return minuteOfDay < schedule.endMinute ? 'open' : 'after_hours';
 }
 
 /** 'HH:MM' for minutes after midnight. */

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   correctionRequestSchema, leaveRequestSchema, leaveTypeRequestSchema, officeNetworkRequestSchema, workScheduleRequestSchema,
 } from '@aceva/contracts';
-import { averageClock, checkInAllowedFrom, clockOf, ipInCidr, ipv4ToNumber, lateMinutesFor, leaveDaysFor, leaveYearOf, minuteOf } from './attendance-rules';
+import { clockLabel } from '../common/pakistan-time';
+import { averageClock, checkInAllowedFrom, checkInWindowAt, clockOf, ipInCidr, ipv4ToNumber, lateMinutesFor, leaveDaysFor, leaveYearOf, minuteOf } from './attendance-rules';
 
 const schedule = { startMinute: 9 * 60, graceMinutes: 15 };
 
@@ -22,6 +23,26 @@ describe('M7 rules: late flag (start + grace)', () => {
     expect(minuteOf('18:00')).toBe(1080);
     expect(averageClock([9 * 60, 9 * 60 + 30])).toBe('09:15');
     expect(averageClock([])).toBeNull();
+  });
+});
+
+describe('M7 rules: check-in only inside working hours', () => {
+  const hours = { startMinute: 9 * 60, endMinute: 18 * 60 };
+  it('is open from the start up to, not including, the end', () => {
+    expect(checkInWindowAt(9 * 60 - 1, hours, true)).toBe('before_hours'); // 08:59
+    expect(checkInWindowAt(9 * 60, hours, true)).toBe('open');
+    expect(checkInWindowAt(18 * 60 - 1, hours, true)).toBe('open'); // 17:59
+    expect(checkInWindowAt(18 * 60, hours, true)).toBe('after_hours');
+    expect(checkInWindowAt(21 * 60, hours, true)).toBe('after_hours');
+  });
+  it('is closed all day on a day that is not a working day', () => {
+    expect(checkInWindowAt(11 * 60, hours, false)).toBe('day_off');
+  });
+  it('is not limited while no work schedule has been set', () => {
+    expect(checkInWindowAt(23 * 60, null, false)).toBe('open');
+  });
+  it('writes times on a 12-hour clock for messages', () => {
+    expect([0, 540, 720, 725, 1080, 1439].map(clockLabel)).toEqual(['12:00 AM', '9:00 AM', '12:00 PM', '12:05 PM', '6:00 PM', '11:59 PM']);
   });
 });
 

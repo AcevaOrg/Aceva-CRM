@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { NativeSelect, Switch } from "@/components/ui/controls";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
+import { TimeField } from "@/components/ui/time-field";
 import { MakerCheckerNote } from "@/components/shared/approval-relay";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { StatCard } from "@/components/shared/metrics";
@@ -154,7 +155,7 @@ export function FinanceYearSection() {
             <p className="text-[13px] font-medium">{d.currentLabel}</p>
           </SettingRow>
           <SettingRow label="Statement layout" hint="So the PDFs match what the auditor expects.">
-            <Input value={d.reportingFramework} disabled={!can} onChange={(e) => set({ reportingFramework: e.target.value })} aria-label="Reporting framework" />
+            <Input value={d.reportingFramework} disabled={!can} onChange={(e) => set({ reportingFramework: e.target.value })} placeholder="For example: IFRS for SMEs" aria-label="Reporting framework" />
           </SettingRow>
         </>
       )}
@@ -284,9 +285,9 @@ export function AlertRulesSection() {
           <SettingRow label="Login outside working hours">
             <div className="flex flex-wrap items-center gap-2">
               <Switch checked={d.outsideHours} disabled={!can} onCheckedChange={(v) => set({ outsideHours: v })} aria-label="Outside working hours" />
-              <Input type="time" className="w-28" value={d.outsideFrom} disabled={!can || !d.outsideHours} onChange={(e) => set({ outsideFrom: e.target.value })} aria-label="From" />
+              <TimeField aria-label="From" value={d.outsideFrom} disabled={!can || !d.outsideHours} onChange={(outsideFrom) => set({ outsideFrom })} />
               <span className="text-[12px] text-muted-foreground">to</span>
-              <Input type="time" className="w-28" value={d.outsideTo} disabled={!can || !d.outsideHours} onChange={(e) => set({ outsideTo: e.target.value })} aria-label="To" />
+              <TimeField aria-label="To" value={d.outsideTo} disabled={!can || !d.outsideHours} onChange={(outsideTo) => set({ outsideTo })} />
             </div>
           </SettingRow>
           <SettingRow label="Large export" hint="Finance or employee data.">

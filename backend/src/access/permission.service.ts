@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ENV } from '../config/config.module';
+import { loadAccessFacts } from './access-facts';
 import { twoFactorOn, type Env } from '../config/env';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,40 +26,28 @@ export class PermissionService {
   ) {}
 
   async getEffectiveAccess(employeeId: string, db: Db = this.prisma): Promise<EffectiveAccess> {
-    const employee = await db.employee.findUniqueOrThrow({
-      where: { id: employeeId },
-      select: {
-        level: { select: { number: true } },
-        role: { select: { rolePermissions: { select: { permission: { select: { key: true } } } } } },
-        duties: {
-          where: { endedAt: null },
-          select: {
-            duty: {
-              select: {
-                key: true,
-                requiresTwoFactor: true,
-                dutyPermissions: { select: { permission: { select: { key: true } } } },
-              },
-            },
-          },
-        },
-      },
-    });
+    // One statement, not one step per related record (access-facts.ts).
+    const employee = await loadAccessFacts(db, employeeId);
+    if (!employee) {
+      // The same error as before for a person who does not exist.
+      await db.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { id: true } });
+      throw new Error('Employee not found');
+    }
 
-    const permissions = new Set<string>(employee.role.rolePermissions.map((rp) => rp.permission.key));
+    const permissions = new Set<string>(employee.rolePermissions);
     const duties: string[] = [];
     let dutyNeeds2fa = false;
-    for (const { duty } of employee.duties) {
+    for (const duty of employee.duties) {
       duties.push(duty.key);
       dutyNeeds2fa ||= duty.requiresTwoFactor;
-      duty.dutyPermissions.forEach((dp) => permissions.add(dp.permission.key));
+      duty.permissions.forEach((key) => permissions.add(key));
     }
 
     return {
       permissions,
       duties: duties.sort(),
       // Plan section 6: 2FA is mandatory for levels 1 to 3 and for anyone with Finance duty (unless TWO_FACTOR=off).
-      twoFactorRequired: twoFactorOn(this.env) && (employee.level.number <= 3 || dutyNeeds2fa),
+      twoFactorRequired: twoFactorOn(this.env) && (employee.levelNumber <= 3 || dutyNeeds2fa),
     };
   }
 

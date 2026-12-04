@@ -17,6 +17,17 @@ export function pkMinuteOfDay(instant: Date): number {
   return local.getUTCHours() * 60 + local.getUTCMinutes();
 }
 
+/** Minutes after midnight as people read a clock: 540 is "9:00 AM", 1080 is "6:00 PM". For messages; the API stays 'HH:MM'. */
+export function clockLabel(minuteOfDay: number): string {
+  const hour = Math.floor(minuteOfDay / 60) % 24;
+  return `${hour % 12 || 12}:${String(minuteOfDay % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+/** The Pakistan clock time of an instant, for messages: "6:30 PM". */
+export function pkClockLabel(instant: Date): string {
+  return clockLabel(pkMinuteOfDay(instant));
+}
+
 /** The UTC instant of a Pakistan day plus minutes after midnight. */
 export function pkInstant(day: string, minuteOfDay = 0): Date {
   return new Date(Date.parse(`${day}T00:00:00.000Z`) - PKT_OFFSET_MS + minuteOfDay * 60_000);

@@ -34,6 +34,8 @@ export interface LineDraft {
 export interface DraftInput {
   date: string;
   description: string;
+  /** The maker's longer note (manual entries only; entries the system creates have none). */
+  notes?: string | null;
   source: JournalSource;
   sourceRef?: string | null;
   purpose?: string | null;
@@ -221,6 +223,7 @@ export class JournalService {
       data: {
         entryDate: dbDate(input.date),
         description: input.description.trim(),
+        notes: input.notes?.trim() || null,
         source: input.source,
         sourceRef: input.sourceRef ?? null,
         purpose: input.purpose ?? null,
@@ -322,6 +325,7 @@ export class JournalService {
           data: {
             entryDate: dbDate(header.date),
             description: header.description,
+            notes: header.notes,
             currency: header.currency,
             exchangeRate: p.rate,
             totalBase: p.totalBase,
@@ -476,7 +480,7 @@ export class JournalService {
     if (q.accountId) and.push({ lines: { some: { accountId: q.accountId } } });
     if (q.partyId) and.push({ lines: { some: { partyId: q.partyId } } });
     if (q.projectId) and.push({ projectId: q.projectId });
-    if (q.q) and.push({ OR: [{ number: { contains: q.q, mode: 'insensitive' } }, { description: { contains: q.q, mode: 'insensitive' } }] });
+    if (q.q) and.push({ OR: [{ number: { contains: q.q, mode: 'insensitive' } }, { description: { contains: q.q, mode: 'insensitive' } }, { notes: { contains: q.q, mode: 'insensitive' } }] });
     if (q.awaitingMe === 'true') {
       const canApprove = await this.permissions.can(actor.id, 'finance.entry_approve');
       if (!canApprove) return { items: [], total: 0, page: q.page, pageSize: q.pageSize };
@@ -504,6 +508,7 @@ export class JournalService {
     return {
       date: dto.date,
       description: dto.description.trim(),
+      notes: dto.notes?.trim() || null,
       currency: dto.currency,
       exchangeRate: dto.exchangeRate ? dec(dto.exchangeRate) : null,
       projectId: dto.projectId ?? null,
@@ -532,6 +537,7 @@ export class JournalService {
 export interface ManualEntryDto {
   date: string;
   description: string;
+  notes?: string;
   projectId?: string;
   currency: Currency;
   exchangeRate?: string;

@@ -8,15 +8,15 @@ import { useCompanion } from "@/lib/companion";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/shared/metrics";
 import { CardsSkeleton, EmptyState, QueryState } from "@/components/shared/states";
-import { Timeline } from "@/components/shared/timeline";
 import { useLoginHistory } from "@/features/auth/hooks";
 import { isLive } from "@/lib/api/http";
 import { formatDateTime, formatTime, isoDay } from "@/lib/dates";
 import { minutesToHours } from "@/lib/format";
 import { useMyActivity } from "../hooks";
 import { groupEvents, groupScreens } from "../group";
-import { CountBadge, TimesList } from "./activity-bits";
-import { SummaryBlock, eventItem } from "./timeline-panel";
+import { TimesList } from "./activity-bits";
+import { ActivityList } from "./activity-list";
+import { SummaryBlock, eventRow } from "./timeline-panel";
 
 /** Is the Aceva browser companion installed and connected, and what exactly it last reported (so the person sees what is sent). */
 function CompanionCard() {
@@ -81,14 +81,14 @@ export function MyActivityPanel() {
         const beats = isLive("m4") ? [] : d.heartbeats;
         const activeBeats = beats.filter((b) => b.active).length;
         return (
-          <div className="grid gap-6">
+          <div className="grid grid-cols-1 gap-6">
             <div className="grid gap-4 sm:grid-cols-3">
               <StatCard label="Active today" value={minutesToHours((d.today?.activeMinutes ?? 0) + activeBeats)} icon={<Activity />} accent="var(--signal)" hint="mouse or keyboard used" />
               <StatCard label="Idle today" value={minutesToHours((d.today?.idleMinutes ?? 0) + (beats.length - activeBeats))} icon={<Moon />} accent="var(--warning)" hint="5 min or more without input" />
               <StatCard label="Screens opened this session" value={d.liveScreens.length} icon={<MonitorSmartphone />} accent="var(--zone-control)" hint="recorded live as you click" />
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Card>
                 <CardHeader>
                   <div>
@@ -98,27 +98,23 @@ export function MyActivityPanel() {
                 </CardHeader>
                 <CardContent>
                   {d.liveScreens.length ? (
-                    // A screen opened again and again is ONE row: how many times, when it was opened last, and every time.
-                    <Timeline
-                      items={groupScreens(d.liveScreens).slice(0, 10).map((s, i) => ({
+                    // A screen opened again and again is ONE line: how many times, when it was opened last, and every time.
+                    <ActivityList
+                      label="Screens opened this session"
+                      first={8}
+                      rows={groupScreens(d.liveScreens).map((s, i) => ({
                         id: `live_${s.screen}`,
+                        time: formatTime(s.last),
                         icon: <MonitorSmartphone />,
                         color: i === 0 ? "var(--signal-foreground)" : "var(--zone-control)",
-                        title: (
-                          <>
-                            Opened {s.screen}
-                            <CountBadge count={s.count} />
-                          </>
-                        ),
-                        meta:
+                        text: i === 0 ? `Opened ${s.screen} (now)` : `Opened ${s.screen}`,
+                        count: s.count,
+                        details:
                           s.count > 1 ? (
-                            <span>
-                              {i === 0 && "Now · "}opened at <TimesList times={s.times} />
-                            </span>
-                          ) : i === 0 ? (
-                            "Now"
+                            <p>
+                              Opened at <TimesList times={s.times} max={30} />
+                            </p>
                           ) : undefined,
-                        time: s.count > 1 ? `last ${formatTime(s.last)}` : formatTime(s.last),
                       }))}
                     />
                   ) : (
@@ -133,9 +129,9 @@ export function MyActivityPanel() {
                     <CardDescription>Your check-in next to your first login, and the day so far.</CardDescription>
                   </div>
                 </CardHeader>
-                <CardContent className="grid gap-5">
+                <CardContent className="grid grid-cols-1 gap-5">
                   {d.today ? <SummaryBlock s={d.today} /> : <p className="text-[13px] text-muted-foreground">No summary yet for today. It is built every night.</p>}
-                  {todayEvents.length > 0 && <Timeline items={groupEvents(todayEvents, "desc").slice(0, 6).map(eventItem)} />}
+                  {todayEvents.length > 0 && <ActivityList label="My records today" first={6} rows={groupEvents(todayEvents, "desc").map(eventRow)} />}
                 </CardContent>
               </Card>
             </div>

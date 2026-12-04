@@ -525,10 +525,10 @@ function MailboxRow({ mb, canManage }: { mb: MailboxStat; canManage: boolean }) 
       {editing && canManage && (
         <div className="grid gap-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-2">
           <Field label="Mail server (IMAP)" htmlFor={`host-${mb.id}`}>
-            <Input id={`host-${mb.id}`} value={host} onChange={(e) => setHost(e.target.value)} className="font-mono" />
+            <Input id={`host-${mb.id}`} value={host} onChange={(e) => setHost(e.target.value)} placeholder="imap.example.com" className="font-mono" />
           </Field>
           <Field label="New password" htmlFor={`pw-${mb.id}`}>
-            <Input id={`pw-${mb.id}`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input id={`pw-${mb.id}`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Type the new mailbox password" />
           </Field>
           <Button size="sm" className="w-fit sm:col-span-2" disabled={password.length < 4} loading={change.isPending} onClick={savePassword}>
             Save login
@@ -579,10 +579,10 @@ function AddMailboxForm() {
         <Input id="mb-address" type="email" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="name@company-domain.com" />
       </Field>
       <Field label="Mail server (IMAP)" htmlFor="mb-host" hint="A public server name. Always TLS on port 993.">
-        <Input id="mb-host" value={host} onChange={(e) => setHost(e.target.value)} className="font-mono" />
+        <Input id="mb-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="imap.example.com" className="font-mono" />
       </Field>
       <Field label="Password" htmlFor="mb-password" hint="Never shown again.">
-        <Input id="mb-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <Input id="mb-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Type the mailbox password" />
       </Field>
       <Field label="Used by">
         <EmployeeSelect value={ownerEmpId} placeholder="Choose later" filter={(e) => e.role === "sales"} onChange={setOwner} />

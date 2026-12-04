@@ -24,12 +24,11 @@ export const cnicSchema = z
 
 const phoneSchema = z.string().trim().regex(/^\+?[\d\s-]{7,20}$/, 'Enter a phone number, for example +92 300 1234567');
 const bankAccountSchema = z.string().trim().regex(/^[A-Za-z0-9-]{6,34}$/, 'Enter the bank account number or IBAN (letters, digits, dashes)');
-const officialEmailSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .email()
-  .refine((v) => v.endsWith('@acevatech.com'), 'The official email must end with @acevatech.com');
+/**
+ * The employee's email, a company or a personal address: the welcome email, password reset links and work emails go
+ * there. (The field keeps its name, officialEmail.)
+ */
+const officialEmailSchema = z.string().trim().toLowerCase().email('Enter a valid email address');
 const money = z
   .number()
   .min(0)

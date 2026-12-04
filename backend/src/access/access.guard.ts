@@ -10,7 +10,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { Actor } from './access.types';
 import { AuditService } from './audit.service';
 import { ALLOW_INCOMPLETE, AUTHENTICATED_ONLY, FINANCE_SCREEN, IS_PUBLIC, REQUIRED_PERMISSIONS, SCOPE_RULE, SESSION_ACTIVITY } from './decorators';
-import { PermissionService } from './permission.service';
+import { loadActorFacts } from './access-facts';
+import { PermissionService, type EffectiveAccess } from './permission.service';
 import { ScopeMode, ScopeService } from './scope.service';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -68,14 +69,30 @@ export class AccessGuard implements CanActivate {
     // The screen's own word that it is a finance screen (the heartbeat): the 10-minute limit applies, and the session
     // remembers it for its live socket. It can only make the limit stricter.
     const financeIdle = financeScreen || request.header(SCREEN_HEADER) === 'finance';
+    const required = this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_PERMISSIONS, targets);
+    const authenticatedOnly = this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ONLY, targets);
+    // The cookie already says who it claims to be. The reads of that person's details and permissions are started at once and
+    // run while the session is verified (one round trip for all of it, not three one after another). They are only USED when
+    // the verified session names the same person, and the permissions only at step 4, after every earlier check, exactly as
+    // before; a failure here just means "read again there". Nothing is granted by these reads.
+    const who = this.identity.peek ? await this.identity.peek(request).catch(() => null) : null;
+    const actorEarly = who ? this.loadActor(who.empId).catch(() => undefined) : undefined;
+    const accessEarly = who && required?.length ? this.permissions.getEffectiveAccess(who.employeeId).catch(() => undefined) : undefined;
     const identity = await this.identity.resolve(request, { financeScreen: financeIdle, touch });
-    const actor = identity ? await this.loadActor(identity.empId) : null;
+    let actor: Actor | null = null;
+    let early: EffectiveAccess | undefined;
+    if (identity) {
+      const prefetched = who && who.empId === identity.empId ? await actorEarly : undefined;
+      actor = prefetched !== undefined ? prefetched : await this.loadActor(identity.empId);
+      early = who && who.employeeId === identity.employeeId ? await accessEarly : undefined;
+    }
     if (!identity || !actor) {
       await this.audit.record({ actorId: null, action: 'access.denied', targetType: 'route', targetId: route, outcome: 'denied', reason: 'unauthenticated', ...client });
       throw new UnauthorizedException({ statusCode: 401, code: 'unauthenticated', message: 'Please log in' });
     }
     request.actor = actor;
     request.sessionId = identity.sessionId;
+    request.loginStage = identity.stage;
 
     const deny = async (reason: string, details: Record<string, string>, code = 'forbidden'): Promise<never> => {
       await this.audit.record({ actorId: actor.id, action: 'access.denied', targetType: 'route', targetId: route, outcome: 'denied', reason, details, ...client });
@@ -101,13 +118,11 @@ export class AccessGuard implements CanActivate {
     }
 
     // 4. Does their role / duty allow this action?
-    const required = this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_PERMISSIONS, targets);
-    const authenticatedOnly = this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ONLY, targets);
     if (!required && !authenticatedOnly) {
       return deny('route_has_no_access_rule', {});
     }
     if (required?.length) {
-      const access = await this.permissions.getEffectiveAccess(actor.id);
+      const access = early && identity.employeeId === actor.id ? early : await this.permissions.getEffectiveAccess(actor.id);
       const missing = required.filter((p) => !access.permissions.has(p));
       if (missing.length) {
         return deny('missing_permission', { missing: missing.join(',') });
@@ -132,17 +147,14 @@ export class AccessGuard implements CanActivate {
   }
 
   private async loadActor(empId: string): Promise<Actor | null> {
-    const employee = await this.prisma.employee.findUnique({
-      where: { empId },
-      select: { id: true, empId: true, fullName: true, status: true, level: { select: { number: true } }, role: { select: { key: true } } },
-    });
+    const employee = await loadActorFacts(this.prisma, empId);
     if (!employee || employee.status === 'left') return null; // people who have left cannot act
     return {
       id: employee.id,
       empId: employee.empId,
       fullName: employee.fullName,
-      levelNumber: employee.level.number,
-      roleKey: employee.role.key,
+      levelNumber: employee.levelNumber,
+      roleKey: employee.roleKey,
     };
   }
 }

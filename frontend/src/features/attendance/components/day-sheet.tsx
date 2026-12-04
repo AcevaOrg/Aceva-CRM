@@ -1,20 +1,21 @@
 "use client";
 import * as React from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { Input, Textarea } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/input";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StatusBadge } from "@/components/shared/chips";
 import { useLookup } from "@/hooks/use-directory";
 import { ROLE_LABEL } from "@/lib/auth/permissions";
 import { useViewer } from "@/lib/auth/viewer";
 import { DetailList } from "@/components/shared/pickers";
-import { formatDate, formatTime, formatWeekdayLong, isoDay } from "@/lib/dates";
+import { TimeField } from "@/components/ui/time-field";
+import { formatDate, formatTime, formatWeekdayLong, isoDay, toClockValue } from "@/lib/dates";
 import { useCorrections, useRequestCorrection } from "../hooks";
 import { isLive } from "@/lib/api/http";
 import { correctionApprover, DAY_STATUS, minutesBetween } from "../logic";
@@ -32,7 +33,7 @@ const schema = z
 
 type FormValues = z.infer<typeof schema>;
 
-const toClock = (iso?: string) => (iso ? formatTime(iso) : "");
+const toClock = (iso?: string) => (iso ? toClockValue(iso) : "");
 
 function toIso(date: string, clock: string) {
   if (!clock) return undefined;
@@ -113,13 +114,21 @@ export function DaySheet({ day, onClose }: { day: AttendanceDay | null; onClose:
                       {approver ? `${approver.name} (${ROLE_LABEL[approver.role]})` : "The Director (for the Director's own, the person above)"} approves it. The original stays on record.
                     </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <Field label="Correct check-in" htmlFor="cor-in" error={form.formState.errors.checkIn?.message}>
-                      <Input id="cor-in" type="time" {...form.register("checkIn")} />
-                    </Field>
-                    <Field label="Correct check-out" htmlFor="cor-out" error={form.formState.errors.checkOut?.message}>
-                      <Input id="cor-out" type="time" {...form.register("checkOut")} />
-                    </Field>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(
+                      [
+                        ["checkIn", "cor-in", "Correct check-in"],
+                        ["checkOut", "cor-out", "Correct check-out"],
+                      ] as const
+                    ).map(([name, id, label]) => (
+                      <Field key={name} label={label} htmlFor={id} error={form.formState.errors[name]?.message}>
+                        <Controller
+                          control={form.control}
+                          name={name}
+                          render={({ field }) => <TimeField id={id} aria-label={label} clearable value={field.value} onChange={field.onChange} onBlur={field.onBlur} invalid={!!form.formState.errors[name]} />}
+                        />
+                      </Field>
+                    ))}
                   </div>
                   <Field label="What happened?" htmlFor="cor-reason" required error={form.formState.errors.reason?.message}>
                     <Textarea id="cor-reason" placeholder="For example: I forgot to check out after the release call." {...form.register("reason")} />

@@ -6,6 +6,7 @@ import { Banknote, CircleDollarSign, FileWarning, TrendingDown, TrendingUp } fro
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
+import { SkeletonText } from "@/components/ui/misc";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { RequireAccess } from "@/components/shared/can";
 import { DataTable } from "@/components/shared/data-table";
@@ -258,7 +259,7 @@ function DrillSheet({ drill, params, onClose }: { drill: Drill; params: Insights
         <SheetHeader>
           <SheetTitle>{drill.title}</SheetTitle>
           <SheetDescription>
-            {q.data ? `${q.data.length} lines · total ` : "Loading…"}
+            {q.data ? `${q.data.length} lines · total ` : <SkeletonText className="w-40" />}
             {q.data && <Money value={total} currency={params.currency} exact />}
           </SheetDescription>
         </SheetHeader>

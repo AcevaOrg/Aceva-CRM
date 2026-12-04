@@ -8,6 +8,9 @@ import type { PoolConfig } from 'pg';
  */
 export const UTC_SESSION_OPTIONS = '-c TimeZone=UTC';
 
+/** How many database connections the API keeps open, and for how long an unused one is kept (see apiPoolConfig). */
+export const API_POOL = { max: 10, min: 2, idleTimeoutMs: 10 * 60_000, keepAliveDelayMs: 10_000 } as const;
+
 /**
  * The pg pool settings for a database URL: the URL itself plus a UTC session time zone. Use it for every connection
  * (the API, the seed scripts, the test helpers). Pass the result to `new PrismaPg(...)` or `new Pool(...)` / `new Client(...)`.
@@ -27,4 +30,22 @@ export function utcPoolConfig(connectionString: string): PoolConfig {
   if (!own) return plain;
   url.searchParams.set('options', `${own} ${UTC_SESSION_OPTIONS}`);
   return { connectionString: url.toString() };
+}
+
+/**
+ * The pool of the running API: utcPoolConfig plus connections that STAY OPEN. pg closes a connection that has been idle for
+ * 10 seconds, and opening a new one to a hosted database far away (Supabase in another country) took 0.6 to 1.7 seconds in
+ * our measurements, so the first request after a quiet moment was always slow. With the connections kept open (at least
+ * `min` of them, for 10 minutes when unused) and TCP keep-alive probes so that no router or pooler in between drops them as
+ * idle, the same request took under 100 ms. Seed scripts and tests keep using utcPoolConfig: they must end when they are done.
+ */
+export function apiPoolConfig(connectionString: string): PoolConfig {
+  return {
+    ...utcPoolConfig(connectionString),
+    max: API_POOL.max,
+    min: API_POOL.min,
+    idleTimeoutMillis: API_POOL.idleTimeoutMs,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: API_POOL.keepAliveDelayMs,
+  };
 }

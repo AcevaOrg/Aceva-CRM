@@ -50,6 +50,7 @@ const RESET_REQUESTS_PER_HOUR = 3;
 export const MAX_WRONG_CODES = 5;
 /** Logins of one person still waiting for their code or new password; a newer login ends the oldest beyond this. */
 export const MAX_UNFINISHED_SESSIONS = 3;
+/** The company's own mail. For these the reset link is the only way back in; others may also get a temporary password. */
 const OFFICIAL_EMAIL_DOMAIN = '@acevatech.com';
 
 /** What the controller needs to set (or clear) the session cookie. */
@@ -242,8 +243,8 @@ export class AuthService {
   // ===================================================================== who am I
 
   async me(actor: Actor, sessionToken: string | null, stage: SessionStage): Promise<MeResponse> {
-    const access = await this.permissions.getEffectiveAccess(actor.id);
-    const authState = await this.state.get(actor.id);
+    // What the person may do and their login state are independent reads: together (one round trip).
+    const [access, authState] = await Promise.all([this.permissions.getEffectiveAccess(actor.id), this.state.get(actor.id)]);
     return {
       empId: actor.empId,
       name: actor.fullName,
@@ -535,7 +536,7 @@ export class AuthService {
     return temporary;
   }
 
-  /** Sends a one-time reset link to the official acevatech.com address. Always answers the same way. */
+  /** Sends a one-time reset link to the email on the account (company or personal). Always answers the same way. */
   async forgotPassword(dto: ForgotPasswordRequest, client: RequestInfo): Promise<void> {
     const now = this.clock.now();
     const employee = await this.prisma.employee.findUnique({
@@ -543,8 +544,8 @@ export class AuthService {
       select: { id: true, empId: true, fullName: true, status: true, officialEmail: true, credential: { select: { loginDisabledAt: true } } },
     });
     const email = employee?.officialEmail?.toLowerCase();
-    if (!employee || !employee.credential || employee.credential.loginDisabledAt || employee.status === 'left' || !email?.endsWith(OFFICIAL_EMAIL_DOMAIN)) {
-      return; // no official email: the Director or HR sets a temporary password instead
+    if (!employee || !employee.credential || employee.credential.loginDisabledAt || employee.status === 'left' || !email) {
+      return; // no email on the account: the Director or HR sets a temporary password instead
     }
     const recent = await this.prisma.passwordResetToken.count({ where: { employeeId: employee.id, createdAt: { gte: new Date(now.getTime() - 3_600_000) } } });
     if (recent >= RESET_REQUESTS_PER_HOUR) return; // quietly limit mail-bombing
@@ -692,7 +693,7 @@ export class AuthService {
   }
 
   /**
-   * Director or HR: a temporary password for someone WITHOUT an official email (people with one use the reset link).
+   * Director or HR: a temporary password for someone WITHOUT a company email (people with one use the reset link).
    * Returned once, never stored in plain text; it must be changed at the next login. Needs a recent confirm-again.
    */
   async setTemporaryPassword(actor: Actor, sessionId: string | null, targetEmpId: string, reason: string | undefined, client: RequestInfo): Promise<{ temporaryPassword: string }> {

@@ -114,6 +114,7 @@ export class PeriodsService {
       closeRequestedAt: row?.closeRequestedAt?.toISOString() ?? null,
       closedByEmpId: row?.closedBy ? (people.get(row.closedBy) ?? null) : null,
       closedAt: row?.closedAt?.toISOString() ?? null,
+      notes: row?.notes ?? null,
       canApproveClose: mayApprove,
       events: (row?.events ?? []).map((e) => ({ at: e.createdAt.toISOString(), action: e.action, byEmpId: people.get(e.actorId) ?? '', reason: e.reason })),
     };
@@ -121,6 +122,26 @@ export class PeriodsService {
 
   private async row(month: string): Promise<FinancePeriod | null> {
     return this.prisma.financePeriod.findUnique({ where: { month } });
+  }
+
+  /**
+   * Saves the note of a month, in ANY status (also while it is closing or closed). A blank note clears it. A month without a row
+   * gets one, open, only to hold a note (a blank note on a month without a row needs no row). Nothing else changes: not the
+   * status, not the history events, not the checklist. The log never holds the text.
+   */
+  async setNotes(actor: Actor, month: string, dto: { notes: string }, client: RequestInfo): Promise<PeriodView> {
+    const notes = dto.notes.trim() || null;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        if (notes === null) await tx.financePeriod.updateMany({ where: { month }, data: { notes: null, updatedBy: actor.id } });
+        else await tx.financePeriod.upsert({ where: { month }, create: { month, notes, updatedBy: actor.id }, update: { notes, updatedBy: actor.id } });
+        await this.audit.record({ actorId: actor.id, action: 'finance.period.notes_updated', targetType: 'finance_period', targetId: month, details: { cleared: notes === null }, ...client }, tx);
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw conflict('state_changed', 'The month changed meanwhile; try again');
+      throw error;
+    }
+    return this.get(actor, month);
   }
 
   /** The finance duty person runs the close: every checklist item must be done. */

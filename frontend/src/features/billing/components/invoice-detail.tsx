@@ -20,15 +20,17 @@ import { DeadlineChip } from "@/components/shared/chips";
 import { useExport, useReason, useStepUp } from "@/components/shared/dialogs";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { Mono, Money } from "@/components/shared/money";
+import { NotesCard } from "@/components/shared/notes-card";
+import { NotesField } from "@/components/shared/notes-field";
 import { ErrorState } from "@/components/shared/states";
 import { Timeline, type TimelineItem } from "@/components/shared/timeline";
 import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
-import { useViewer } from "@/lib/auth/viewer";
+import { useCan, useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { useBankAccounts, useCancelInvoice, useConfirmCustomer, useEmailInvoice, useInvoice, useRecordPayment, useRestoreInvoice, useSendInvoice, useStopRecurring } from "../hooks";
-import { PAYMENT_METHOD, reminderLabel } from "../logic";
+import { useBankAccounts, useCancelInvoice, useConfirmCustomer, useEmailInvoice, useInvoice, useRecordPayment, useRestoreInvoice, useSaveInvoiceInternalNotes, useSendInvoice, useStopRecurring } from "../hooks";
+import { PAYMENT_METHOD, previewInvoiceOf, reminderLabel } from "../logic";
 import type { Invoice, InvoiceDetail as InvoiceDetailData, PaymentMethod, ReminderEvent } from "../types";
 import { InvoiceStatusBadge, InvoiceTypeLabel, ViewOnlyNote } from "./bits";
 import { InvoicePreview } from "./invoice-preview";
@@ -55,6 +57,8 @@ function InvoiceDetailBody({ id }: { id: string }) {
   const emailInvoice = useEmailInvoice();
   const restore = useRestoreInvoice();
   const confirmClient = useConfirmCustomer();
+  const saveInternalNotes = useSaveInvoiceInternalNotes();
+  const canEditInvoices = useCan("billing.manage");
   const stepUp = useStepUp();
   const askReason = useReason();
   const exportData = useExport();
@@ -234,7 +238,7 @@ function InvoiceDetailBody({ id }: { id: string }) {
         <InvoicePreview
           customer={customer}
           watermark={`Confidential, viewed by ${viewer?.employee.empId ?? ""} on ${formatDateTime(new Date())}`}
-          invoice={{ ...inv, subtotal: Number(inv.subtotal.amount), tax: Number(inv.tax.amount), total, paid }}
+          invoice={previewInvoiceOf(inv)}
         />
 
         <div className="grid gap-4">
@@ -265,6 +269,16 @@ function InvoiceDetailBody({ id }: { id: string }) {
             </CardContent>
           </Card>
 
+          <NotesCard
+            title="Internal note"
+            value={inv.internalNotes}
+            canEdit={canEditInvoices}
+            onSave={(notes) => saveInternalNotes.mutateAsync({ id: inv.id, notes })}
+            placeholder="For example: We agreed a 5% discount by phone. Follow up on the 20th if unpaid."
+            hint="Only your team sees this: never on the invoice or in emails to the customer."
+            emptyText="No internal note yet."
+          />
+
           <Card>
             <CardHeader>
               <div>
@@ -290,6 +304,7 @@ function InvoiceDetailBody({ id }: { id: string }) {
                             </>
                           ) : null}
                         </p>
+                        {p.notes && <p className="mt-0.5 whitespace-pre-wrap break-words text-[12px] text-muted-foreground">{p.notes}</p>}
                         {p.ledgerEntryNumber && (
                           <Link href="/finance/ledger" className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-primary hover:underline">
                             <BookOpen className="size-3" /> <Mono>{p.ledgerEntryNumber}</Mono>
@@ -380,7 +395,7 @@ function reminderItem(r: ReminderEvent): TimelineItem {
   const to = r.audience === "customer" ? " · to the client" : r.audience === "staff" ? " · to the staff member" : "";
   if (r.status === "sent") return { ...base, icon: <Mail />, color: "var(--info)", title: `Sent · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: r.sentAt ? formatDateTime(r.sentAt) : undefined };
   if (r.status === "skipped") return { ...base, icon: <BellOff />, title: `Skipped · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: r.reason ?? "Not needed", muted: true };
-  return { ...base, icon: <Clock />, title: `Scheduled · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: LIVE ? "Goes out with the daily billing run (09:00)" : "Will go out at 10:00" };
+  return { ...base, icon: <Clock />, title: `Scheduled · ${reminderLabel(r.offsetDays).toLowerCase()}${to}`, meta: LIVE ? "Goes out with the daily billing run (9:00 AM)" : "Will go out at 10:00 AM" };
 }
 
 const EMAIL_STATUS: Record<string, string> = { pending: "Waiting to send", sending: "Sending", sent: "Sent", failed: "Failed", skipped: "Not sent", unknown: "Interrupted (not resent)" };
@@ -461,6 +476,7 @@ const paySchema = z.object({
   amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Enter an amount, e.g. 1500 or 1500.50"),
   method: z.enum(["bank_transfer", "cash", "cheque", "card_provider", "other"]),
   reference: z.string(),
+  notes: z.string(),
 });
 type PayValues = z.infer<typeof paySchema>;
 
@@ -475,7 +491,7 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
   const balance = Number(invoice.balance.amount) - Number(invoice.pendingPayments?.amount ?? 0);
   const { register, handleSubmit, setValue, watch, formState } = useForm<PayValues>({
     resolver: zodResolver(paySchema),
-    defaultValues: { date: isoDay(new Date()), amount: balance.toFixed(2), method: "bank_transfer", reference: "" },
+    defaultValues: { date: isoDay(new Date()), amount: balance.toFixed(2), method: "bank_transfer", reference: "", notes: "" },
   });
   const amount = Number(watch("amount")) || 0;
   const errors = formState.errors;
@@ -486,7 +502,7 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
     const bank = bankAccountId || accounts[0]?.id;
     if (LIVE && !bank) return toast.error(`No ${invoice.currency} bank account is set up in the ledger.`);
     try {
-      await record.mutateAsync({ id: invoice.id, input: { date: new Date(`${v.date}T12:00`).toISOString(), amount: v.amount, method: v.method as PaymentMethod, reference: v.reference.trim() || undefined, bankAccountId: bank, requestKey } });
+      await record.mutateAsync({ id: invoice.id, input: { date: new Date(`${v.date}T12:00`).toISOString(), amount: v.amount, method: v.method as PaymentMethod, reference: v.reference.trim() || undefined, notes: v.notes.trim() || undefined, bankAccountId: bank, requestKey } });
       if (LIVE) toast.success("Payment recorded", { description: "Its ledger entry waits for approval. The invoice counts it as paid once it is approved." });
       else toast.success("Payment recorded", { description: after <= 0.005 ? `${invoice.number} is now paid. Remaining reminders were cancelled.` : `Balance now ${formatMoney(after, { currency: invoice.currency, exact: true })}.` });
       onClose();
@@ -510,7 +526,7 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
               <Input id="pay-date" type="date" {...register("date")} />
             </Field>
             <Field label={`Amount (${invoice.currency})`} htmlFor="pay-amount" error={errors.amount?.message}>
-              <Input id="pay-amount" inputMode="decimal" className="text-right font-mono" autoFocus {...register("amount")} aria-invalid={!!errors.amount || undefined} />
+              <Input id="pay-amount" inputMode="decimal" placeholder="25000" className="text-right font-mono" autoFocus {...register("amount")} aria-invalid={!!errors.amount || undefined} />
             </Field>
           </div>
           <div className="flex gap-2">
@@ -542,8 +558,17 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
             </NativeSelect>
           </Field>
           <Field label="Reference (optional)" htmlFor="pay-ref" hint="Bank transfer ID, cheque number or receipt number. Never a card number.">
-            <Input id="pay-ref" {...register("reference")} />
+            <Input id="pay-ref" placeholder="For example: Transfer ID 48213" {...register("reference")} />
           </Field>
+          <NotesField
+            id="pay-notes"
+            label="Notes"
+            hint="Optional. Saved with this payment."
+            value={watch("notes")}
+            onChange={(text) => setValue("notes", text)}
+            placeholder="For example: Paid in two parts. The second part comes after the 15th."
+            rows={2}
+          />
           <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-[13px]">
             <span className="text-muted-foreground">Balance after this payment</span>
             <span className="flex items-center gap-1.5 font-mono font-semibold tabular">

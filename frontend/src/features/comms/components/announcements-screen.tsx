@@ -235,10 +235,10 @@ function ComposeSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <SheetBody className="grid content-start gap-4">
             <Field label="Title" htmlFor="an-title" error={errors.title?.message}>
-              <Input id="an-title" autoFocus {...register("title")} />
+              <Input id="an-title" autoFocus placeholder="For example: Office closed on Friday" {...register("title")} />
             </Field>
             <Field label="Message" htmlFor="an-body" error={errors.body?.message}>
-              <Textarea id="an-body" rows={7} {...register("body")} />
+              <Textarea id="an-body" rows={7} placeholder="For example: The office will be closed on Friday for maintenance. Please plan your work ahead." {...register("body")} />
             </Field>
             <Field label="Who should see it" error={errors.departmentIds?.message}>
               <label className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-[13px]">

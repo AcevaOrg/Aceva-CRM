@@ -48,7 +48,7 @@ no keystrokes, either way.
 | Screen | What you see |
 |---|---|
 | Activity → *Online now* (Director, CTO, CEO) | Current screen › open tab, and a **Tab in background · N min** badge while the Aceva tab is away |
-| Activity → *Timeline* (one person, one day) | The browser events in order, and a **Browser and programs** card: time away, times away, longest away, minutes per screen |
+| Activity → *Timeline* (one person, one day) | The browser events in order (under **Everything**; the **Important** view leaves them out), and a **Browser and programs** card: time away, times away, longest away, minutes per screen |
 | Activity → *Search* | Filter *Action = Browser and programs* (the CEO and the Director search everyone below them) |
 | Activity → *My activity* | The person's own browser events: everyone can see exactly what is recorded about them |
 

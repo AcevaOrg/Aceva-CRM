@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/controls";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/overlays";
 import { Label } from "@/components/ui/label";
 import { EmpChip } from "@/components/shared/emp-chip";
@@ -92,7 +93,13 @@ function PayslipViewer({ run, empId, onClose }: { run: PayrollRun; empId: string
           <DialogTitle>Payslip</DialogTitle>
           <DialogDescription>Opening someone else&apos;s payslip is a sensitive view and is logged.</DialogDescription>
         </DialogHeader>
-        {q.data ? <PayslipDocument slip={q.data} canRevealBank={!isLive("m8")} /> : <p className="py-10 text-center text-[13px] text-muted-foreground">{q.isPending ? "Loading…" : "No payslip yet."}</p>}
+        {q.data ? (
+          <PayslipDocument slip={q.data} canRevealBank={!isLive("m8")} />
+        ) : q.isPending ? (
+          <Skeleton className="h-[520px] w-full rounded-xl" aria-busy />
+        ) : (
+          <p className="py-10 text-center text-[13px] text-muted-foreground">No payslip yet.</p>
+        )}
       </DialogContent>
     </Dialog>
   );

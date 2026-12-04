@@ -85,10 +85,10 @@ export class AuthController {
   @ApiOperation({ summary: 'Who am I, how far has my login got, and what may I do? Also returns the CSRF token for change requests.' })
   async me(@CurrentActor() actor: Actor, @Req() req: Request) {
     const token = (req.cookies as Record<string, string> | undefined)?.[SESSION_COOKIE] ?? null;
-    // The guard has already checked (and counted) this request: here only the login stage is needed, so the second look is
-    // passive (it must not undo what the guard recorded, such as the request coming from a finance screen).
-    const identity = await this.identity.resolve(req, { financeScreen: false, touch: false });
-    return this.auth.me(actor, token, identity?.stage ?? 'ok');
+    // The guard has already checked (and counted) this request and found the login stage: no second look is needed (a second
+    // look would have to be passive, so as not to undo what the guard recorded, such as the request coming from a finance screen).
+    const stage = req.loginStage ?? (await this.identity.resolve(req, { financeScreen: false, touch: false }))?.stage ?? 'ok';
+    return this.auth.me(actor, token, stage);
   }
 
   // ----------------------------------------------------------------- two-step login
@@ -157,7 +157,7 @@ export class AuthController {
   @Post('password/forgot')
   @Public()
   @HttpCode(200)
-  @ApiOperation({ summary: 'Email a one-time reset link (valid 15 minutes) to the official acevatech.com address. Always answers the same way.' })
+  @ApiOperation({ summary: 'Email a one-time reset link (valid 15 minutes) to the email on the account. Always answers the same way.' })
   async forgotPassword(@Body() body: ForgotDto, @ClientInfo() client: RequestInfo) {
     await this.auth.forgotPassword(body, client);
     return { sent: true };

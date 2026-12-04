@@ -7,6 +7,7 @@ import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
+import { pkClockLabel, pkDate } from '../common/pakistan-time';
 import { noteActivity } from '../common/request-context';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
@@ -25,7 +26,6 @@ import {
   financeAttemptsAlert,
   LARGE_EXPORT_WINDOW_MIN,
   largeExportAlert,
-  pakistanClock,
   SALARY_CATEGORIES,
   SALARY_VIEW_WINDOW_MIN,
   salaryViewsAlert,
@@ -263,7 +263,7 @@ export class ActivityAlertsService {
       select: { officialEmail: true, fullName: true },
     });
     const link = `${this.env.APP_URL}/activity?tab=alerts`;
-    const when = `${alert.occurredAt.toISOString().slice(0, 10)} ${pakistanClock(alert.occurredAt)} (Pakistan time)`;
+    const when = `${pkDate(alert.occurredAt)}, ${pkClockLabel(alert.occurredAt)} (Pakistan time)`;
     const who = `${alert.employee.fullName} (${alert.employee.empId})`;
     for (const r of recipients) {
       await this.mailer.send({

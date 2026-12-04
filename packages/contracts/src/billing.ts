@@ -1,6 +1,7 @@
+import { containsCardNumber } from './card';
 import { z } from 'zod';
 import { empIdSchema } from './events';
-import type { EntryStatus } from './ledger';
+import { financeNoteSchema, type EntryStatus } from './ledger';
 import { currencySchema, daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, positiveMoneySchema, rateSchema } from './shared';
 
 /**
@@ -61,6 +62,8 @@ const invoiceFields = {
   currency: currencySchema.default('PKR'),
   projectId: uuid.optional(),
   notes: optionalText(1000),
+  /** For our team only: never on the invoice, the invoice document or any email to the customer. */
+  internalNotes: financeNoteSchema.optional(),
   lines: z.array(billingLineSchema).min(1).max(100),
   reminderOffsets: reminderOffsetsSchema.optional(),
   /** The staff member reminded about it (default: the person who creates it). */
@@ -96,24 +99,7 @@ export type IssueInvoice = z.infer<typeof issueInvoiceSchema>;
 
 export const cancelInvoiceSchema = z.object({ reason: decisionReasonSchema }).strict();
 
-/** Digits that look like a payment card number (13 to 19 digits, spaces or dashes allowed) are refused in references. */
-export const looksLikeCardNumber = (s: string): boolean => {
-  const digits = s.replace(/[\s-]/g, '');
-  if (!/^\d{13,19}$/.test(digits)) return false;
-  let total = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let d = Number(digits[digits.length - 1 - i]);
-    if (i % 2 === 1) {
-      d *= 2;
-      if (d > 9) d -= 9;
-    }
-    total += d;
-  }
-  return total % 10 === 0;
-};
-
-/** True when any run of digits in the text is a valid card number. */
-export const containsCardNumber = (s: string): boolean => (s.match(/\d[\d -]{11,24}\d/g) ?? []).some(looksLikeCardNumber);
+export { containsCardNumber, looksLikeCardNumber } from './card';
 
 /** POST /billing/invoices/:id/payments. The payment is Module 9's: its entry waits for approval like every entry. */
 export const recordInvoicePaymentSchema = z
@@ -124,6 +110,7 @@ export const recordInvoicePaymentSchema = z
     amount: positiveMoneySchema,
     method: paymentMethodSchema,
     reference: optionalText(80).refine((v) => !v || !containsCardNumber(v), 'Never enter a card number. Use the payment provider reference instead.'),
+    notes: financeNoteSchema.optional(),
     exchangeRate: rateSchema.optional(),
   })
   .strict();
@@ -190,6 +177,8 @@ export interface BillingInvoiceView {
   sourceDealOwnerEmpId: string | null;
   projectId: string | null;
   notes: string | null;
+  /** For our team only; null when there is none. Never printed on the invoice or sent to the customer. */
+  internalNotes: string | null;
   lines: { lineNo: number; description: string; quantity: string; unitPrice: string; amount: string; accountId: string; accountCode: string }[];
 }
 
@@ -204,6 +193,8 @@ export interface BillingPaymentView {
   amount: string;
   method: string | null;
   reference: string | null;
+  /** A longer note on the payment; null when there is none. */
+  notes: string | null;
   bankAccountName: string;
   entryNumber: string | null;
   entryStatus: EntryStatus | null;

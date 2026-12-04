@@ -196,6 +196,7 @@ export class BillingService {
         sourceDealOwnerEmpId: r.sourceDealOwnerId ? (emp.get(r.sourceDealOwnerId) ?? null) : null,
         projectId: r.projectId,
         notes: r.notes,
+        internalNotes: r.internalNotes,
         lines: r.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, quantity: dec(l.quantity).toFixed(2), unitPrice: money(l.unitPrice), amount: money(l.amount), accountId: l.accountId, accountCode: code.get(l.accountId) ?? '' })),
       };
     });
@@ -304,6 +305,9 @@ export class BillingService {
             },
             client,
           );
+          // The private note (for our team only) is saved beside the draft; the draft code itself never sees it.
+          const internalNotes = dto.internalNotes?.trim() || null;
+          if (internalNotes) await tx.invoice.update({ where: { id: draft.id }, data: { internalNotes } });
           return draft.id;
         }),
       );
@@ -339,9 +343,28 @@ export class BillingService {
           },
           client,
         );
+        // Not given = the private note stays; blank = it is cleared (the draft edit above replaces the customer note).
+        if (dto.internalNotes !== undefined) await tx.invoice.update({ where: { id }, data: { internalNotes: dto.internalNotes.trim() || null } });
       }),
     );
     return this.invoiceDetail(id);
+  }
+
+  /**
+   * The private note of an invoice, for our team only (never on the invoice, its document or any email to the customer).
+   * Works for an invoice in ANY state, issued, paid or cancelled too: the database rule that protects an issued invoice
+   * lists the columns it guards and this note is not one of them. Nothing else changes. The log says only that it changed.
+   */
+  async setInternalNotes(actor: Actor, id: string, notes: string, client: RequestInfo): Promise<BillingInvoiceView> {
+    const text = notes.trim() || null;
+    await this.prisma.$transaction(async (tx) => {
+      const inv = await tx.invoice.findUnique({ where: { id }, select: { number: true } });
+      if (!inv) throw notFound('Invoice');
+      await tx.invoice.update({ where: { id }, data: { internalNotes: text } });
+      await this.audit.record({ actorId: actor.id, action: 'billing.invoice.internal_notes_updated', targetType: 'invoice', targetId: inv.number, details: { cleared: text === null }, ...client }, tx);
+    });
+    const row = await this.prisma.invoice.findUniqueOrThrow({ where: { id }, include: invoiceInclude });
+    return (await this.views([row]))[0];
   }
 
   /**
@@ -486,6 +509,7 @@ export class BillingService {
         exchangeRate: dto.exchangeRate,
         method: dto.method,
         reference: dto.reference,
+        notes: dto.notes,
         projectId: inv.projectId ?? undefined,
         allocations: [{ invoiceId: id, amount: dto.amount }],
         requestKey: dto.requestKey,
@@ -539,6 +563,7 @@ export class BillingService {
         amount: money(r.amount),
         method: r.payment.method,
         reference: r.payment.reference,
+        notes: r.payment.notes,
         bankAccountName: bank.get(r.payment.bankAccountId) ?? '',
         entryNumber: e?.number ?? null,
         entryStatus: e?.status ?? null,
@@ -628,25 +653,28 @@ export class BillingService {
   async overview(): Promise<BillingOverviewView> {
     const today = this.today();
     const month = monthOf(today);
-    const rows = await this.prisma.invoice.findMany({ where: { status: { in: ['issued', 'draft'] } }, include: invoiceInclude, orderBy: { dueDate: 'asc' } });
-    const views = await this.views(rows);
+    const months: string[] = [];
+    for (let i = 5; i >= 0; i--) months.push(addMonths(`${month}-01`, -i).slice(0, 7));
+    // Five reads that do not depend on each other: asked together, because each one costs a round trip to the database.
+    const [rows, received, rate, s, dealsNeedingClient] = await Promise.all([
+      this.prisma.invoice.findMany({ where: { status: { in: ['issued', 'draft'] } }, include: invoiceInclude, orderBy: { dueDate: 'asc' } }),
+      this.prisma.paymentAllocation.findMany({
+        where: { invoiceId: { not: null }, payment: { direction: 'received', paymentDate: { gte: dbDate(`${months[0]}-01`) } } },
+        select: { amount: true, payment: { select: { paymentDate: true, exchangeRate: true, journalEntryId: true } } },
+      }),
+      this.prisma.exchangeRate.findFirst({ where: { currency: 'USD' }, orderBy: { rateDate: 'desc' } }),
+      this.settingsValue(),
+      this.dealHandovers('needs_client'),
+    ]);
+    // A reversed receipt was never collected: it leaves the month of its payment date, whenever it was reversed.
+    const [views, standings] = await Promise.all([this.views(rows), entryStandings(this.prisma, received.map((r) => r.payment.journalEntryId!).filter(Boolean))]);
     const live = views.filter((v) => v.status !== 'draft' && v.status !== 'cancelled' && v.entryStatus !== 'rejected');
     const base = (v: BillingInvoiceView, amount: string) => round2(dec(amount).times(v.exchangeRate));
     const open = live.filter((v) => v.status !== 'paid');
     const overdue = open.filter((v) => v.status === 'overdue');
-    const months: string[] = [];
-    for (let i = 5; i >= 0; i--) months.push(addMonths(`${month}-01`, -i).slice(0, 7));
-    const received = await this.prisma.paymentAllocation.findMany({
-      where: { invoiceId: { not: null }, payment: { direction: 'received', paymentDate: { gte: dbDate(`${months[0]}-01`) } } },
-      select: { amount: true, payment: { select: { paymentDate: true, exchangeRate: true, journalEntryId: true } } },
-    });
-    // A reversed receipt was never collected: it leaves the month of its payment date, whenever it was reversed.
-    const standings = await entryStandings(this.prisma, received.map((r) => r.payment.journalEntryId!).filter(Boolean));
     const collectedIn = (m: string) =>
       sum(received.filter((r) => standings.get(r.payment.journalEntryId ?? '')?.standing === 'posted' && monthOf(dayOf(r.payment.paymentDate)) === m).map((r) => round2(dec(r.amount).times(r.payment.exchangeRate))));
     const billedIn = (m: string) => sum(live.filter((v) => monthOf(v.issueDate) === m).map((v) => base(v, v.total)));
-    const rate = await this.prisma.exchangeRate.findFirst({ where: { currency: 'USD' }, orderBy: { rateDate: 'desc' } });
-    const s = await this.settingsValue();
     return {
       billedThisMonth: money(billedIn(month)),
       collectedThisMonth: money(collectedIn(month)),
@@ -656,7 +684,7 @@ export class BillingService {
       upcomingDue: open.filter((v) => v.status !== 'overdue' && v.dueDate <= addDays(today, 14)),
       overdue,
       draftsFromSales: views.filter((v) => v.status === 'draft' && v.sourceDealNumber),
-      dealsNeedingClient: await this.dealHandovers('needs_client'),
+      dealsNeedingClient,
       drafts: views.filter((v) => v.status === 'draft').length,
       history: months.map((m) => ({ month: m, billed: money(billedIn(m)), collected: money(collectedIn(m)) })),
       usdRate: rate ? dec(rate.rate).toFixed(6) : null,
@@ -934,8 +962,12 @@ export class BillingService {
   }
 }
 
-/** Values are escaped. Company details come from the billing settings; a detail that is not set is left out. */
-export function renderInvoiceHtml(inv: BillingInvoiceView, customer: BillingCustomerView, s: BillingSettings): string {
+/**
+ * Values are escaped. Company details come from the billing settings; a detail that is not set is left out. This page is
+ * also the body of the email to the client, so the private note of the invoice (internalNotes) is left out of the type:
+ * it cannot be printed here.
+ */
+export function renderInvoiceHtml(inv: Omit<BillingInvoiceView, 'internalNotes'>, customer: BillingCustomerView, s: BillingSettings): string {
   const esc = (v: string | null | undefined) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
   const c = s.company;
   const companyLines = [c.address, c.email, c.phone, c.taxNumbers].filter((x): x is string => !!x).map(esc).join('<br>');

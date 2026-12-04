@@ -49,6 +49,8 @@ export interface Account {
   /** Bank account number (highly confidential, masked). */
   bankAccountNumber?: string;
   bankName?: string;
+  /** A longer note (up to 2000 characters). Blank or missing = none. */
+  notes?: string;
   active: boolean;
   /** Balance in PKR from posted entries (natural sign: debit for assets/expenses, credit for the rest). */
   balance: Money;
@@ -86,6 +88,8 @@ export interface JournalEntry {
   number: string;
   date: string;
   description: string;
+  /** The maker's longer note (up to 2000 characters). */
+  notes?: string;
   source: EntrySource;
   projectId?: string;
   currency: Currency;
@@ -143,6 +147,8 @@ export interface Party {
   balance: Money;
   contactName?: string;
   terms?: string;
+  /** A longer note, for example payment terms or contacts (up to 2000 characters). */
+  notes?: string;
 }
 
 /** Client invoice as seen by the ledger (AR documents). Billing (M13) owns the full invoice. */
@@ -174,6 +180,8 @@ export interface Bill {
   status: "unpaid" | "part_paid" | "paid";
   receipt?: Attachment;
   entryId?: string;
+  /** A longer note (up to 2000 characters). */
+  notes?: string;
 }
 
 export interface BankStatementLine {
@@ -218,6 +226,8 @@ export interface FinancePeriod {
   reopenReason?: string;
   /** Live mode: the viewer may approve or send back this close (server decides: the CEO, never the person who ran it). */
   canApproveClose?: boolean;
+  /** A longer note about the month and its close (up to 2000 characters). Can be written in any month status. */
+  notes?: string;
 }
 
 export interface ExchangeRate {
@@ -228,8 +238,17 @@ export interface ExchangeRate {
 
 export interface FinanceProject {
   id: string;
+  /** What the dropdowns show: "CODE · Name" (live) or just the name (the demo's seeded projects). */
   name: string;
   client?: string;
+  /** The short code, for example ACME-WEB. */
+  code?: string;
+  /** The name without the code. */
+  projectName?: string;
+  /** False = archived. */
+  active?: boolean;
+  /** A longer note (up to 2000 characters). */
+  notes?: string;
 }
 
 export interface ApprovalLimit {
@@ -248,6 +267,8 @@ export interface EntryListParams {
 export interface NewEntryInput {
   date: string;
   description: string;
+  /** Blank or missing = no note. */
+  notes?: string;
   projectId?: string;
   currency: Currency;
   exchangeRate: string;

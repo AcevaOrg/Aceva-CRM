@@ -1,9 +1,9 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/session";
-import { useTodayCheck } from "@/components/layout/topbar-widgets";
 import { isLive } from "@/lib/api/http";
 import { attendanceApi } from "./api";
+import { useTodayCheck } from "./check-in-state";
 import { liveAttendanceApi } from "./live-api";
 import { HOLIDAYS as MOCK_HOLIDAYS } from "@/mocks/seed/calendar";
 import type { Holiday, NewCorrectionInput, NewLeaveInput } from "./types";

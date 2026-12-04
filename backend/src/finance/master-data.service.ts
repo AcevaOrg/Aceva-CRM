@@ -9,13 +9,14 @@ import { StepUpService } from '../auth/step-up.service';
 import { isUniqueViolation } from '../common/db-rules';
 import { dec, money, ZERO } from '../common/money';
 import { dayOf, dbDate } from '../common/pakistan-time';
-import type { Currency, LedgerAccount, Party, Prisma } from '../generated/prisma/client';
+import type { Currency, FinanceProject, LedgerAccount, Party, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { badRequest, conflict, forbidden, notFound } from './finance-errors';
 import type { SystemAccountRole } from './ledger-posting.port';
 import { LedgerQueryService, naturalSign } from './ledger-query.service';
 
 const mask = (last4: string | null | undefined) => (last4 ? `•••• ${last4}` : null);
+const projectView = (p: FinanceProject): FinanceProjectView => ({ id: p.id, code: p.code, name: p.name, notes: p.notes, active: !p.archivedAt });
 
 /** Typed by the posting port: a role the automatic postings use without a rule here does not compile. */
 const ROLE_RULES: Record<SystemAccountRole, SystemAccountRoleRule> = SYSTEM_ACCOUNT_ROLE_RULES;
@@ -58,6 +59,7 @@ export class MasterDataService {
       requiresOwnerApproval: a.requiresOwnerApproval,
       isOci: a.isOci,
       systemRole: a.systemRole,
+      notes: a.notes,
       active: !a.archivedAt,
       balance: money(b ? b.baseDebit.minus(b.baseCredit).times(sign) : 0),
       foreignBalance: a.currency === 'USD' ? money(b ? b.foreign.times(sign) : 0) : null,
@@ -66,9 +68,9 @@ export class MasterDataService {
 
   async createAccount(
     actor: Actor,
-    dto: { code: string; name: string; group: AccountView['group']; parentId?: string; currency: Currency; requiresOwnerApproval?: boolean; isOci?: boolean },
+    dto: { code: string; name: string; group: AccountView['group']; parentId?: string; currency: Currency; requiresOwnerApproval?: boolean; isOci?: boolean; notes?: string },
     client: RequestInfo,
-    bank?: { bankName: string; accountNumber: string },
+    bank?:{ bankName: string; accountNumber: string },
   ): Promise<AccountView> {
     // Share capital and loan entries are reported to the Owner (decision D26: the Director approves them, the Owner only views).
     // Equity accounts always carry the flag; nobody creates a capital-group account without it.
@@ -101,6 +103,7 @@ export class MasterDataService {
             isBank: !!bank,
             requiresOwnerApproval: ownerFlag,
             isOci: dto.isOci ?? false,
+            notes: dto.notes?.trim() || null,
             createdBy: actor.id,
             updatedBy: actor.id,
           },
@@ -152,6 +155,23 @@ export class MasterDataService {
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.ledgerAccount.update({ where: { id }, data });
       await this.audit.record({ actorId: actor.id, action: 'finance.account.updated', targetType: 'ledger_account', targetId: a.code, reason: dto.reason, details: changed as Prisma.InputJsonValue, ...client }, tx);
+      return row;
+    });
+    const children = await this.prisma.ledgerAccount.count({ where: { parentId: id, archivedAt: null } });
+    return this.accountView(updated, children > 0, (await this.ledger.balances({}, [id])).get(id));
+  }
+
+  /**
+   * Saves the note of an account (a bank account is a ledger account, so this is its note too). A blank note clears it. A note
+   * is not accounting data: no reason, no "confirm again", and nothing but the note changes. The log never holds the text.
+   */
+  async setAccountNotes(actor: Actor, id: string, dto: { notes: string }, client: RequestInfo): Promise<AccountView> {
+    const a = await this.prisma.ledgerAccount.findUnique({ where: { id } });
+    if (!a) throw notFound('Account');
+    const notes = dto.notes.trim() || null;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.ledgerAccount.update({ where: { id }, data: { notes, updatedBy: actor.id } });
+      await this.audit.record({ actorId: actor.id, action: 'finance.account.notes_updated', targetType: 'ledger_account', targetId: a.code, details: { cleared: notes === null }, ...client }, tx);
       return row;
     });
     const children = await this.prisma.ledgerAccount.count({ where: { parentId: id, archivedAt: null } });
@@ -236,6 +256,7 @@ export class MasterDataService {
         currency: a.currency,
         bankName: a.bank?.bankName ?? null,
         accountNumberMasked: mask(a.bank?.accountNumberLast4),
+        notes: a.notes,
         active: !a.archivedAt,
         balance: money(b ? b.baseDebit.minus(b.baseCredit) : 0),
         foreignBalance: a.currency === 'USD' ? money(b?.foreign ?? 0) : null,
@@ -243,8 +264,8 @@ export class MasterDataService {
     });
   }
 
-  async createBankAccount(actor: Actor, dto: { code: string; name: string; currency: Currency; bankName: string; accountNumber: string }, client: RequestInfo) {
-    await this.createAccount(actor, { code: dto.code, name: dto.name, group: 'asset', currency: dto.currency }, client, { bankName: dto.bankName, accountNumber: dto.accountNumber });
+  async createBankAccount(actor: Actor, dto: { code: string; name: string; currency: Currency; bankName: string; accountNumber: string; notes?: string }, client: RequestInfo) {
+    await this.createAccount(actor, { code: dto.code, name: dto.name, group: 'asset', currency: dto.currency, notes: dto.notes }, client, { bankName: dto.bankName, accountNumber: dto.accountNumber });
     return (await this.bankAccounts()).find((b) => b.code === dto.code)!;
   }
 
@@ -315,27 +336,28 @@ export class MasterDataService {
         if (p.kind === 'client' && s.accountId === ar) balance = balance.plus(net);
         if (p.kind === 'vendor' && s.accountId === ap) balance = balance.minus(net);
       }
-      return { id: p.id, kind: p.kind, name: p.name, email: p.email, phone: p.phone, country: p.country, address: p.address, currency: p.currency, active: !p.archivedAt, balance: money(balance) };
+      return { id: p.id, kind: p.kind, name: p.name, email: p.email, phone: p.phone, country: p.country, address: p.address, currency: p.currency, notes: p.notes, active: !p.archivedAt, balance: money(balance) };
     });
   }
 
-  async createParty(actor: Actor, dto: { kind: 'client' | 'vendor'; name: string; email?: string; phone?: string; country?: string; address?: string; currency: Currency }, client: RequestInfo): Promise<PartyView> {
+  async createParty(actor: Actor, dto: { kind: 'client' | 'vendor'; name: string; email?: string; phone?: string; country?: string; address?: string; currency: Currency; notes?: string }, client: RequestInfo): Promise<PartyView> {
     const p = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.party.create({ data: { ...dto, name: dto.name.trim(), createdBy: actor.id, updatedBy: actor.id } });
+      const row = await tx.party.create({ data: { ...dto, name: dto.name.trim(), notes: dto.notes?.trim() || null, createdBy: actor.id, updatedBy: actor.id } });
       await this.audit.record({ actorId: actor.id, action: 'finance.party.created', targetType: 'party', targetId: row.id, details: { kind: row.kind, name: row.name }, ...client }, tx);
       return row;
     });
     return (await this.partyViews([p]))[0];
   }
 
-  async updateParty(actor: Actor, id: string, dto: { name?: string; email?: string; phone?: string; country?: string; address?: string; currency?: Currency; archived?: boolean }, client: RequestInfo): Promise<PartyView> {
+  async updateParty(actor: Actor, id: string, dto: { name?: string; email?: string; phone?: string; country?: string; address?: string; currency?: Currency; notes?: string; archived?: boolean }, client: RequestInfo): Promise<PartyView> {
     const existing = await this.prisma.party.findUnique({ where: { id } });
     if (!existing) throw notFound('Client or vendor');
-    const { archived, ...fields } = dto;
+    const { archived, notes, ...fields } = dto;
     const p = await this.prisma.$transaction(async (tx) => {
       const row = await tx.party.update({
         where: { id },
-        data: { ...fields, ...(archived === undefined ? {} : { archivedAt: archived ? (existing.archivedAt ?? new Date()) : null }), updatedBy: actor.id },
+        // Notes: left out = unchanged, blank = cleared, text = replaced.
+        data: { ...fields, ...(notes === undefined ? {} : { notes: notes.trim() || null }), ...(archived === undefined ? {} : { archivedAt: archived ? (existing.archivedAt ?? new Date()) : null }), updatedBy: actor.id },
       });
       await this.audit.record({ actorId: actor.id, action: archived ? 'finance.party.archived' : 'finance.party.updated', targetType: 'party', targetId: id, details: { fields: Object.keys(dto) }, ...client }, tx);
       return row;
@@ -347,35 +369,36 @@ export class MasterDataService {
 
   async projects(includeArchived = false): Promise<FinanceProjectView[]> {
     const rows = await this.prisma.financeProject.findMany({ where: includeArchived ? {} : { archivedAt: null }, orderBy: { code: 'asc' } });
-    return rows.map((p) => ({ id: p.id, code: p.code, name: p.name, active: !p.archivedAt }));
+    return rows.map(projectView);
   }
 
-  async createProject(actor: Actor, dto: { code: string; name: string }, client: RequestInfo): Promise<FinanceProjectView> {
+  async createProject(actor: Actor, dto: { code: string; name: string; notes?: string }, client: RequestInfo): Promise<FinanceProjectView> {
     try {
       const p = await this.prisma.$transaction(async (tx) => {
-        const row = await tx.financeProject.create({ data: { code: dto.code.toUpperCase(), name: dto.name.trim(), createdBy: actor.id, updatedBy: actor.id } });
+        const row = await tx.financeProject.create({ data: { code: dto.code.toUpperCase(), name: dto.name.trim(), notes: dto.notes?.trim() || null, createdBy: actor.id, updatedBy: actor.id } });
         await this.audit.record({ actorId: actor.id, action: 'finance.project.created', targetType: 'finance_project', targetId: row.code, ...client }, tx);
         return row;
       });
-      return { id: p.id, code: p.code, name: p.name, active: true };
+      return projectView(p);
     } catch (error) {
       if (isUniqueViolation(error)) throw conflict('code_taken', `Project code ${dto.code} is already used`);
       throw error;
     }
   }
 
-  async updateProject(actor: Actor, id: string, dto: { name?: string; archived?: boolean }, client: RequestInfo): Promise<FinanceProjectView> {
+  async updateProject(actor: Actor, id: string, dto: { name?: string; notes?: string; archived?: boolean }, client: RequestInfo): Promise<FinanceProjectView> {
     const existing = await this.prisma.financeProject.findUnique({ where: { id } });
     if (!existing) throw notFound('Project');
     const p = await this.prisma.$transaction(async (tx) => {
       const row = await tx.financeProject.update({
         where: { id },
-        data: { ...(dto.name ? { name: dto.name.trim() } : {}), ...(dto.archived === undefined ? {} : { archivedAt: dto.archived ? (existing.archivedAt ?? new Date()) : null }), updatedBy: actor.id },
+        // Notes: left out = unchanged, blank = cleared, text = replaced.
+        data: { ...(dto.name ? { name: dto.name.trim() } : {}), ...(dto.notes === undefined ? {} : { notes: dto.notes.trim() || null }), ...(dto.archived === undefined ? {} : { archivedAt: dto.archived ? (existing.archivedAt ?? new Date()) : null }), updatedBy: actor.id },
       });
       await this.audit.record({ actorId: actor.id, action: 'finance.project.updated', targetType: 'finance_project', targetId: row.code, details: { fields: Object.keys(dto) }, ...client }, tx);
       return row;
     });
-    return { id: p.id, code: p.code, name: p.name, active: !p.archivedAt };
+    return projectView(p);
   }
 
   // ------------------------------------------------------------------------------------------------- exchange rates

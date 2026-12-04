@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowRight, ArrowRightLeft, Check, CircleDashed, Eye, EyeOff, Landmark, Link2, Plus, Sparkles, Unlink, Upload, Wallet } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, Check, CircleDashed, Eye, EyeOff, Landmark, Link2, Plus, Sparkles, StickyNote, Unlink, Upload, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ import {
 import { ledgerApi } from "../api";
 import { monthKeyOf, num } from "../logic";
 import type { Account, BankStatementLine, JournalEntry, LedgerCashLine } from "../types";
+import { AccountNotesSheet } from "./account-notes-sheet";
 import { AccountPicker } from "./account-picker";
 import { EntryAmount, EntryStatusBadge, FinanceRoleNote } from "./ledger-bits";
 
@@ -103,6 +104,8 @@ function BankAccountsTab() {
   const q = useBankAccounts();
   const viewer = useViewer();
   const router = useRouter();
+  const canNote = useCan("finance.entry_create");
+  const [noted, setNoted] = React.useState<string | null>(null);
   // Full bank account numbers: the Director and the CEO / Founder / Owner (view) only. Live: every finance.view holder may ask;
   // the server checks, asks for confirmation again and logs it.
   const live = isLive("m9");
@@ -148,6 +151,14 @@ function BankAccountsTab() {
                   </Button>
                 )}
               </div>
+              {(a.notes || canNote) && (
+                <div className="flex items-start justify-between gap-2 border-t border-border pt-2.5">
+                  <p className="line-clamp-2 min-w-0 whitespace-pre-line text-[12px] text-muted-foreground">{a.notes ?? "No notes yet."}</p>
+                  <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setNoted(a.id)}>
+                    <StickyNote /> {a.notes ? "Notes" : "Add"}
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         ))}
@@ -155,6 +166,7 @@ function BankAccountsTab() {
       <p className="text-[13px] text-muted-foreground">
         Cash and bank in total: <Money value={total} exact className="font-semibold text-foreground" />. Balances include posted entries only.
       </p>
+      {noted && <AccountNotesSheet accountId={noted} onClose={() => setNoted(null)} />}
     </div>
   );
 }
@@ -244,13 +256,13 @@ function TransferDialog({ accounts, onClose }: { accounts: Account[]; onClose: (
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label={`Amount (${currency})`} htmlFor="tr-amt">
-              <Input id="tr-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} className="text-right font-mono" />
+              <Input id="tr-amt" inputMode="decimal" placeholder="10000" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} className="text-right font-mono" />
             </Field>
             <Field label="Date" htmlFor="tr-date">
               <Input id="tr-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
             <Field label="Rate" hint={currency === "USD" ? "PKR per USD" : "PKR"}>
-              <Input value={currency === "USD" ? rate : "1.00"} disabled className="font-mono" />
+              <Input value={currency === "USD" ? rate : "1.00"} disabled data-no-hint className="font-mono" />
             </Field>
           </div>
           <Field label="Note" htmlFor="tr-note">

@@ -1,6 +1,6 @@
 import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
 import { describe, expect, it } from "vitest";
-import { checkApiMode, securityHeaders } from "../../next.config";
+import nextConfig, { checkApiMode, securityHeaders } from "../../next.config";
 
 describe("checkApiMode", () => {
   it("lets a live build through", () => {
@@ -66,5 +66,13 @@ describe("securityHeaders", () => {
     expect(value(securityHeaders("/api/v1", false), "Strict-Transport-Security")).toBe("max-age=31536000");
     expect(value(securityHeaders("/api/v1", true), "Strict-Transport-Security")).toBeUndefined();
     expect(value(securityHeaders("/api/v1", true), "Content-Security-Policy")).toBeUndefined();
+  });
+});
+
+describe("the framework is not announced", () => {
+  it("sends no X-Powered-By header, in development and in production", () => {
+    for (const phase of [PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_SERVER]) {
+      expect(nextConfig(phase).poweredByHeader, `phase ${phase}`).toBe(false);
+    }
   });
 });

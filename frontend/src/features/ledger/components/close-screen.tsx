@@ -2,7 +2,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Check, CircleDashed, Lock, LockOpen, Repeat, RotateCcw, ShieldCheck, X } from "lucide-react";
+import { Check, CircleDashed, Lock, LockOpen, Repeat, RotateCcw, ShieldCheck, StickyNote, X } from "lucide-react";
 import { PageHeader, SectionTitle } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,17 +12,19 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/overlays";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ApprovalRelay, MakerCheckerNote } from "@/components/shared/approval-relay";
 import { RequireAccess } from "@/components/shared/can";
 import { useReason, useStepUp } from "@/components/shared/dialogs";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { Money } from "@/components/shared/money";
+import { NotesCard } from "@/components/shared/notes-card";
 import { ErrorState, ListSkeleton } from "@/components/shared/states";
 import { useLookup } from "@/hooks/use-directory";
-import { useViewer } from "@/lib/auth/viewer";
+import { useCan, useViewer } from "@/lib/auth/viewer";
 import { formatDateTime, formatMonthKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { useAccounts, useApproveClose, usePeriods, usePostRevaluation, useRejectClose, useReopenMonth, useRevaluationPreview, useRunClose } from "../hooks";
+import { useAccounts, useApproveClose, usePeriods, usePostRevaluation, useRejectClose, useReopenMonth, useRevaluationPreview, useRunClose, useSavePeriodNotes } from "../hooks";
 import { canApproveClose, canRunClose, num } from "../logic";
 import type { FinancePeriod } from "../types";
 import { ViewOnlyNote } from "./ledger-bits";
@@ -128,6 +130,9 @@ function OpenPeriod({ period }: { period: FinancePeriod }) {
               </li>
             ))}
           </ul>
+          <div className="mt-5">
+            <PeriodNotes month={period.month} notes={period.notes} />
+          </div>
         </div>
         <div className="grid content-start gap-4">
           <ApprovalRelay steps={steps} />
@@ -193,6 +198,38 @@ function OpenPeriod({ period }: { period: FinancePeriod }) {
   );
 }
 
+/** The note of a month. It can be written or changed in any month status, a closed month included (a note is not a posting). */
+function PeriodNotes({ month, notes }: { month: string; notes?: string }) {
+  const canEdit = useCan("finance.entry_create");
+  const save = useSavePeriodNotes();
+  return (
+    <NotesCard
+      title={`Notes for ${formatMonthKey(month)}`}
+      value={notes}
+      canEdit={canEdit}
+      onSave={(text) => save.mutateAsync({ month, notes: text })}
+      placeholder="For example: Waiting for the Payoneer statement. The Director approved the late rent bill."
+    />
+  );
+}
+
+/** A closed month's note, in a panel opened from the closed months table. The month is read from the list again after a save. */
+function PeriodNotesSheet({ month, onClose }: { month: string; onClose: () => void }) {
+  const periods = usePeriods();
+  const period = periods.data?.find((p) => p.month === month);
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent size="lg">
+        <SheetHeader>
+          <SheetTitle>{formatMonthKey(month)}</SheetTitle>
+          <SheetDescription>The month is closed. Its note can still be added or changed.</SheetDescription>
+        </SheetHeader>
+        <SheetBody className="grid content-start gap-6">{period && <PeriodNotes month={month} notes={period.notes} />}</SheetBody>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 function RevaluationDialog({ month, onClose }: { month: string; onClose: () => void }) {
   const [typed, setRateText] = React.useState<string | null>(null);
   const typedRate = typed !== null && Number(typed) > 0 ? Number(typed) : undefined;
@@ -210,7 +247,7 @@ function RevaluationDialog({ month, onClose }: { month: string; onClose: () => v
           <DialogDescription>USD balances are restated at the month-end rate. The gain or loss is posted to profit and loss (plan §13).</DialogDescription>
         </DialogHeader>
         <Field label="Month-end rate (PKR per USD)" htmlFor="rv-rate" className="max-w-56">
-          <Input id="rv-rate" inputMode="decimal" value={rateText} onChange={(e) => setRateText(e.target.value)} className="font-mono" />
+          <Input id="rv-rate" inputMode="decimal" placeholder="283" value={rateText} onChange={(e) => setRateText(e.target.value)} className="font-mono" />
         </Field>
         {preview.isPending ? (
           <ListSkeleton rows={3} />
@@ -270,6 +307,8 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
   const stepUp = useStepUp();
   const askReason = useReason();
   const canReopen = viewer?.can("finance.reopen");
+  const canNote = useCan("finance.entry_create");
+  const [noted, setNoted] = React.useState<string | null>(null);
   if (!periods.length) return <p className="text-[13px] text-muted-foreground">No closed months yet.</p>;
   return (
     <Card className="overflow-hidden">
@@ -280,6 +319,7 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
             <TH>Closed by</TH>
             <TH>Approved by</TH>
             <TH>Locked since</TH>
+            <TH>Notes</TH>
             <TH className="text-right">Statements</TH>
             {canReopen && <TH />}
           </tr>
@@ -296,6 +336,19 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
                 <TD><EmpChip empId={p.closedBy} size="sm" showId={false} /></TD>
                 <TD><EmpChip empId={p.approvedBy} size="sm" showId={false} /></TD>
                 <TD className="text-muted-foreground">{p.approvedAt ? formatDateTime(p.approvedAt) : "—"}</TD>
+                <TD>
+                  {p.notes ? (
+                    <button type="button" onClick={() => setNoted(p.month)} title="Open the note" className="block max-w-[16rem] truncate text-left text-[12.5px] text-muted-foreground hover:text-foreground hover:underline">
+                      {p.notes.replace(/\s+/g, " ")}
+                    </button>
+                  ) : canNote ? (
+                    <Button size="sm" variant="ghost" onClick={() => setNoted(p.month)}>
+                      <StickyNote /> Add a note
+                    </Button>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </TD>
                 <TD className="text-right">
                   <Link className="text-[12.5px] font-medium text-primary hover:underline" href={`/finance/statements?type=balance-sheet&from=${p.month}-01&to=${p.month}-${String(last).padStart(2, "0")}`}>
                     Snapshot
@@ -332,6 +385,7 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
       <p className="flex items-center gap-2 border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
         <RotateCcw className="size-3.5" /> Statements of closed months never change; they are saved as fixed snapshots.
       </p>
+      {noted && <PeriodNotesSheet month={noted} onClose={() => setNoted(null)} />}
     </Card>
   );
 }

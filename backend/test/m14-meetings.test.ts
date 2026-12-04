@@ -148,7 +148,7 @@ describe('notifications', () => {
     const cancelledFor = about.filter((n) => n.type === 'meeting_cancelled').map((n) => n.recipientId).sort();
     expect(cancelledFor).toEqual([ids[DEV2], ids[DEV3], ids[SALES1]].sort());
     expect(about.some((n) => n.recipientId === ids[DEV1])).toBe(false);
-    expect(about.find((n) => n.type === 'meeting_invited')?.title).toMatch(/^Fahad Khan invited you to a meeting on \d+ \w+, \d\d:\d\d$/);
+    expect(about.find((n) => n.type === 'meeting_invited')?.title).toMatch(/^Fahad Khan invited you to a meeting on \d+ \w+, \d{1,2}:\d\d (AM|PM)$/);
     expect(JSON.stringify(about)).not.toContain('Sprint review');
     expect(JSON.stringify(about)).not.toContain(PRIVATE);
   });

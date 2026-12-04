@@ -45,10 +45,25 @@ afterAll(async () => {
 }, 120000);
 
 describe('M7 check-in: the time comes from the server', () => {
-  it('shows the day before check-in: schedule, grace end, can check in', async () => {
+  it('shows the day before working hours: schedule, grace end, check-in not open yet', async () => {
     const res = await (await as(DEV1)).get(`${API}/attendance/today`).expect(200);
-    expect(res.body).toMatchObject({ empId: DEV1, date: '2027-03-01', workingDay: true, checkIn: null, status: 'future', canCheckIn: true, canCheckOut: false, checkInAllowedHere: true });
+    expect(res.body).toMatchObject({ empId: DEV1, date: '2027-03-01', workingDay: true, checkIn: null, status: 'future', canCheckIn: false, canCheckOut: false, checkInAllowedHere: true, checkInWindow: 'before_hours' });
+    expect(res.body.nextCheckIn).toEqual({ date: '2027-03-01', start: '09:00' });
     expect(res.body.schedule).toMatchObject({ start: '09:00', end: '18:00', graceMinutes: 15, graceEnd: '09:15', workingWeekdays: [1, 2, 3, 4, 5] });
+  });
+
+  it('refuses a check-in before working hours (403 outside_working_hours), stores nothing and audits the refusal', async () => {
+    pkAt(t, '2027-03-01', '08:58');
+    const res = await (await as(DEV1)).post(`${API}/attendance/check-in`).send({ time: '2027-03-01T04:30:00.000Z' }).expect(403);
+    expect(res.body).toMatchObject({ code: 'outside_working_hours', message: 'Check-in opens at 9:00 AM. Working hours are 9:00 AM to 6:00 PM (Pakistan time).' });
+    expect(await recordOf(DEV1, '2027-03-01')).toBeNull();
+    expect(await prisma.auditLog.count({ where: { action: 'attendance.check_in_refused', reason: 'outside_working_hours' } })).toBe(1);
+  });
+
+  it('opens at the start of working hours', async () => {
+    pkAt(t, '2027-03-01', '09:00');
+    const res = await (await as(DEV1)).get(`${API}/attendance/today`).expect(200);
+    expect(res.body).toMatchObject({ canCheckIn: true, checkInWindow: 'open', nextCheckIn: null });
   });
 
   it('a check-in exactly at start + grace (09:15) is on time and ignores any time sent by the browser', async () => {
@@ -102,12 +117,14 @@ describe('M7 check-in: the time comes from the server', () => {
 });
 
 describe('M7 missed check-out: the system closes the day at the end of working hours', () => {
-  it('a check-in after the end of hours is closed at 23:59', async () => {
-    pkAt(t, '2027-03-01', '18:30');
-    await (await as(DEV3)).post(`${API}/attendance/check-in`).send({}).expect(200);
-    const record = await recordOf(DEV3, '2027-03-01');
-    const job = await prisma.scheduledJob.findUniqueOrThrow({ where: { dedupeKey: `attendance.close:${record!.id}` } });
-    expect(job.runAt.toISOString()).toBe('2027-03-01T18:59:00.000Z'); // 23:59 Pakistan time
+  it('refuses a check-in from the end of working hours on, and says when it opens again', async () => {
+    pkAt(t, '2027-03-01', '18:00');
+    const dev3 = await as(DEV3);
+    const res = await dev3.post(`${API}/attendance/check-in`).send({}).expect(403);
+    expect(res.body).toMatchObject({ code: 'outside_working_hours', message: 'Check-in closed at 6:00 PM. Working hours are 9:00 AM to 6:00 PM (Pakistan time).' });
+    expect(await recordOf(DEV3, '2027-03-01')).toBeNull();
+    const today = await dev3.get(`${API}/attendance/today`).expect(200);
+    expect(today.body).toMatchObject({ canCheckIn: false, checkInWindow: 'after_hours', nextCheckIn: { date: '2027-03-02', start: '09:00' } });
   });
 
   it('closes a day without check-out at 18:00 and marks it missed; running again changes nothing', async () => {
@@ -136,17 +153,9 @@ describe('M7 missed check-out: the system closes the day at the end of working h
     expect(res.body.code).toBe('already_checked_out');
   });
 
-  it('the late check-in is closed at 23:59 when the job runs after midnight', async () => {
-    pkAt(t, '2027-03-02', '00:05');
-    await t.app.get(JobRunner).tick();
-    const record = await recordOf(DEV3, '2027-03-01');
-    expect(record).toMatchObject({ missedCheckout: true });
-    expect(record!.checkOutAt!.toISOString()).toBe('2027-03-01T18:59:00.000Z');
-  });
-
-  it('the month view shows on time, late and missed check-out; a check-in before the start is on time', async () => {
-    pkAt(t, '2027-03-02', '08:40');
-    await (await as(SQA1)).post(`${API}/attendance/check-in`).send({}).expect(200); // before the start: on time
+  it('the month view shows on time, late and missed check-out; a check-in at the start is on time', async () => {
+    pkAt(t, '2027-03-02', '09:00');
+    await (await as(SQA1)).post(`${API}/attendance/check-in`).send({}).expect(200);
     const res = await (await as(DEV2)).get(`${API}/attendance/me?month=2027-03`).expect(200);
     const day1 = res.body.days.find((d: { date: string }) => d.date === '2027-03-01');
     expect(day1).toMatchObject({ status: 'missed_checkout', lateMinutes: 1, missedCheckout: true });
@@ -160,10 +169,14 @@ describe('M7 missed check-out: the system closes the day at the end of working h
 });
 
 describe('M7 check-in on a day that is not a working day', () => {
-  it('is allowed and never late', async () => {
+  it('is refused, also in the middle of the day, and points to the next working day', async () => {
     pkAt(t, '2027-03-06', '13:00'); // Saturday
-    const res = await (await as(DEV1)).post(`${API}/attendance/check-in`).send({}).expect(200);
-    expect(res.body).toMatchObject({ workingDay: false, lateMinutes: 0, status: 'on_time' });
+    const dev1 = await as(DEV1);
+    const res = await dev1.post(`${API}/attendance/check-in`).send({}).expect(403);
+    expect(res.body).toMatchObject({ code: 'outside_working_hours', message: 'No check-in today: it is not a working day.' });
+    expect(await recordOf(DEV1, '2027-03-06')).toBeNull();
+    const today = await dev1.get(`${API}/attendance/today`).expect(200);
+    expect(today.body).toMatchObject({ workingDay: false, canCheckIn: false, checkInWindow: 'day_off', nextCheckIn: { date: '2027-03-08', start: '09:00' } });
   });
 });
 
@@ -189,7 +202,7 @@ describe('M7 office-only check-in (management decides; off by default)', () => {
   });
 
   it('office staff must use the office network; the Remote office (no networks) is not restricted', async () => {
-    pkAt(t, '2027-03-08', '08:55'); // Monday: the new schedule is in force
+    pkAt(t, '2027-03-08', '09:00'); // Monday: the new schedule is in force
     const dev1 = await as(DEV1);
     const today = await dev1.get(`${API}/attendance/today`).set('X-Forwarded-For', '198.51.100.9').expect(200);
     expect(today.body).toMatchObject({ checkInAllowedHere: false, canCheckIn: false });

@@ -35,7 +35,7 @@ export function Topbar({ session }: { session: { secondsLeft: number; limitMin: 
 
       <button
         onClick={() => setPalette(true)}
-        className="mx-auto flex h-9 w-full max-w-md items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] text-muted-foreground shadow-strata transition hover:border-input hover:text-foreground md:mx-4"
+        className="mx-auto flex h-9 w-full min-w-0 max-w-md items-center gap-2 rounded-lg border border-border bg-card px-3 text-[13px] text-muted-foreground shadow-strata transition hover:border-input hover:text-foreground md:mx-4"
       >
         <Search className="size-4" />
         <span className="flex-1 truncate text-left">Search or jump to…</span>

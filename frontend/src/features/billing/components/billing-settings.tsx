@@ -19,14 +19,15 @@ import { useCan } from "@/lib/auth/viewer";
 import { formatDateTime } from "@/lib/dates";
 import { useBillingSettings, useCreateCustomer, useSaveBillingSettings } from "../hooks";
 import { reminderLabel } from "../logic";
+import type { Customer } from "../types";
 
-const COMPANY_FIELDS: Array<{ key: keyof BillingSettings["company"]; label: string; multiline?: boolean; hint?: string }> = [
-  { key: "legalName", label: "Legal name", hint: "Printed at the top of every invoice." },
-  { key: "address", label: "Address", multiline: true },
-  { key: "email", label: "Email on invoices" },
-  { key: "phone", label: "Phone" },
-  { key: "taxNumbers", label: "Tax numbers (NTN / STRN)" },
-  { key: "paymentDetails", label: "How to pay (bank details)", multiline: true, hint: "Printed under \"Pay to\". Never store a card number here." },
+const COMPANY_FIELDS: Array<{ key: keyof BillingSettings["company"]; label: string; multiline?: boolean; hint?: string; placeholder?: string }> = [
+  { key: "legalName", label: "Legal name", hint: "Printed at the top of every invoice.", placeholder: "For example: Northwind Digital (Pvt) Ltd" },
+  { key: "address", label: "Address", multiline: true, placeholder: "For example: Office 12, Example Plaza, Main Boulevard, Lahore" },
+  { key: "email", label: "Email on invoices", placeholder: "billing@example.com" },
+  { key: "phone", label: "Phone", placeholder: "+92 300 1234567" },
+  { key: "taxNumbers", label: "Tax numbers (NTN / STRN)", placeholder: "For example: NTN 1234567-8" },
+  { key: "paymentDetails", label: "How to pay (bank details)", multiline: true, hint: "Printed under \"Pay to\". Never store a card number here.", placeholder: "For example: Example Bank, account title, IBAN" },
 ];
 
 /**
@@ -78,9 +79,9 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
           {COMPANY_FIELDS.map((f) => (
             <Field key={f.key} label={f.label} htmlFor={`bs-${f.key}`} hint={f.hint}>
               {f.multiline ? (
-                <Textarea id={`bs-${f.key}`} rows={2} value={s.company[f.key] ?? ""} onChange={(e) => setCompany(f.key, e.target.value)} disabled={!canManage} />
+                <Textarea id={`bs-${f.key}`} placeholder={f.placeholder} rows={2} value={s.company[f.key] ?? ""} onChange={(e) => setCompany(f.key, e.target.value)} disabled={!canManage} />
               ) : (
-                <Input id={`bs-${f.key}`} value={s.company[f.key] ?? ""} onChange={(e) => setCompany(f.key, e.target.value)} disabled={!canManage} />
+                <Input id={`bs-${f.key}`} placeholder={f.placeholder} value={s.company[f.key] ?? ""} onChange={(e) => setCompany(f.key, e.target.value)} disabled={!canManage} />
               )}
             </Field>
           ))}
@@ -105,10 +106,10 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
               </p>
             )}
             <Field label="Send from" htmlFor="bs-from" hint="For example a billing mailbox on the company domain.">
-              <Input id="bs-from" type="email" value={s.customerEmails.fromAddress ?? ""} onChange={(e) => setEmails({ fromAddress: e.target.value.trim() || null })} disabled={!canManage} />
+              <Input id="bs-from" type="email" placeholder="billing@example.com" value={s.customerEmails.fromAddress ?? ""} onChange={(e) => setEmails({ fromAddress: e.target.value.trim() || null })} disabled={!canManage} />
             </Field>
             <Field label="Replies go to (optional)" htmlFor="bs-reply">
-              <Input id="bs-reply" type="email" value={s.customerEmails.replyTo ?? ""} onChange={(e) => setEmails({ replyTo: e.target.value.trim() || null })} disabled={!canManage} />
+              <Input id="bs-reply" type="email" placeholder="accounts@example.com" value={s.customerEmails.replyTo ?? ""} onChange={(e) => setEmails({ replyTo: e.target.value.trim() || null })} disabled={!canManage} />
             </Field>
             <label className="flex items-center gap-3 text-[13px]">
               <Switch checked={s.customerEmails.enabled} onCheckedChange={(c) => setEmails({ enabled: c })} disabled={!canManage || (missing.length > 0 && !s.customerEmails.enabled)} aria-label="Customer emails" />
@@ -134,10 +135,10 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Payment terms (days)" htmlFor="bs-terms">
-                <Input id="bs-terms" inputMode="numeric" value={String(s.defaultTermsDays)} onChange={(e) => /^\d{0,3}$/.test(e.target.value) && setDraft({ ...s, defaultTermsDays: Number(e.target.value || 0) })} disabled={!canManage} />
+                <Input id="bs-terms" inputMode="numeric" placeholder="14" value={String(s.defaultTermsDays)} onChange={(e) => /^\d{0,3}$/.test(e.target.value) && setDraft({ ...s, defaultTermsDays: Number(e.target.value || 0) })} disabled={!canManage} />
               </Field>
               <Field label="Default income account" htmlFor="bs-income" hint="Account code from the chart of accounts.">
-                <Input id="bs-income" value={s.defaultIncomeAccountCode ?? ""} onChange={(e) => setDraft({ ...s, defaultIncomeAccountCode: e.target.value.trim() || null })} disabled={!canManage} />
+                <Input id="bs-income" placeholder="4100" value={s.defaultIncomeAccountCode ?? ""} onChange={(e) => setDraft({ ...s, defaultIncomeAccountCode: e.target.value.trim() || null })} disabled={!canManage} />
               </Field>
             </div>
             {meta.updatedAt && (
@@ -158,8 +159,11 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
   );
 }
 
-/** A new client (a Module 9 client with its billing details). */
-export function NewCustomerDialog({ onClose }: { onClose: () => void }) {
+/**
+ * A new client (a Module 9 client with its billing details). `onCreated` gets the saved client once the client lists show it
+ * (the save refreshes them first), so a form can select it right away.
+ */
+export function NewCustomerDialog({ onClose, onCreated }: { onClose: () => void; onCreated?: (customer: Customer) => void }) {
   const create = useCreateCustomer();
   const [v, setV] = React.useState({ name: "", contactName: "", email: "", country: "", address: "", taxId: "", termsDays: "14", currency: "PKR" as "PKR" | "USD" });
   const ok = v.name.trim().length > 1 && /^\d{1,3}$/.test(v.termsDays) && (!v.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email));
@@ -168,6 +172,7 @@ export function NewCustomerDialog({ onClose }: { onClose: () => void }) {
     try {
       const c = await create.mutateAsync({ name: v.name.trim(), contactName: v.contactName.trim(), email: v.email.trim(), country: v.country.trim(), address: v.address.trim(), taxId: v.taxId.trim(), termsDays: Number(v.termsDays), currency: v.currency });
       toast.success(`${c.name} added`);
+      onCreated?.(c);
       onClose();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't add the client.");
@@ -182,25 +187,25 @@ export function NewCustomerDialog({ onClose }: { onClose: () => void }) {
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" htmlFor="nc-name" required>
-            <Input id="nc-name" autoFocus {...field("name")} />
+            <Input id="nc-name" placeholder="For example: Harbor Retail Co." autoFocus {...field("name")} />
           </Field>
           <Field label="Contact person" htmlFor="nc-contact">
-            <Input id="nc-contact" {...field("contactName")} />
+            <Input id="nc-contact" placeholder="For example: Accounts team" {...field("contactName")} />
           </Field>
           <Field label="Billing email" htmlFor="nc-email" hint="Invoices and reminders go here.">
-            <Input id="nc-email" type="email" {...field("email")} />
+            <Input id="nc-email" type="email" placeholder="name@example.com" {...field("email")} />
           </Field>
           <Field label="Country" htmlFor="nc-country">
-            <Input id="nc-country" {...field("country")} />
+            <Input id="nc-country" placeholder="For example: Pakistan" {...field("country")} />
           </Field>
           <Field label="Address" htmlFor="nc-address" className="sm:col-span-2">
-            <Textarea id="nc-address" rows={2} {...field("address")} />
+            <Textarea id="nc-address" placeholder="For example: Suite 4, Example Tower, Clifton, Karachi" rows={2} {...field("address")} />
           </Field>
           <Field label="Tax ID (optional)" htmlFor="nc-tax">
-            <Input id="nc-tax" {...field("taxId")} />
+            <Input id="nc-tax" placeholder="For example: NTN 1234567-8" {...field("taxId")} />
           </Field>
           <Field label="Payment terms (days)" htmlFor="nc-terms">
-            <Input id="nc-terms" inputMode="numeric" {...field("termsDays")} />
+            <Input id="nc-terms" inputMode="numeric" placeholder="14" {...field("termsDays")} />
           </Field>
           <Field label="Currency">
             <SegmentedControl value={v.currency} onChange={(c) => setV({ ...v, currency: c })} ariaLabel="Currency" options={[{ value: "PKR", label: "PKR" }, { value: "USD", label: "USD" }]} />

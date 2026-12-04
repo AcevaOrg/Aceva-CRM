@@ -312,15 +312,17 @@ export class ActivityService {
     const summary = await this.summaries.summaryOf(person, date);
     if (view === 'summary') return { summary, events: null };
     const { start, end } = dayWindow(date);
-    const [rows, beats] = await Promise.all([
+    const [newest, beats] = await Promise.all([
       this.prisma.activityEvent.findMany({
         where: { employeeId: person.id, occurredAt: { gte: start, lt: end } },
-        orderBy: { occurredAt: 'asc' },
+        // A day with more records than the limit keeps the NEWEST ones: the screen lists the latest first.
+        orderBy: { occurredAt: 'desc' },
         take: SEARCH_LIMIT,
         select: eventSelect,
       }),
       this.prisma.activityHeartbeat.findMany({ where: { employeeId: person.id, at: { gte: start, lt: end } }, select: { at: true, sessionId: true } }),
     ]);
+    const rows = newest.reverse(); // sent, and read below, in time order
     const browser = browserDay(rows.map((r) => ({ at: r.occurredAt, action: r.action, target: r.target, sessionId: r.sessionId, details: r.details })), beats);
     return { summary, events: await this.views(rows), ...(browser ? { browser } : {}) };
   }

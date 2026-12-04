@@ -2,6 +2,7 @@
 /** KPI row for leads, directors and executives: headcount, present today, open and overdue tasks. */
 import { useRouter } from "next/navigation";
 import { AlarmClock, ListTodo, UserCheck, Users } from "lucide-react";
+import { SkeletonText } from "@/components/ui/misc";
 import { StatCard } from "@/components/shared/metrics";
 import { useTeamToday } from "@/features/attendance/hooks";
 import { useTasks } from "@/features/tasks/hooks";
@@ -29,16 +30,16 @@ export function TeamKpiRow({ scopeLabel = "team" }: { scopeLabel?: string }) {
       <StatCard label={`People in my ${scopeLabel}`} value={below.length} icon={<Users />} accent="var(--zone-work)" onClick={() => router.push("/people")} />
       <StatCard
         label="Present today"
-        value={today.isPending ? "…" : `${present} / ${rows.length || below.length}`}
+        value={today.isPending ? <SkeletonText className="h-6 w-16" /> : `${present} / ${rows.length || below.length}`}
         hint={`${late} late · ${onLeave} on leave`}
         icon={<UserCheck />}
         accent="var(--signal)"
         onClick={() => router.push("/attendance?tab=team")}
       />
-      <StatCard label="Open tasks" value={tasks.isPending ? "…" : open.length} icon={<ListTodo />} accent="var(--info)" onClick={() => router.push("/tasks?view=list")} />
+      <StatCard label="Open tasks" value={tasks.isPending ? <SkeletonText className="h-6 w-12" /> : open.length} icon={<ListTodo />} accent="var(--info)" onClick={() => router.push("/tasks?view=list")} />
       <StatCard
         label="Overdue tasks"
-        value={tasks.isPending ? "…" : overdue}
+        value={tasks.isPending ? <SkeletonText className="h-6 w-12" /> : overdue}
         hint={overdue ? "Needs attention" : "All on track"}
         icon={<AlarmClock />}
         accent={overdue ? "var(--danger)" : "var(--success)"}

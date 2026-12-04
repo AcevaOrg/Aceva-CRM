@@ -14,9 +14,10 @@ import {
   approverFor, balanceCheck, ceoNotified, CEO_NOTIFY_ABOVE, DIRECTOR_MADE_IT, entryBaseTotal, flatten, inBooks, lineTotals, m2, monthKeyOf,
   netByAccount, num, round2, touchesCapitalOrLoan, type ApproverRoute,
 } from "./logic";
+import { suggestProjectCode } from "./quick-add-logic";
 import type {
-  Account, BankStatementLine, Bill, ChecklistItem, FinancePeriod, JournalEntry, JournalLine, LedgerCashLine, NewEntryInput, Party,
-  ReceivableDoc, RevaluationPreview,
+  Account, AccountGroup, BankStatementLine, Bill, ChecklistItem, FinancePeriod, FinanceProject, JournalEntry, JournalLine, LedgerCashLine,
+  NewEntryInput, Party, ReceivableDoc, RevaluationPreview,
 } from "./types";
 
 const seed = () => table<LedgerSeed>("ledger.seed", () => [generateLedger()])[0];
@@ -190,6 +191,7 @@ export function saveEntry(input: NewEntryInput, by: string): JournalEntry {
       number: nextEntryNumber(),
       date: input.date,
       description: input.description,
+      notes: input.notes?.trim() || undefined,
       source: input.source ?? "manual",
       projectId: input.projectId || undefined,
       currency: input.currency,
@@ -209,6 +211,7 @@ export function saveEntry(input: NewEntryInput, by: string): JournalEntry {
     Object.assign(entry, {
       date: input.date,
       description: input.description,
+      notes: input.notes?.trim() || undefined,
       projectId: input.projectId || undefined,
       currency: input.currency,
       exchangeRate: input.currency === "PKR" ? "1" : input.exchangeRate,
@@ -412,6 +415,92 @@ export function reopenMonth(month: string, by: string, reason: string) {
   if (!may(by, "finance.reopen")) throw new ApiError("forbidden", "Only the Director or the Owner can reopen a closed month.", 403);
   p.status = "reopened";
   p.reopenReason = `${reason} (reopened by ${by}; the CEO / Founder / Owner was notified)`;
+}
+
+/* ---------------- Notes and new records (demo) ---------------- */
+
+/** The most characters a finance note may hold (the server's rule too). */
+export const NOTE_MAX = 2000;
+
+/** A finance note the way the real server keeps it: trimmed, blank = none, at most 2000 characters. */
+export function cleanNote(notes: string | undefined): string | undefined {
+  const text = notes?.trim() ?? "";
+  if (text.length > NOTE_MAX) throw new ApiError("validation", `A note can be at most ${NOTE_MAX} characters.`);
+  return text || undefined;
+}
+
+/** Saves the note on a record found in a table (blank clears it). */
+function writeNote<T extends { notes?: string }>(record: T | undefined, notes: string, what: string): T {
+  if (!record) notFound(what);
+  record.notes = cleanNote(notes);
+  return record;
+}
+
+export const setBillNotes = (billId: string, notes: string) => writeNote(billsTable().find((b) => b.id === billId), notes, "Bill");
+export const setAccountNotes = (accountId: string, notes: string) => writeNote(accountsTable().find((a) => a.id === accountId), notes, "Account");
+export const setPartyNotes = (partyId: string, notes: string) => writeNote(partiesTable().find((p) => p.id === partyId), notes, "Party");
+export const setProjectNotes = (projectId: string, notes: string) => writeNote(projectsList().find((p) => p.id === projectId), notes, "Project");
+
+/** A month's note: allowed in any status, a closed month included (a note is not a posting). */
+export function setPeriodNotes(month: string, notes: string): FinancePeriod {
+  const p = writeNote(periodsTable().find((x) => x.month === month), notes, "Period");
+  return { ...p, checklist: checklistFor(month) };
+}
+
+export function addAccount(input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency; notes?: string }): Account {
+  if (accountsTable().some((a) => a.code === input.code)) throw new ApiError("validation", `Code ${input.code} is already used.`);
+  const notes = cleanNote(input.notes);
+  const a: Account = {
+    id: `acc-${input.code}`,
+    ...input,
+    notes,
+    kind: input.group === "income" ? "revenue" : input.group === "expense" ? "expense" : undefined,
+    active: true,
+    balance: { amount: "0.00", currency: "PKR" },
+  };
+  accountsTable().push(a);
+  return a;
+}
+
+export function addBankAccount(input: { code: string; name: string; currency: Currency; bankName: string; accountNumber: string; notes?: string }): Account {
+  if (accountsTable().some((a) => a.code === input.code)) throw new ApiError("validation", `Code ${input.code} is already used.`);
+  const notes = cleanNote(input.notes);
+  const a: Account = {
+    id: `acc-${input.code}`,
+    code: input.code,
+    name: input.name,
+    group: "asset",
+    kind: "cash",
+    parentId: accountsTable().find((x) => x.isBank)?.parentId,
+    currency: input.currency,
+    isBank: true,
+    bankName: input.bankName,
+    bankAccountNumber: input.accountNumber,
+    notes,
+    active: true,
+    balance: { amount: "0.00", currency: "PKR" },
+  };
+  accountsTable().push(a);
+  return a;
+}
+
+export function addParty(input: Omit<Party, "id" | "balance">): Party {
+  const notes = cleanNote(input.notes);
+  const p: Party = { ...input, notes, id: uid(input.kind === "client" ? "cl" : "vn"), balance: { amount: "0.00", currency: "PKR" } };
+  partiesTable().push(p);
+  return p;
+}
+
+/** The projects with the details the Projects tab shows. The seeded projects have no code of their own: one is made from the name. */
+export function projectsWithDetails(): FinanceProject[] {
+  return projectsList().map((p) => ({ ...p, code: p.code ?? suggestProjectCode(p.name), projectName: p.projectName ?? p.name, active: p.active ?? true }));
+}
+
+export function addProject(input: { code: string; name: string; notes?: string }): FinanceProject {
+  const notes = cleanNote(input.notes);
+  const p: FinanceProject = { id: uid("pr"), name: `${input.code} · ${input.name}`, code: input.code, projectName: input.name, active: true, notes };
+  projectsList().push(p);
+  return p;
 }
 
 export function partyBalances(): Party[] {

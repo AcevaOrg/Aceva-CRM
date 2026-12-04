@@ -1,8 +1,9 @@
 /**
  * Pure attendance and leave rules (plan §11). Mirrored on the server; unit-test these.
  */
+import type { CheckInWindow } from "@aceva/contracts";
 import { addDays, startOfDay } from "date-fns";
-import { isoDay, isWorkingDay } from "@/lib/dates";
+import { formatClock, formatTime, formatWeekdayLong, isoDay, isWorkingDay } from "@/lib/dates";
 import { ROLE_LABEL } from "@/lib/auth/permissions";
 import type { BadgeTone } from "@/components/ui/badge";
 import type { ApprovalStep, Employee } from "@/types";
@@ -64,10 +65,149 @@ export function lateMinutes(checkIn: string | Date, s: WorkSchedule = DEFAULT_SC
   return Math.max(0, Math.round((d.getTime() - limit.getTime()) / 60_000));
 }
 
+/** "09:15" for minutes after midnight. */
+const clockOfMinute = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
 /** "09:15" for the schedule. */
 export function graceEndLabel(s: WorkSchedule = DEFAULT_SCHEDULE) {
-  const total = s.startHour * 60 + s.startMinute + s.graceMinutes;
-  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  return clockOfMinute(s.startHour * 60 + s.startMinute + s.graceMinutes);
+}
+
+/* ---------- Check-in: only inside working hours ---------- */
+
+/** One working day's hours, in minutes after midnight. */
+export interface WorkHours {
+  start: number;
+  end: number;
+  graceMinutes: number;
+  /** ISO weekdays: 1 = Monday ... 7 = Sunday. */
+  weekdays: number[];
+}
+
+export const DEFAULT_HOURS: WorkHours = {
+  start: DEFAULT_SCHEDULE.startHour * 60 + DEFAULT_SCHEDULE.startMinute,
+  end: DEFAULT_SCHEDULE.endHour * 60,
+  graceMinutes: DEFAULT_SCHEDULE.graceMinutes,
+  weekdays: DEFAULT_SCHEDULE.workingDays,
+};
+
+/** The server's schedule ('HH:MM' texts) as minutes. */
+export function hoursOf(s: { start: string; end: string; graceMinutes: number; workingWeekdays: number[] }): WorkHours {
+  const minute = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+  return { start: minute(s.start), end: minute(s.end), graceMinutes: s.graceMinutes, weekdays: s.workingWeekdays };
+}
+
+/** "9:00 AM" for minutes after midnight. */
+export const minuteLabel = (minute: number) => formatClock(clockOfMinute(Math.floor(minute)));
+export const startLabel = (h: WorkHours) => minuteLabel(h.start);
+export const endLabel = (h: WorkHours) => minuteLabel(h.end);
+export const onTimeUntilLabel = (h: WorkHours) => minuteLabel(h.start + h.graceMinutes);
+
+const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+/** "Monday to Friday" for a run of days, otherwise "Mon, Wed, Sat". */
+export function weekdaysLabel(weekdays: number[]) {
+  const days = [...weekdays].sort((a, b) => a - b);
+  if (!days.length) return "No working days";
+  const run = days.every((d, i) => i === 0 || d === days[i - 1] + 1);
+  if (run && days.length > 2) return `${WEEKDAY_NAMES[days[0] - 1]} to ${WEEKDAY_NAMES[days[days.length - 1] - 1]}`;
+  return days.map((d) => WEEKDAY_NAMES[d - 1].slice(0, 3)).join(", ");
+}
+
+/** The same rule as the server (attendance-rules.ts, checkInWindowAt): from the start up to, not including, the end. */
+export function checkInWindow(minute: number, hours: Pick<WorkHours, "start" | "end"> | null, dayOff: boolean): CheckInWindow {
+  if (!hours) return "open";
+  if (dayOff) return "day_off";
+  if (minute < hours.start) return "before_hours";
+  return minute < hours.end ? "open" : "after_hours";
+}
+
+export type CheckInPhase =
+  | "before_hours"
+  | "on_time"
+  | "late"
+  | "after_hours"
+  | "day_off"
+  | "office_only"
+  | "unavailable"
+  | "working"
+  | "done";
+
+/** What the check-in card has to say right now. `serverAllows` is false for a locked month or outside employment dates. */
+export function checkInPhase(s: {
+  window: CheckInWindow;
+  minute: number;
+  hours: Pick<WorkHours, "start" | "graceMinutes"> | null;
+  checkedIn: boolean;
+  checkedOut: boolean;
+  allowedHere: boolean;
+  serverAllows: boolean;
+}): CheckInPhase {
+  if (s.checkedOut) return "done";
+  if (s.checkedIn) return "working";
+  if (s.window !== "open") return s.window;
+  if (!s.allowedHere) return "office_only";
+  if (!s.serverAllows) return "unavailable";
+  // The whole of the grace-end minute is still on time.
+  return !s.hours || Math.floor(s.minute) <= s.hours.start + s.hours.graceMinutes ? "on_time" : "late";
+}
+
+export const canCheckInNow = (phase: CheckInPhase) => phase === "on_time" || phase === "late";
+
+/** "today at 9:00 AM", "tomorrow at 9:00 AM" or "Monday 7 December at 9:00 AM". `today` is the same day format as next.date. */
+export function nextCheckInLabel(next: { date: string; start: string }, today: string) {
+  const days = Math.round((Date.parse(`${next.date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+  const day = days === 0 ? "today" : days === 1 ? "tomorrow" : formatWeekdayLong(`${next.date}T12:00:00+05:00`);
+  return `${day} at ${formatClock(next.start)}`;
+}
+
+export interface CheckInMessage {
+  title: string;
+  detail: string;
+}
+
+/** The card's headline and one sentence of explanation, in plain words. */
+export function checkInMessage(
+  phase: CheckInPhase,
+  s: { minute: number; hours: WorkHours | null; today: string; next: { date: string; start: string } | null; holiday?: string | null; lateMinutes?: number; checkIn?: string; checkOut?: string },
+): CheckInMessage {
+  const h = s.hours;
+  const opensAgain = s.next ? ` Check-in opens again ${nextCheckInLabel(s.next, s.today)}.` : "";
+  switch (phase) {
+    case "before_hours": {
+      const wait = h ? Math.max(1, Math.ceil(h.start - s.minute)) : 0;
+      return {
+        title: h ? `Check-in opens at ${startLabel(h)}` : "Check-in is not open yet",
+        detail: h ? `${wait >= 60 ? `${Math.floor(wait / 60)} h ${wait % 60} min` : `${wait} min`} to go. You can check in once working hours start.` : "You can check in once working hours start.",
+      };
+    }
+    case "on_time": {
+      if (!h) return { title: "You can check in now", detail: "Press Check in to start your day." };
+      const until = h.start + h.graceMinutes;
+      const left = Math.max(1, Math.ceil(until + 1 - s.minute));
+      return { title: "Check in now to be on time", detail: `On time until ${onTimeUntilLabel(h)} (${left} min left).` };
+    }
+    case "late":
+      return {
+        title: "You can still check in",
+        detail: h ? `It will be marked late: on time ended at ${onTimeUntilLabel(h)}. Check-in closes at ${endLabel(h)}.` : "It will be marked late.",
+      };
+    case "after_hours":
+      return { title: "Check-in is closed for today", detail: `${h ? `Working hours ended at ${endLabel(h)}.` : "Working hours are over."}${opensAgain}` };
+    case "day_off":
+      return { title: "No check-in today", detail: `${s.holiday ? `${s.holiday} is a public holiday.` : "Today is not a working day."}${opensAgain}` };
+    case "office_only":
+      return { title: "Connect to the office network to check in", detail: "Check-in is only allowed from the office network." };
+    case "unavailable":
+      return { title: "Check-in isn't available", detail: "This month may be locked for payroll, or today is outside your employment dates. Ask the Director." };
+    case "working":
+      return {
+        title: "You're checked in",
+        detail: `Since ${s.checkIn ? formatTime(s.checkIn) : "—"}${s.lateMinutes ? `, ${s.lateMinutes} min late` : ", on time"}.${h && s.minute < h.end ? ` Check out before ${endLabel(h)}: at that time the day closes automatically.` : " Remember to check out."}`,
+      };
+    case "done":
+      return { title: "Your day is complete", detail: `${s.checkIn ? formatTime(s.checkIn) : "—"} to ${s.checkOut ? formatTime(s.checkOut) : "—"}.${s.lateMinutes ? ` Marked late by ${s.lateMinutes} min.` : ""}` };
+  }
 }
 
 /** Working days in a leave range, skipping weekends and holidays. Half day = 0.5. */

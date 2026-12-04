@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { CircleAlert } from "lucide-react";
 import type { TwoFactorSetupResponse } from "@aceva/contracts";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonText } from "@/components/ui/misc";
 import { OtpInput } from "@/components/shared/otp-input";
 import { ApiError } from "@/lib/api/mock";
 import type { ServerStage } from "@/lib/auth/session";
@@ -77,11 +78,11 @@ export function TwoFactorSetupPanel({
       {!alreadyOn && (
         <div className="flex items-center gap-4 rounded-xl border border-border bg-card p-4">
           <div className="grid size-32 shrink-0 place-content-center rounded-lg border border-border bg-white p-2">
-            {setup ? <QRCodeSVG value={setup.otpauthUrl} size={112} aria-label="Authenticator QR code" /> : <span className="text-[12px] text-muted-foreground">Loading…</span>}
+            {setup ? <QRCodeSVG value={setup.otpauthUrl} size={112} aria-label="Authenticator QR code" /> : <Skeleton className="size-28" aria-busy />}
           </div>
           <div className="min-w-0 text-[12.5px] text-muted-foreground">
             Scan this with Google or Microsoft Authenticator. Can&apos;t scan? Enter this key:
-            <p className="mt-1 break-all font-mono text-[13px] font-semibold tracking-wider text-foreground">{setup ? grouped(setup.secret) : "…"}</p>
+            <p className="mt-1 break-all font-mono text-[13px] font-semibold tracking-wider text-foreground">{setup ? grouped(setup.secret) : <SkeletonText className="w-44" />}</p>
           </div>
         </div>
       )}

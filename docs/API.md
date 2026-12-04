@@ -409,8 +409,8 @@ Emp-ID in URLs. A month that payroll has locked refuses every change (`409 perio
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /attendance/today` | `attendance.self` | Server time, schedule, own check-in/out, `checkInAllowedHere` |
-| `POST /attendance/check-in`, `POST /attendance/check-out` | `attendance.self` | Once per day each (`409 already_checked_in` / `already_checked_out` / `not_checked_in`). Late after start + grace. Office-only rule when management turns it on (`403 outside_office_network`) |
+| `GET /attendance/today` | `attendance.self` | Server time, schedule, own check-in/out, `checkInAllowedHere`, `checkInWindow` (`open`, `before_hours`, `after_hours`, `day_off`) and `nextCheckIn` (day and `HH:MM` it opens again, or null) |
+| `POST /attendance/check-in`, `POST /attendance/check-out` | `attendance.self` | Once per day each (`409 already_checked_in` / `already_checked_out` / `not_checked_in`). Check-in only inside working hours: on a working day, from the start up to (not including) the end (`403 outside_working_hours`, audited); not limited while no work schedule is set. Check-out is not limited. Late after start + grace. Office-only rule when management turns it on (`403 outside_office_network`) |
 | `GET /attendance/me?month=`, `GET /attendance/employees/:empId?month=` | self; others need `attendance.view_team` and the person below the caller | Month view: on time, late, missed check-out, leave, holiday, absent |
 | `GET /attendance/team?date=`, `GET /attendance/team/summary?month=` | `attendance.view_team` | People below the caller only |
 | `GET/POST /attendance/corrections`, `GET /attendance/corrections/:id` | `attendance.self` (`?scope=team` needs view_team or approve_correction) | Ask for a correction of a past day; one pending per day. The original times are always kept |
@@ -458,7 +458,7 @@ Module 10's `/reports`.
 | Method and path | Who | What it does |
 |---|---|---|
 | `GET /journal-entries` (filters `status`, `month`, `source`, `accountId`, `partyId`, `projectId`, `awaitingMe`, `q`), `GET /journal-entries/:id` | `finance.view` | |
-| `POST /journal-entries`, `PATCH /journal-entries/:id`, `POST /journal-entries/:id/submit` | `finance.entry_create` (the maker's own draft) | |
+| `POST /journal-entries`, `PATCH /journal-entries/:id`, `POST /journal-entries/:id/submit` | `finance.entry_create` (the maker's own draft) | Optional `notes` (up to 2000 characters, blank = none): a longer note saved with the entry, returned as `notes` on every entry (`null` when there is none, always for entries the system creates) and found by the `q` search. `PATCH` replaces the whole draft, so leaving `notes` out clears it. A posted entry is never edited, so its note never changes |
 | `POST /journal-entries/:id/approve`, `/reject {reason}` | `finance.entry_approve`: **the Director approves every entry, whatever the amount** (D26). An entry is approved at exactly its level, so the Owner approves only entries the Director made (level 1) | Never the maker (`403 self_approval`); any other level `403 approval_limit`; "confirm again" above `finance_settings.step_up_above`. Large entries (above `finance_settings.owner_notify_above`) and capital or loan entries are reported to the Owner (audit action `finance.entry.owner_notified`); the Owner only views them |
 | `POST /journal-entries/:id/reverse {reason, date?}` | `finance.entry_create` | A draft with the lines swapped, which follows normal approval. One live reversal per entry (database index); a rejected reversal does not block a new one |
 | `GET /accounts`, `POST /accounts`, `PATCH /accounts/:id` | view / `finance.entry_create` | Chart of accounts in five groups; system roles map automatic postings to accounts. New equity accounts need Owner approval by default (only the Owner may create one without it, `403 owner_only`); a sub-account of an account that needs Owner approval (for example under 2500 Loans) always needs it too (`409 owner_approval_inherited`, also enforced by the database). `PATCH` can add the rule but never remove it (`403 owner_only`) |
@@ -479,6 +479,22 @@ Module 10's `/reports`.
 | `PUT /settings/finance` `{stepUpAbove, ownerNotifyAbove, financeYearStartMonth, reason}` | **the Director** (`finance.authority_manage`, D26) + a reason and "confirm again" (audited) | The Owner and Finance cannot change it (404). Migration `20261119090500_ledger_director_approves_all` removed the `approval_limits` table |
 | `GET /ledger/reports/{trial-balance, general-ledger, ar-aging, ap-due, profit-by-project, profit-by-client}` | `finance.view` | |
 | `GET /ledger/export?from&to` | `finance.export` + "confirm again" | CSV with a watermark line; formula injection blocked; audited |
+
+### Notes on finance records
+
+Every finance record can carry a free-text **note**: up to 2000 characters, trimmed, blank = none, and a payment card number is refused (`400`). The database checks the length too (`<table>_notes_length`). A note is not accounting data: it never changes an amount, a status, a ledger entry or a history event, and it is logged in the audit log without its text (`{ cleared }` only). The journal entry note is the exception: it is set with the entry and changed only while the entry is a draft (see above).
+
+| Record | Set when created | Changed later | Shown as |
+|---|---|---|---|
+| Client or vendor | `notes` on `POST /parties` | `notes` on `PATCH /parties/:id` (omitted = unchanged, blank = clear) | `PartyView.notes` |
+| Project | `notes` on `POST /finance-projects` | `notes` on `PATCH /finance-projects/:id` | `FinanceProjectView.notes` |
+| Ledger account, bank account | `notes` on `POST /accounts`, `POST /bank-accounts` | `PUT /accounts/:id/notes {notes}` (a bank account is a ledger account; no reason or "confirm again") | `AccountView.notes`, `BankAccountView.notes` |
+| Bill | `notes` on `POST /bills` | `PUT /bills/:id/notes {notes}` | `BillView.notes` |
+| Payment | `notes` on `POST /payments` and on `POST /billing/invoices/:id/payments` | `PUT /payments/:id/notes {notes}` | `PaymentView.notes`, `BillingPaymentView.notes` |
+| Month | none | `PUT /periods/:month/notes {notes}`, any month status (a month without a row gets one, status open, no event) | `PeriodView.notes` |
+| Invoice (private) | `internalNotes` on `POST /billing/invoices`, `POST /invoices` | `internalNotes` on `PATCH /billing/invoices/:id` (draft), `PUT /billing/invoices/:id/internal-notes {notes}` for any status | `BillingInvoiceView.internalNotes`, `InvoiceView.internalNotes` |
+
+Permissions are the ones that create the record (`finance.entry_create`; `finance.close` for a month; `billing.manage` for the invoice note); a person without them gets `404` like on every finance route. **The invoice's private note is for our team only**: it is never in the invoice document, the invoice or reminder emails, or the exports (the document renderers cannot even receive the field). The invoice's customer-facing `notes` field is unchanged. A recurring rule has no private note: invoices the daily job creates later start without one.
 
 ## Cycle 3 foundation: notifications and module settings
 

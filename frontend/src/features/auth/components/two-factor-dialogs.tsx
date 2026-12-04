@@ -63,7 +63,7 @@ export function DisableTwoFactorDialog({ onClose, onDone }: { onClose: () => voi
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Password" htmlFor="dis-pw">
-            <Input id="dis-pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input id="dis-pw" type="password" autoComplete="current-password" placeholder="Your current password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           <div>
             <p className="mb-2 text-[13px] font-medium">6-digit code</p>

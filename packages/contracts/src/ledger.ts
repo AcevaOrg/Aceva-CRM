@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { containsCardNumber } from './card';
 import { empIdSchema } from './events';
 import { currencySchema, daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, positiveMoneySchema, rateSchema } from './shared';
 
@@ -29,6 +30,12 @@ const uuid = z.uuid();
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 
+/** A free-text note on a finance record: up to 2000 characters, blank = none, and never a payment card number. */
+export const financeNoteSchema = z.string().trim().max(2000).refine((s) => !containsCardNumber(s), 'Do not put a payment card number in a note');
+/** Body of the "save the note" routes of bills, payments, accounts, months and invoices: a blank note clears it. */
+export const entityNotesSchema = z.object({ notes: financeNoteSchema }).strict();
+export type EntityNotesInput = z.infer<typeof entityNotesSchema>;
+
 // ----------------------------------------------------------------------------------------------------------- chart of accounts
 
 /** Codes are numbers in the plan's five groups: 1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx income, 5xxx expenses. */
@@ -43,6 +50,7 @@ export const createAccountSchema = z
     currency: currencySchema.default('PKR'),
     requiresOwnerApproval: z.boolean().optional(),
     isOci: z.boolean().optional(),
+    notes: financeNoteSchema.optional(),
   })
   .refine((v) => v.code.startsWith(GROUP_FIRST_DIGIT[v.group]), { message: 'The code must start with the digit of its group (1 assets ... 5 expenses)', path: ['code'] });
 
@@ -67,6 +75,8 @@ export interface AccountView {
   requiresOwnerApproval: boolean;
   isOci: boolean;
   systemRole: string | null;
+  /** A longer note; null when there is none. */
+  notes: string | null;
   active: boolean;
   /** PKR balance of POSTED lines, natural sign (debit balance for assets and expenses, credit balance for the rest). */
   balance: string;
@@ -135,6 +145,7 @@ export const createBankAccountSchema = z.object({
   currency: currencySchema,
   bankName: text(120),
   accountNumber: z.string().trim().regex(/^[A-Za-z0-9 -]{4,40}$/, 'Enter the account number or IBAN'),
+  notes: financeNoteSchema.optional(),
 });
 
 export const bankDetailsSchema = z.object({
@@ -151,6 +162,8 @@ export interface BankAccountView {
   bankName: string | null;
   /** Never the number: "•••• 1234" (or null when no details are stored). */
   accountNumberMasked: string | null;
+  /** A longer note; null when there is none (it is the ledger account's note). */
+  notes: string | null;
   active: boolean;
   /** PKR book balance of posted lines. */
   balance: string;
@@ -169,8 +182,10 @@ export const createPartySchema = z.object({
   country: optionalText(80),
   address: optionalText(400),
   currency: currencySchema.default('PKR'),
+  notes: financeNoteSchema.optional(),
 });
-export const updatePartySchema = createPartySchema.omit({ kind: true }).partial().extend({ archived: z.boolean().optional() });
+// The currency of a create has a default (PKR); an update must NOT inherit it, or any edit (even only a note) would reset a USD client or vendor to PKR.
+export const updatePartySchema = createPartySchema.omit({ kind: true }).extend({ currency: currencySchema.optional() }).partial().extend({ archived: z.boolean().optional() });
 export const partyListQuerySchema = pageQuerySchema.extend({
   kind: partyKindSchema.optional(),
   q: z.string().trim().max(100).optional(),
@@ -186,17 +201,21 @@ export interface PartyView {
   country: string | null;
   address: string | null;
   currency: 'PKR' | 'USD';
+  /** A longer note, for example payment terms or contacts; null when there is none. */
+  notes: string | null;
   active: boolean;
   /** Receivable (client) or payable (vendor) in PKR, from posted lines on the receivable / payable account. */
   balance: string;
 }
 
-export const createProjectSchema = z.object({ code: z.string().trim().regex(/^[A-Za-z0-9_-]{2,20}$/, 'A short code, e.g. ACME-WEB'), name: text(160) });
-export const updateProjectSchema = z.object({ name: text(160).optional(), archived: z.boolean().optional() });
+export const createProjectSchema = z.object({ code: z.string().trim().regex(/^[A-Za-z0-9_-]{2,20}$/, 'A short code, e.g. ACME-WEB'), name: text(160), notes: financeNoteSchema.optional() });
+export const updateProjectSchema = z.object({ name: text(160).optional(), notes: financeNoteSchema.optional(), archived: z.boolean().optional() });
 export interface FinanceProjectView {
   id: string;
   code: string;
   name: string;
+  /** A longer note; null when there is none. */
+  notes: string | null;
   active: boolean;
 }
 
@@ -227,6 +246,8 @@ export const entryLineSchema = z
 export const createEntrySchema = z.object({
   date: daySchema,
   description: text(300),
+  /** A longer note for the entry. Blank = none. Saved with the entry and changed only while it is a draft. */
+  notes: financeNoteSchema.optional(),
   projectId: uuid.optional(),
   currency: currencySchema.default('PKR'),
   /** USD only: PKR per 1 USD. Missing = the saved rate for the entry date. */
@@ -281,6 +302,8 @@ export interface EntryView {
   number: string;
   date: string;
   description: string;
+  /** The maker's longer note; null when there is none (always null for entries the system creates). */
+  notes: string | null;
   source: JournalSource;
   sourceRef: string | null;
   purpose: string | null;
@@ -347,6 +370,8 @@ export const createInvoiceSchema = z
     exchangeRate: rateSchema.optional(),
     projectId: uuid.optional(),
     notes: optionalText(1000),
+    /** For our team only: never on the invoice or in anything sent to the customer. */
+    internalNotes: financeNoteSchema.optional(),
     lines: z.array(invoiceLineSchema).min(1).max(100),
   })
   .refine((v) => v.dueDate >= v.issueDate, { message: 'The due date cannot be before the issue date', path: ['dueDate'] });
@@ -376,6 +401,8 @@ export interface InvoiceView {
   status: 'unpaid' | 'part_paid' | 'paid';
   projectId: string | null;
   notes: string | null;
+  /** For our team only; null when there is none. */
+  internalNotes: string | null;
   entryId: string | null;
   entryNumber: string | null;
   entryStatus: EntryStatus | null;
@@ -392,6 +419,7 @@ export const createBillSchema = z
     ...accountRef,
     projectId: uuid.optional(),
     description: text(300),
+    notes: financeNoteSchema.optional(),
     vendorRef: optionalText(80),
     total: positiveMoneySchema,
   })
@@ -417,6 +445,8 @@ export interface BillView {
   accountCode: string;
   projectId: string | null;
   description: string;
+  /** A longer note; null when there is none. */
+  notes: string | null;
   entryId: string | null;
   entryNumber: string | null;
   entryStatus: EntryStatus | null;
@@ -437,6 +467,7 @@ export const createPaymentSchema = z.object({
   exchangeRate: rateSchema.optional(),
   method: optionalText(40),
   reference: optionalText(80),
+  notes: financeNoteSchema.optional(),
   projectId: uuid.optional(),
   allocations: z.array(paymentAllocationSchema).max(50).default([]),
 });
@@ -454,6 +485,8 @@ export interface PaymentView {
   amount: string;
   method: string | null;
   reference: string | null;
+  /** A longer note; null when there is none. */
+  notes: string | null;
   entryId: string | null;
   entryNumber: string | null;
   entryStatus: EntryStatus | null;
@@ -552,6 +585,8 @@ export interface PeriodView {
   closeRequestedAt: string | null;
   closedByEmpId: string | null;
   closedAt: string | null;
+  /** A longer note about the month and its close; null when there is none. */
+  notes: string | null;
   /** The caller may approve or reject the close request now. */
   canApproveClose: boolean;
   events: { at: string; action: string; byEmpId: string; reason: string | null }[];

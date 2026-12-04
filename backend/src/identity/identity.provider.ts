@@ -10,6 +10,8 @@ export type SessionStage = 'ok' | 'password_change_required' | '2fa_required' | 
 
 export interface ResolvedIdentity {
   empId: string;
+  /** The employee's id (not the Emp-ID), when the provider knows it: lets the guard read what the person may do at the same time as who they are. */
+  employeeId?: string;
   stage: SessionStage;
   sessionId: string | null;
   /** SHA-256 of the CSRF token this session expects on change requests. */
@@ -29,4 +31,10 @@ export interface ResolveOptions {
  */
 export abstract class IdentityProvider {
   abstract resolve(request: Request, options: ResolveOptions): Promise<ResolvedIdentity | null>;
+  /**
+   * Optional, cheap and without any check: who the request's cookie CLAIMS to be. The guard uses it to start reading that
+   * person's details and permissions while resolve() verifies the session; the answer is only used when resolve() names
+   * the same person, so this can never grant anything.
+   */
+  peek?(request: Request): Promise<{ empId: string; employeeId: string } | null>;
 }

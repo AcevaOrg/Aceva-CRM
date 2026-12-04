@@ -185,7 +185,7 @@ describe('M3 joining: who may hire at which level', () => {
     await post(newHire({ officeId: 'off-nowhere' })).expect(400);
     await post(newHire({ reportsToEmpId: DEV1 })).expect(400); // a Level 5 employee cannot manage a Level 5 hire
     await post(newHire({ reportsToEmpId: 'ACV-9999' })).expect(404);
-    await post(newHire({ officialEmail: 'someone@gmail.com' })).expect(400);
+    await post(newHire({ officialEmail: 'not-an-email' })).expect(400);
     await post({ name: 'x' }).expect(400);
     await post(newHire({ extraField: true })).expect(400);
     const pending = newHire();
@@ -196,6 +196,17 @@ describe('M3 joining: who may hire at which level', () => {
     await prisma.employee.update({ where: { empId: CTO }, data: { status: 'active' } });
     const existing = (await prisma.employee.findFirstOrThrow({ where: { empId: DEV1 } })).officialEmail!;
     await post(newHire({ officialEmail: existing }), DIRECTOR).expect(409); // already used by a person (checked on creation)
+  });
+
+  it('accepts a personal email: the welcome email goes there and its temporary password signs in', async () => {
+    const body = newHire({ officialEmail: 'New.Person@Gmail.com' });
+    const res = await t.as(DIRECTOR).post('/api/v1/employees').send(body).expect(201);
+    expect(res.body).toMatchObject({ status: 'created', welcomeEmailSent: true });
+    const row = await prisma.employee.findUniqueOrThrow({ where: { empId: res.body.empId } });
+    expect(row.officialEmail).toBe('new.person@gmail.com'); // stored in lower case, so the same address cannot be used twice
+    const temporary = passwordFrom(t.mailer.lastTo('new.person@gmail.com')!.text);
+    expect((await t.rawLogin({ empId: res.body.empId, password: temporary }).expect(200)).body.status).toBe('password_change_required');
+    await t.as(DIRECTOR).post('/api/v1/employees').send(newHire({ officialEmail: 'new.person@gmail.com' })).expect(409);
   });
 
   it('only the Director enters pay (when hiring directly); HR cannot; personal details and pay are stored encrypted', async () => {

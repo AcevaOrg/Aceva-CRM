@@ -82,6 +82,7 @@ function buildInvoice(input: NewInvoiceInput, me: string, extra: Partial<Invoice
     status: "draft",
     reminders: input.reminders,
     notes: input.notes,
+    internalNotes: input.internalNotes?.trim() || undefined,
     createdBy: me,
     createdAt: now,
     ...extra,
@@ -201,6 +202,7 @@ const mockBillingApi = {
         amount: money(amount, inv.currency),
         method: input.method,
         reference: input.reference || undefined,
+        notes: input.notes?.trim() || undefined,
         ledgerEntryNumber: `JE-2026-0${nextNumber("je-billing", 360)}`,
         recordedBy: getViewer().employee.empId,
       };
@@ -215,6 +217,16 @@ const mockBillingApi = {
         });
       }
       return p;
+    }),
+
+  /** PUT /invoices/:id/internal-notes { notes }: the team's private note, in any status (blank clears it) */
+  saveInvoiceInternalNotes: (id: string, notes: string) =>
+    mock<Invoice>(() => {
+      requireManage("billing.manage");
+      const inv = invoicesTable().find((i) => i.id === id);
+      if (!inv) notFound("Invoice");
+      inv.internalNotes = notes.trim() || undefined;
+      return fresh(inv);
     }),
 
   /** GET /customers */

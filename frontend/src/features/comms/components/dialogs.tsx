@@ -8,7 +8,7 @@ import { Checkbox, NativeSelect, SegmentedControl } from "@/components/ui/contro
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Avatar } from "@/components/ui/misc";
+import { Avatar, Skeleton } from "@/components/ui/misc";
 import { StatusBadge } from "@/components/shared/chips";
 import { useTasks, useProjects } from "@/features/tasks/hooks";
 import { STATUS_LABEL } from "@/features/tasks/logic";
@@ -87,7 +87,11 @@ export function LinkTaskDialog({ message, onClose }: { message: Message; onClose
         </div>
         <ul className="max-h-80 overflow-y-auto rounded-lg border border-border scrollbar-thin">
           {tasks.isPending ? (
-            <li className="p-4 text-[13px] text-muted-foreground">Loading tasks…</li>
+            <li className="grid gap-2 p-3" aria-busy aria-label="Loading tasks">
+              {Array.from({ length: 4 }, (_, i) => (
+                <Skeleton key={i} className="h-9 w-full" />
+              ))}
+            </li>
           ) : list.length === 0 ? (
             <li className="p-4 text-[13px] text-muted-foreground">No tasks match.</li>
           ) : (

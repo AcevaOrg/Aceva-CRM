@@ -376,15 +376,17 @@ describe('M2 password reset by email', () => {
     expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(15 * 60_000);
   });
 
-  it('does not send a link to people without an official acevatech.com email', async () => {
-    const outsider = await createEmployee(prisma, { name: 'Outside Email', officialEmail: 'someone@gmail.com' });
-    await auth.provisionCredential(outsider.id, null, 'Outsider-Pass-1');
+  it('sends the link to a personal email too, and nothing to someone with no email', async () => {
+    const personal = await createEmployee(prisma, { name: 'Personal Email', officialEmail: 'someone@gmail.com' });
+    await auth.provisionCredential(personal.id, null, 'Outsider-Pass-1');
     const none = await createEmployee(prisma, { name: 'No Mail', officialEmail: null });
     await auth.provisionCredential(none.id, null, 'NoMail-Pass-001');
     const before = t.mailer.sent.length;
-    await forgot(outsider.empId).expect(200);
     await forgot(none.empId).expect(200);
     expect(t.mailer.sent).toHaveLength(before);
+    await forgot(personal.empId).expect(200);
+    expect(t.mailer.sent).toHaveLength(before + 1);
+    expect(t.mailer.lastTo('someone@gmail.com')?.text).toMatch(/reset-password\?token=/);
   });
 
   it('rejects a weak new password without using up the link', async () => {

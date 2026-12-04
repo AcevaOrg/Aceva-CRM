@@ -100,9 +100,18 @@ export const useApproveEntry = () => useFinanceMutation((id: string) => ledgerAp
 export const useRejectEntry = () => useFinanceMutation(({ id, reason }: { id: string; reason: string }) => ledgerApi.reject(id, reason));
 export const useReverseEntry = () => useFinanceMutation(({ id, reason }: { id: string; reason: string }) => ledgerApi.reverse(id, reason));
 export const useCreateAccount = () => useFinanceMutation(ledgerApi.createAccount);
+export const useCreateBankAccount = () => useFinanceMutation(ledgerApi.createBankAccount);
 export const useCreateParty = () => useFinanceMutation(ledgerApi.createParty);
+export const useCreateProject = () => useFinanceMutation(ledgerApi.createProject);
 export const useCreateBill = () => useFinanceMutation(ledgerApi.createBill);
-export const usePayBill = () => useFinanceMutation(({ billId, amount, bankAccountId }: { billId: string; amount: number; bankAccountId: string }) => ledgerApi.payBill(billId, amount, bankAccountId));
+export const usePayBill = () =>
+  useFinanceMutation(({ billId, amount, bankAccountId, notes }: { billId: string; amount: number; bankAccountId: string; notes?: string }) => ledgerApi.payBill(billId, amount, bankAccountId, notes));
+/** The Notes of a record: blank clears the note. */
+export const useSaveBillNotes = () => useFinanceMutation(({ billId, notes }: { billId: string; notes: string }) => ledgerApi.saveBillNotes(billId, notes));
+export const useSaveAccountNotes = () => useFinanceMutation(({ accountId, notes }: { accountId: string; notes: string }) => ledgerApi.saveAccountNotes(accountId, notes));
+export const useSavePeriodNotes = () => useFinanceMutation(({ month, notes }: { month: string; notes: string }) => ledgerApi.savePeriodNotes(month, notes));
+export const useUpdateParty = () => useFinanceMutation(({ id, input }: { id: string; input: { notes?: string } }) => ledgerApi.updateParty(id, input));
+export const useUpdateProject = () => useFinanceMutation(({ id, input }: { id: string; input: { notes?: string } }) => ledgerApi.updateProject(id, input));
 export const useCreateTransfer = () => useFinanceMutation(ledgerApi.createTransfer);
 export const useImportStatement = () =>
   useFinanceMutation(({ bankAccountId, rows }: { bankAccountId: string; rows: { date: string; description: string; amount: number }[] }) => ledgerApi.importStatement(bankAccountId, rows));

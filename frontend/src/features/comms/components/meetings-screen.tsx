@@ -14,7 +14,7 @@ import { AvatarStack } from "@/components/shared/emp-chip";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/shared/states";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDateShort, formatWeekday } from "@/lib/dates";
+import { formatDateShort, formatHour, formatWeekday } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useMeetings } from "../hooks";
 import { dayLabel } from "../logic";
@@ -207,7 +207,7 @@ function WeekView({ meetings }: { meetings: Meeting[] }) {
           <div className="relative">
             {hours.map((h) => (
               <div key={h} className="relative border-b border-border text-right" style={{ height: HOUR_PX }}>
-                <span className="absolute -top-2 right-2 text-[10.5px] text-muted-foreground tabular">{String(h).padStart(2, "0")}:00</span>
+                <span className="absolute -top-2 right-2 text-[10.5px] text-muted-foreground tabular">{formatHour(h)}</span>
               </div>
             ))}
           </div>
@@ -248,7 +248,7 @@ function WeekView({ meetings }: { meetings: Meeting[] }) {
         </div>
       </div>
       <p className="border-t border-border px-4 py-2 text-[12px] text-muted-foreground">
-        Working hours 08:00–18:00, Monday to Friday.
+        Working hours {formatHour(START_HOUR)} to {formatHour(END_HOUR)}, Monday to Friday.
       </p>
     </Card>
   );

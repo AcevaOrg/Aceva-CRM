@@ -474,7 +474,7 @@ function SaveViewDialog({ onClose, onSave, busy }: { onClose: () => void; onSave
           }}
         >
           <Field label="Name" htmlFor="view-name">
-            <Input id="view-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+            <Input id="view-name" placeholder="For example: November expenses by project" autoFocus value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

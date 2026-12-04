@@ -34,7 +34,7 @@ const schema = z.object({
   designation: z.string().trim().min(2, "Enter a designation."),
   departmentId: z.string().min(1, "Choose a department."),
   officeId: z.string().min(1, "Choose an office."),
-  officialEmail: z.string().trim().email("Enter a valid email.").refine((v) => v.endsWith("@acevatech.com"), "Use an @acevatech.com address."),
+  officialEmail: z.string().trim().email("Enter a valid email."),
   level: z.number().int().min(2).max(5),
   reportsTo: z.string().min(1, "Choose who they report to."),
   joiningDate: z.string().min(1, "Choose a date."),
@@ -220,7 +220,7 @@ function Wizard() {
             {step === 0 && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Full name" htmlFor="o-name" error={errors.name?.message} required>
-                  <Input id="o-name" autoFocus {...register("name")} />
+                  <Input id="o-name" autoFocus placeholder="For example: Sara Example" {...register("name")} />
                 </Field>
                 <Field label="Designation" htmlFor="o-des" error={errors.designation?.message} required>
                   <Input id="o-des" placeholder="Software Developer" {...register("designation")} />
@@ -237,8 +237,8 @@ function Wizard() {
                     {lookup.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </NativeSelect>
                 </Field>
-                <Field label="Official email" htmlFor="o-mail" error={errors.officialEmail?.message} hint="Suggested from the name. The welcome email goes here." required className="sm:col-span-2">
-                  <Input id="o-mail" {...register("officialEmail", { onChange: () => (emailTouched.current = true) })} />
+                <Field label="Email" htmlFor="o-mail" error={errors.officialEmail?.message} hint="A company or personal email. A company address is suggested from the name; replace it if needed. The welcome email goes here." required className="sm:col-span-2">
+                  <Input id="o-mail" placeholder="name@example.com" {...register("officialEmail", { onChange: () => (emailTouched.current = true) })} />
                 </Field>
                 <p className="text-[12.5px] text-muted-foreground sm:col-span-2">The Emp-ID is assigned on save, in order (for example ACV-0015). It never changes and is never reused.</p>
               </div>
@@ -274,21 +274,21 @@ function Wizard() {
                   {v.addPay && (
                     <div className="grid gap-4 sm:grid-cols-2">
                       <Field label="Base salary (PKR / month)" htmlFor="o-base" error={errors.baseSalary?.message} required>
-                        <Input id="o-base" type="number" className="font-mono" {...register("baseSalary", { setValueAs: (x) => (x === "" ? undefined : Number(x)) })} />
+                        <Input id="o-base" type="number" className="font-mono" placeholder="85000" {...register("baseSalary", { setValueAs: (x) => (x === "" ? undefined : Number(x)) })} />
                       </Field>
                       <div className="grid grid-cols-[1fr_8rem] gap-2">
                         <Field label="Allowance" htmlFor="o-alw">
-                          <Input id="o-alw" {...register("allowanceName")} />
+                          <Input id="o-alw" placeholder="For example: Fuel" {...register("allowanceName")} />
                         </Field>
                         <Field label="Amount" htmlFor="o-alwa">
-                          <Input id="o-alwa" type="number" className="font-mono" {...register("allowanceAmount", { setValueAs: (x) => (x === "" ? undefined : Number(x)) })} />
+                          <Input id="o-alwa" type="number" className="font-mono" placeholder="5000" {...register("allowanceAmount", { setValueAs: (x) => (x === "" ? undefined : Number(x)) })} />
                         </Field>
                       </div>
                       <Field label="Bank" htmlFor="o-bank" error={errors.bankName?.message} required>
-                        <Input id="o-bank" {...register("bankName")} />
+                        <Input id="o-bank" placeholder="For example: Example Bank" {...register("bankName")} />
                       </Field>
                       <Field label="Account number" htmlFor="o-acc" error={errors.accountNumber?.message} required>
-                        <Input id="o-acc" className="font-mono" {...register("accountNumber")} />
+                        <Input id="o-acc" className="font-mono" placeholder="PK00EXAM0000123456789012" {...register("accountNumber")} />
                       </Field>
                     </div>
                   )}
@@ -309,7 +309,7 @@ function Wizard() {
                     ["Designation", v.designation],
                     ["Department", lookup.department(v.departmentId)?.name],
                     ["Office", lookup.office(v.officeId)?.name],
-                    ["Official email", v.officialEmail],
+                    ["Email", v.officialEmail],
                     ["Level", <LevelMark key="l" level={level} showLabel />],
                     ["Reports to", lookup.employee(v.reportsTo)?.name],
                     ["Joining date", formatDate(`${v.joiningDate}T09:00`)],
