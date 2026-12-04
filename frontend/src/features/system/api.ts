@@ -47,7 +47,8 @@ export const notificationsApi = {
   /** GET /notifications */
   list: () =>
     liveNotifications()
-      ? http.get<NotificationWire[]>("/notifications").then((rows) => rows.map(fromWire))
+      // A passive read: looking for new notifications on a timer must not keep the session alive.
+      ? http.getPassive<NotificationWire[]>("/notifications").then((rows) => rows.map(fromWire))
       : mock(() => notifications().filter((n) => n.empId === getViewer().employee.empId), { delay: 120 }),
 
   /** POST /notifications/read { ids } (no ids = all) */

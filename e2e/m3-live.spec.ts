@@ -507,12 +507,18 @@ test('the Director resets the authenticator in the dialog: the person is signed 
 });
 
 test('HR sets the last working day in the dialog; access ends the next day, and the Director sees who needs a new manager', async ({ browser, playwright }) => {
-  // an employee reporting to Finance, who is about to leave (the Director hires directly)
+  // A finance lead of its own, who is about to leave, with two people reporting to them (the Director hires directly).
+  // A person of its own on purpose: the leaver is processed at once and can never sign in again, so the demo Finance
+  // officer (ACV-0010, used by the payroll, ledger and performance specs that run after this one) must stay untouched.
   const hirer = await apiAs(playwright, DIRECTOR);
-  const orphan = await (
-    await hirer.post('employees', { name: 'E2E Orphan', designation: 'Analyst', departmentId: 'dep-fin', officeId: 'off-khi', officialEmail: 'e2e.orphan@acevatech.com', level: 5, reportsToEmpId: FINANCE, joiningDate: '2026-11-01', type: 'full_time' })
-  ).json();
-  expect(orphan.status).toBe('created');
+  const hireDirect = async (name: string, designation: string, email: string, level: number, reportsToEmpId: string) => {
+    const made = await (await hirer.post('employees', { name, designation, departmentId: 'dep-fin', officeId: 'off-khi', officialEmail: email, level, reportsToEmpId, joiningDate: '2026-11-01', type: 'full_time' })).json();
+    expect(made.status, name).toBe('created');
+    return made as { empId: string };
+  };
+  const lead = await hireDirect('E2E Finance Lead', 'Finance Lead', 'e2e.finance.lead@acevatech.com', 4, DIRECTOR);
+  const orphan = await hireDirect('E2E Orphan', 'Analyst', 'e2e.orphan@acevatech.com', 5, lead.empId);
+  await hireDirect('E2E Orphan Two', 'Analyst', 'e2e.orphan.two@acevatech.com', 5, lead.empId);
 
   // 1) today as the last working day: still working, scheduled for the next day
   const hr = await openAs(browser, HR, `/people/${hireId}`);
@@ -533,8 +539,8 @@ test('HR sets the last working day in the dialog; access ends the next day, and 
   expect((await (await ctx.post('auth/login', { data: { empId: hireId, password: NEW_PASSWORD } })).json()).status).not.toBe('invalid'); // can still sign in
   await hr.context.close();
 
-  // 2) the Director sets yesterday for Finance: processed now; the report is listed, not moved
-  const finance = await openAs(browser, DIRECTOR, `/people/${FINANCE}`);
+  // 2) the Director sets yesterday for the finance lead: processed now; the reports are listed, not moved
+  const finance = await openAs(browser, DIRECTOR, `/people/${lead.empId}`);
   await finance.page.getByRole('button', { name: 'More actions' }).click();
   await finance.page.getByRole('menuitem', { name: 'Set last working day' }).click();
   const yesterday = new Date(today.getTime() - 86_400_000);
@@ -554,15 +560,15 @@ test('HR sets the last working day in the dialog; access ends the next day, and 
   const panel = directorView.page.getByTestId('unresolved-reports');
   await expect(panel).toContainText('E2E Orphan');
   await expect(panel.getByRole('link', { name: 'Assign manager' }).first()).toBeVisible();
-  expect((await (await dir.get(`employees/${orphan.empId}`)).json()).job.reportsTo).toBe(FINANCE); // not moved automatically
+  expect((await (await dir.get(`employees/${orphan.empId}`)).json()).job.reportsTo).toBe(lead.empId); // not moved automatically
   // only the Director reassigns (HR and the CEO / Founder / Owner may not)
   expect((await (await apiAs(playwright, HR)).patch(`employees/${orphan.empId}/job`, { reportsToEmpId: DIRECTOR, reason: 'HR cannot reassign' })).status()).toBe(403);
   expect((await (await apiAs(playwright, OWNER)).patch(`employees/${orphan.empId}/job`, { reportsToEmpId: DIRECTOR, reason: 'The owner cannot reassign' })).status()).toBe(403);
   expect((await dir.patch(`employees/${orphan.empId}/job`, { reportsToEmpId: DIRECTOR, reason: 'Finance lead left' })).status()).toBe(200);
   await directorView.page.reload();
-  // the reassigned person leaves the list; the demo roster's other person who reported to Finance is still waiting
-  await expect(directorView.page.getByTestId('unresolved-reports')).not.toContainText('E2E Orphan');
-  await expect(directorView.page.getByTestId('unresolved-reports')).toContainText('Danish Iqbal');
+  // the reassigned person leaves the list; the lead's other report is still waiting for a manager
+  await expect(directorView.page.getByTestId('unresolved-reports')).toContainText('E2E Orphan Two');
+  await expect(directorView.page.getByTestId('unresolved-reports')).not.toContainText(/E2E Orphan(?! Two)/);
   await directorView.context.close();
 });
 

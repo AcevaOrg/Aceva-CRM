@@ -26,6 +26,7 @@ import { AppShellSkeleton } from "./app-skeleton";
 import { AcevaMark } from "./logo";
 import { CommandPalette } from "./command-palette";
 import { CompanionPrompt } from "./companion-prompt";
+import { NotificationPopups } from "@/features/system/components/notification-popups";
 import { MobileSidebar, Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
@@ -194,6 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <CommandPalette />
       <DialogsHost />
+      <NotificationPopups />
       <ShortcutsDialog />
       {timers.warn && <IdleDialog secondsLeft={timers.secondsLeft} onStay={timers.stay} />}
     </div>

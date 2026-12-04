@@ -117,6 +117,9 @@ test('a salesperson creates a deal on the lead page and moves it through the pip
   const { page, context } = await openAs(browser, HIRA, '/');
   await screenLoadsFromServer(page, `/sales/leads/${dealLead.id}`, new RegExp(`/api/v1/sales/leads/${dealLead.id}$`));
   await page.getByRole('button', { name: 'Create deal' }).click();
+  // Sales values are kept in PKR: the form names it and has no currency choice.
+  await expect(page.getByRole('dialog').getByText('Estimated value (PKR)')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('USD')).toHaveCount(0);
   await page.locator('#dl-service').selectOption('custom_software');
   await page.locator('#dl-amount').fill('4500');
   await page.locator('#dl-next').fill('Send the scope document');
@@ -126,7 +129,7 @@ test('a salesperson creates a deal on the lead page and moves it through the pip
   expect(res.status(), await res.text()).toBe(201);
   const deal = await res.json();
   dealId = deal.id;
-  expect(deal).toMatchObject({ stage: 'new', service: 'custom_software', value: '4500.00', currency: 'USD', owner: { empId: HIRA }, nextStep: 'Send the scope document' });
+  expect(deal).toMatchObject({ stage: 'new', service: 'custom_software', value: '4500.00', currency: 'PKR', owner: { empId: HIRA }, nextStep: 'Send the scope document' });
   await page.waitForURL(new RegExp(`/sales/deals/${dealId}$`), { timeout: 30_000 });
 
   // move to Contacted, then Proposal sent, from the deal page
@@ -217,7 +220,7 @@ test('Lost: the reason comes from the settings, and the lead may be contacted ag
   const leadId2 = (await lead.json()).id;
   const nextDay = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
   const close = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-  const made = await hira.post('/sales/deals', { leadId: leadId2, service: 'website', value: '900.00', currency: 'USD', expectedClose: close, nextStep: 'Call back', nextStepDate: nextDay });
+  const made = await hira.post('/sales/deals', { leadId: leadId2, service: 'website', value: '900.00', currency: 'PKR', expectedClose: close, nextStep: 'Call back', nextStepDate: nextDay });
   expect(made.status(), await made.text()).toBe(201);
   const lostId = (await made.json()).id;
 
@@ -247,7 +250,7 @@ test('logging a call on the deal page moves the deal forward and shows on the ti
   const lead = await hira.post('/sales/leads', { fullName: 'Sara Ali', source: 'referral', email: `sara.${run}@tailspin-e2e.test`, company: { name: 'Tailspin E2E', website: `tailspin-${run}.test` } });
   const leadId3 = (await lead.json()).id;
   const close = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-  const made = await hira.post('/sales/deals', { leadId: leadId3, service: 'ai_automation', value: '3000.00', currency: 'USD', expectedClose: close, nextStep: 'Call to qualify', nextStepDate: today() });
+  const made = await hira.post('/sales/deals', { leadId: leadId3, service: 'ai_automation', value: '3000.00', currency: 'PKR', expectedClose: close, nextStep: 'Call to qualify', nextStepDate: today() });
   expect(made.status(), await made.text()).toBe(201);
   actDeal = (await made.json()).id;
 
