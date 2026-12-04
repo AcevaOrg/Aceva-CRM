@@ -35,7 +35,7 @@ const version = async (id: string) => (await prisma.salesDeal.findUniqueOrThrow(
 const log = (who: string, where: { deal?: string; lead?: string }, body: Record<string, unknown>) =>
   as(who).post(where.deal ? `${API}/sales/deals/${where.deal}/activities` : `${API}/sales/leads/${where.lead}/activities`).send(body);
 const newDeal = (who: string, leadId: string, over: Record<string, unknown> = {}) =>
-  as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value: '1000.00', currency: 'USD', expectedClose: inDays(30), nextStep: 'Call them', nextStepDate: today, ...over });
+  as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value: '1000.00', currency: 'PKR', expectedClose: inDays(30), nextStep: 'Call them', nextStepDate: today, ...over });
 const salesEvents = async () => {
   await t.app.get(ActivityRecorder).flush();
   return prisma.activityEvent.findMany({ where: { module: 'Sales' }, orderBy: { occurredAt: 'asc' } });

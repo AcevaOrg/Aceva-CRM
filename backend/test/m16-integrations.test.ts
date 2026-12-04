@@ -85,7 +85,7 @@ beforeAll(async () => {
   dealA = (
     await as(HIRA)
       .post(`${API}/sales/deals`)
-      .send({ leadId: lead.a, service: 'website', value: '1000.00', currency: 'USD', expectedClose: addDays(today, 30), nextStep: 'Send the first email', nextStepDate: today })
+      .send({ leadId: lead.a, service: 'website', value: '1000.00', currency: 'PKR', expectedClose: addDays(today, 30), nextStep: 'Send the first email', nextStepDate: today })
       .expect(201)
   ).body.id;
 }, 180000);
@@ -351,7 +351,7 @@ describe('M16 forged, foreign and stray mail', () => {
     const dealK = (
       await as(KAMRAN)
         .post(`${API}/sales/deals`)
-        .send({ leadId: lead.k, service: 'website', value: '500.00', currency: 'USD', expectedClose: addDays(today, 30), nextStep: 'Write to them', nextStepDate: today })
+        .send({ leadId: lead.k, service: 'website', value: '500.00', currency: 'PKR', expectedClose: addDays(today, 30), nextStep: 'Write to them', nextStepDate: today })
         .expect(201)
     ).body.id;
     tools.apollo.delivered.push(apolloEmail('m9', 'u-hira', 'lena@k-m16.test', 0.8, { replied: true }));

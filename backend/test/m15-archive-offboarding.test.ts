@@ -51,7 +51,7 @@ async function newLead(who: string, over: Record<string, unknown> = {}, company?
   return id;
 }
 async function newDeal(who: string, leadId: string): Promise<{ id: string; number: string; version: number }> {
-  return (await as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value: '1000.00', currency: 'USD', expectedClose: inDays(30), nextStep: 'Call', nextStepDate: inDays(2) }).expect(201)).body;
+  return (await as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value: '1000.00', currency: 'PKR', expectedClose: inDays(30), nextStep: 'Call', nextStepDate: inDays(2) }).expect(201)).body;
 }
 const age = (leadId: string, at: Date) => prisma.salesLead.update({ where: { id: leadId }, data: { lastActivityAt: at } });
 async function salesSettings(value: Record<string, unknown>, status = 200) {
@@ -160,7 +160,7 @@ describe('M15.5 archiving inactive leads', () => {
     await as(HIRA).post(`${API}/sales/deals/${D.lost.id}/activities`).send({ kind: 'email_sent', summary: 'Email' }).expect(409);
     await as(HIRA).post(`${API}/sales/leads/${L.lost}/do-not-contact`).send({ reason: 'Asked' }).expect(409);
     await as(DIRECTOR).post(`${API}/sales/leads/${L.lost}/owner`).send({ toEmpId: KAMRAN, reason: 'Kamran covers it', version: lead.version }).expect(409);
-    await as(HIRA).post(`${API}/sales/deals`).send({ leadId: L.lost, service: 'website', value: '10.00', currency: 'USD', expectedClose: inDays(30), nextStep: 'Call them again', nextStepDate: inDays(2) }).expect(409);
+    await as(HIRA).post(`${API}/sales/deals`).send({ leadId: L.lost, service: 'website', value: '10.00', currency: 'PKR', expectedClose: inDays(30), nextStep: 'Call them again', nextStepDate: inDays(2) }).expect(409);
   });
 
   it('a do-not-contact lead is archived and stays blocked; anyone else archived can be added again as a new lead', async () => {

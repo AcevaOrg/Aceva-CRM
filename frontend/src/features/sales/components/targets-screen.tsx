@@ -177,7 +177,7 @@ function TargetsEditor({ saved, editable }: { saved: { daily: DailyTargets[]; mo
               <TH>Salesperson</TH>
               <TH className="text-right">Meetings booked</TH>
               <TH className="text-right">Proposals sent</TH>
-              <TH className="text-right">Deals won (USD)</TH>
+              <TH className="text-right">Deals won (PKR)</TH>
             </tr>
           </THead>
           <TBody>
@@ -197,7 +197,7 @@ function TargetsEditor({ saved, editable }: { saved: { daily: DailyTargets[]; mo
                     label="Won value"
                     value={Math.round(Number(t.wonValue.amount))}
                     disabled={!editable}
-                    onChange={(n) => setMonthly((m) => m.map((x, j) => (j === i ? { ...x, wonValue: { amount: n.toFixed(2), currency: "USD" } } : x)))}
+                    onChange={(n) => setMonthly((m) => m.map((x, j) => (j === i ? { ...x, wonValue: { amount: n.toFixed(2), currency: "PKR" } } : x)))}
                   />
                 </TD>
               </TR>

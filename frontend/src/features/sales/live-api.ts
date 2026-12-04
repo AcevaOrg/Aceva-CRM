@@ -322,7 +322,7 @@ export const liveDealsApi: DealsApi = {
       leadId: input.leadId,
       service: input.service,
       value: Number(input.value.amount).toFixed(2),
-      currency: input.value.currency,
+      currency: "PKR", // costs and sales are kept in PKR; the server refuses any other currency
       expectedClose: toDay(input.expectedClose),
       nextStep: input.nextStep,
       nextStepDate: toDay(input.nextStepDate),
@@ -381,7 +381,7 @@ export const liveDealsApi: DealsApi = {
 
   /**
    * The server's summary (GET /sales/deals/summary) is the authority for each stage's count and totals, per original
-   * currency. Nothing is converted: the USD fields stay 0 and `totals` carries the amounts. This month's Won and Lost
+   * currency. Nothing is converted: the PKR fields stay 0 and `totals` carries the amounts. This month's Won and Lost
    * deals come from the deal list, also per currency.
    */
   async summary() {
@@ -393,10 +393,10 @@ export const liveDealsApi: DealsApi = {
     const won = deals.filter((d) => d.stage === "won" && closedThisMonth(d));
     const openStages = server.stages.filter((s) => isOpen(s.stage));
     return {
-      stages: server.stages.map((s) => ({ stage: s.stage, count: s.count, valueUsd: 0, totals: money(s.totals) })),
-      openValueUsd: 0,
+      stages: server.stages.map((s) => ({ stage: s.stage, count: s.count, valuePkr: 0, totals: money(s.totals) })),
+      openValuePkr: 0,
       openCount: openStages.reduce((n, s) => n + s.count, 0),
-      wonThisMonthUsd: 0,
+      wonThisMonthPkr: 0,
       wonThisMonthCount: won.length,
       lostThisMonthCount: deals.filter((d) => d.stage === "lost" && closedThisMonth(d)).length,
       pendingWonCount: server.pendingWonCount,

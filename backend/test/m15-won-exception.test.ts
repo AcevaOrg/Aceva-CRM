@@ -51,7 +51,7 @@ async function newDeal(who: string): Promise<D> {
   n++;
   const site = `wonx${n}.test`;
   const leadId = (await as(who).post(`${API}/sales/leads`).send({ source: 'referral', fullName: `Client ${n}`, email: `c${n}@${site}`, company: { name: `Client Co ${n}`, website: site } }).expect(201)).body.id;
-  const d = (await as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value: `${1000 + n}.00`, currency: 'USD', expectedClose: inDays(30), nextStep: 'Sign the contract', nextStepDate: inDays(2) }).expect(201)).body;
+  const d = (await as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value: `${1000 + n}.00`, currency: 'PKR', expectedClose: inDays(30), nextStep: 'Sign the contract', nextStepDate: inDays(2) }).expect(201)).body;
   return { id: d.id, number: d.number };
 }
 async function requestWon(who: string, d: D) {

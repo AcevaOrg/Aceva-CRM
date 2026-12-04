@@ -333,7 +333,7 @@ export function LiveDashboard() {
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center gap-3">
         <Input type="month" aria-label="Month" value={month || d.month} onChange={(e) => setMonth(e.target.value)} className="w-44" />
-        <p className="text-[12.5px] text-muted-foreground">Money is shown per currency: USD and PKR are never added together or converted.</p>
+        <p className="text-[12.5px] text-muted-foreground">Amounts are in PKR. A deal saved earlier in another currency is shown apart, never converted.</p>
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Open pipeline" value={openByCurrency.join(" · ") || "—"} icon={<Wallet />} accent="var(--zone-sales)" />
@@ -530,13 +530,12 @@ function TargetsDialog({ row, month, onClose }: { row: SalesTargetsRowView; mont
   const [meetings, setMeetings] = React.useState(num(row.monthly?.meetingsBooked));
   const [proposals, setProposals] = React.useState(num(row.monthly?.proposalsSent));
   const [wonAmount, setWonAmount] = React.useState(row.monthly?.wonValue?.amount ?? "");
-  const [wonCurrency, setWonCurrency] = React.useState<"USD" | "PKR">(row.monthly?.wonValue?.currency ?? "USD");
   const toNum = (v: string) => (v.trim() === "" ? null : Number(v));
   const busy = setDaily.isPending || setMonthly.isPending;
   const save = async () => {
     try {
       await setDaily.mutateAsync({ empId: row.person.empId, effectiveFrom: from, ...(Object.fromEntries(SALES_DAILY_METRICS.map((k) => [k, toNum(d[k])])) as Record<string, number | null>) });
-      await setMonthly.mutateAsync({ empId: row.person.empId, month, meetingsBooked: toNum(meetings), proposalsSent: toNum(proposals), wonValue: wonAmount.trim() ? { amount: wonAmount.trim(), currency: wonCurrency } : null });
+      await setMonthly.mutateAsync({ empId: row.person.empId, month, meetingsBooked: toNum(meetings), proposalsSent: toNum(proposals), wonValue: wonAmount.trim() ? { amount: wonAmount.trim(), currency: "PKR" } : null });
       toast.success("Targets saved");
       onClose();
     } catch (e) {
@@ -566,14 +565,8 @@ function TargetsDialog({ row, month, onClose }: { row: SalesTargetsRowView; mont
           <Field label="Proposals sent this month" htmlFor="tg-prop">
             <Input id="tg-prop" inputMode="numeric" value={proposals} onChange={(e) => setProposals(e.target.value.replace(/[^0-9]/g, ""))} placeholder="5" className="w-28 font-mono" />
           </Field>
-          <Field label="Deals won this month" htmlFor="tg-won" hint="Only deals in this currency count; the other is shown apart.">
-            <div className="flex gap-2">
-              <NativeSelect aria-label="Currency" value={wonCurrency} onChange={(e) => setWonCurrency(e.target.value as "USD" | "PKR")} className="w-24">
-                <option value="USD">USD</option>
-                <option value="PKR">PKR</option>
-              </NativeSelect>
-              <Input id="tg-won" inputMode="decimal" value={wonAmount} onChange={(e) => setWonAmount(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="5000" className="w-36 font-mono" />
-            </div>
+          <Field label="Deals won this month (PKR)" htmlFor="tg-won" hint="Counts deals in PKR; a deal saved earlier in another currency is shown apart.">
+            <Input id="tg-won" inputMode="decimal" value={wonAmount} onChange={(e) => setWonAmount(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="1000000" className="w-40 font-mono" />
           </Field>
         </div>
         <DialogFooter>

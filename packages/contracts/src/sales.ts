@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { empIdSchema } from './events';
-import { currencySchema, daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, positiveMoneySchema, type Currency } from './shared';
+import { daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, pkrOnlyDefaultSchema, pkrOnlySchema, positiveMoneySchema, type Currency } from './shared';
 
 /**
  * Module 15: sales and CRM (plan section 20). M15.1: leads and companies.
@@ -385,7 +385,7 @@ export const createSalesDealSchema = z.object({
   leadId: z.uuid(),
   service: salesDealServiceSchema,
   value: moneySchema,
-  currency: currencySchema,
+  currency: pkrOnlyDefaultSchema,
   expectedClose: daySchema,
   nextStep: nextStepText,
   nextStepDate: daySchema,
@@ -398,7 +398,7 @@ export const updateSalesDealSchema = z
   .object({
     service: salesDealServiceSchema.optional(),
     value: moneySchema.optional(),
-    currency: currencySchema.optional(),
+    currency: pkrOnlySchema.optional(),
     expectedClose: daySchema.optional(),
     nextStep: nextStepText.optional(),
     nextStepDate: daySchema.optional(),
@@ -872,8 +872,8 @@ export type DecideSalesWonExceptionRequest = z.infer<typeof decideSalesWonExcept
  *    yet" (never 0);
  *  - a day is met only when every target that is set and measurable is met; unmeasured ones are left out and named; a day
  *    with no measurable target set has no result (null);
- *  - the deals-won target has an amount and a currency (USD or PKR); only deals in that currency count, others are shown
- *    apart; nothing is ever converted;
+ *  - the deals-won target has an amount and a currency (PKR; since 4 December 2026 deals and targets are kept in PKR only, and
+ *    deals saved earlier in another currency are shown apart); nothing is ever converted;
  *  - targets are versioned (a change takes effect from a day or month that has not passed; history is never rewritten);
  *  - the log is versioned and locked once that day's report exists; the report keeps the version it used;
  *  - the report is built at 00:30 Pakistan time for each working day, once per person and day, and never overwritten;
@@ -917,7 +917,7 @@ export const setSalesMonthlyTargetsSchema = z
     meetingsBooked: targetCount,
     proposalsSent: targetCount,
     /** The deals-won target: an amount and its currency. null clears it. */
-    wonValue: z.object({ amount: positiveMoneySchema, currency: currencySchema }).nullable().optional(),
+    wonValue: z.object({ amount: positiveMoneySchema, currency: pkrOnlyDefaultSchema }).nullable().optional(),
   })
   .refine((v) => SALES_MONTHLY_METRICS.some((k) => v[k] !== undefined), 'Set at least one target (or clear it with null)');
 export type SetSalesMonthlyTargetsRequest = z.input<typeof setSalesMonthlyTargetsSchema>;

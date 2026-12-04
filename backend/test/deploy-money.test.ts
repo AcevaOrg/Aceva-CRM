@@ -239,7 +239,7 @@ describe('the daily billing run with a rule that cannot be billed', () => {
       await t
         .as(DIRECTOR)
         .post(`${API}/billing/subscriptions`)
-        .send({ vendor: 'Apollo', product: 'Apollo.io', category: 'sales_tools', ownerEmpId: DIRECTOR, plan: 'Basic', cost: '98.00', currency: 'USD', period: 'monthly', renewalDate: addDays(today, 5), alertDaysBefore: 7 })
+        .send({ vendor: 'Apollo', product: 'Apollo.io', category: 'sales_tools', ownerEmpId: DIRECTOR, plan: 'Basic', cost: '18145.00', currency: 'PKR', period: 'monthly', renewalDate: addDays(today, 5), alertDaysBefore: 7 })
         .expect(201)
     ).body;
 

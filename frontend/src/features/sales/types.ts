@@ -195,23 +195,23 @@ export interface MySalesDay {
 export interface PipelineStageSummary {
   stage: DealStage;
   count: number;
-  /** Total in USD at the saved exchange rate (demo data only; 0 in live mode, which never converts). */
-  valueUsd: number;
+  /** Total in PKR (demo data only; 0 in live mode, which keeps each deal in its own currency). */
+  valuePkr: number;
   /** Live mode: the totals per original currency, from the server (no conversion). */
   totals?: Money[];
 }
 
 export interface PipelineSummary {
   stages: PipelineStageSummary[];
-  openValueUsd: number;
+  openValuePkr: number;
   openCount: number;
-  wonThisMonthUsd: number;
+  wonThisMonthPkr: number;
   wonThisMonthCount: number;
   lostThisMonthCount: number;
   pendingWonCount: number;
   /**
-   * Live mode: the totals per original currency (PKR and USD are never added together or converted until management decides
-   * the reporting currency and the exchange-rate source). The *Usd fields above are 0 in live mode.
+   * Live mode: the totals per original currency (new deals are always PKR; a deal saved earlier in another currency is shown
+   * apart, never converted). The *Pkr fields above are 0 in live mode.
    */
   totals?: { open: Money[]; wonThisMonth: Money[] };
 }
@@ -264,7 +264,7 @@ export interface SalesScorecard {
   attendance: number;
   score: number;
   weights: SalesWeights;
-  detail: { daysMet: number; workingDays: number; meetingsBooked: number; meetingTarget: number; wonUsd: number; wonTargetUsd: number; bounceRate: number; duplicates: number };
+  detail: { daysMet: number; workingDays: number; meetingsBooked: number; meetingTarget: number; wonPkr: number; wonTargetPkr: number; bounceRate: number; duplicates: number };
 }
 
 export interface SalesWeights {

@@ -75,7 +75,9 @@ async function newDeal(who: string, currency: 'PKR' | 'USD', value: string): Pro
   n++;
   const site = `comm${n}.test`;
   const leadId = (await as(who).post(`${API}/sales/leads`).send({ source: 'referral', fullName: `Buyer ${n}`, email: `b${n}@${site}`, company: { name: `Commission Co ${n}`, website: site } }).expect(201)).body.id;
-  const d = (await as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value, currency, expectedClose: inDays(30), nextStep: 'Sign', nextStepDate: inDays(2) }).expect(201)).body;
+  // New deals are always PKR. A 'USD' deal stands for one saved in USD before sales values moved to PKR (its invoice is in USD): made directly in the database.
+  const d = (await as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value, currency: 'PKR', expectedClose: inDays(30), nextStep: 'Sign', nextStepDate: inDays(2) }).expect(201)).body;
+  if (currency === 'USD') await prisma.salesDeal.update({ where: { id: d.id }, data: { currency: 'USD' } });
   return { id: d.id, number: d.number, leadId };
 }
 async function requestWon(owner: string, d: D) {
@@ -251,7 +253,7 @@ describe('M15.7 commission: baseline, payment time, rate', () => {
     expect(line!.fullyPaidAt.toISOString()).toBe(payEntry.postedAt!.toISOString());
   });
 
-  it('USD: every posted allocation at its own payment rate, rounded half up per allocation; the commission is in PKR', async () => {
+  it('a deal saved earlier in USD: every posted allocation at its own payment rate, rounded half up per allocation; the commission is in PKR', async () => {
     deals.U1 = await newDeal(HIRA, 'USD', '1000.00');
     await won(HIRA, deals.U1);
     const inv = await issue(deals.U1, '280.000000');

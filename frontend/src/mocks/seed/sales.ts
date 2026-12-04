@@ -120,29 +120,29 @@ export function seedLeads(): Lead[] {
   });
 }
 
-type DealRow = [num: number, lead: number, service: DealService, amount: number, currency: "USD" | "PKR", stage: DealStage, nextStep: string | null, nextStepDays: number | null, createdDaysAgo: number, extra?: Partial<Deal>];
+type DealRow = [num: number, lead: number, service: DealService, amount: number, currency: "PKR", stage: DealStage, nextStep: string | null, nextStepDays: number | null, createdDaysAgo: number, extra?: Partial<Deal>];
 
 const D: DealRow[] = [
-  [4, 9, "website", 2400, "USD", "won", null, null, 75, { wonStatus: "confirmed", wonConfirmedBy: "ACV-0003", handover: { clientName: "Coral Bay Cafe", invoiceNumber: "INV-2026-0031", ctoNotified: true, at: daysFromNow(-60, "15:00") } }],
+  [4, 9, "website", 672000, "PKR", "won", null, null, 75, { wonStatus: "confirmed", wonConfirmedBy: "ACV-0003", handover: { clientName: "Coral Bay Cafe", invoiceNumber: "INV-2026-0031", ctoNotified: true, at: daysFromNow(-60, "15:00") } }],
   [7, 17, "custom_software", 1850000, "PKR", "won", null, null, 70, { wonStatus: "confirmed", wonConfirmedBy: "ACV-0003", handover: { clientName: "Indus Textiles", invoiceNumber: "INV-2026-0036", ctoNotified: true, at: daysFromNow(-45, "12:30") } }],
-  [12, 2, "website", 4800, "USD", "won", null, null, 40, { wonStatus: "confirmed", wonConfirmedBy: "ACV-0003", handover: { clientName: "Northwind Studio", invoiceNumber: "INV-2026-0045", ctoNotified: true, at: daysFromNow(-12, "11:10") } }],
-  [19, 14, "ecommerce", 7500, "USD", "won", null, null, 30, { wonStatus: "pending", wonRequestedAt: minutesAgo(48), previousStage: "negotiation" }],
-  [20, 1, "ecommerce", 9000, "USD", "replied", "Book a discovery call for Thursday", 0, 21],
-  [21, 3, "website", 3200, "USD", "contacted", "Send the second follow-up email", 0, 10],
-  [22, 4, "ecommerce", 6500, "USD", "new", "Send the first email from the Apollo sequence", 1, 7],
-  [23, 5, "custom_software", 12000, "USD", "meeting_booked", "Discovery call with Chloe and the dispatch team", 2, 18],
-  [24, 6, "mobile_app", 8000, "USD", "proposal_sent", "Chase the proposal", -1, 14],
-  [25, 7, "website", 3800, "USD", "negotiation", "Send a revised quote with the blog removed", 0, 24],
-  [26, 8, "ai_automation", 15000, "USD", "contacted", "Second email with the legal intake case study", -2, 28],
-  [27, 11, "website", 2600, "USD", "replied", "Share three portfolio links", 0, 20],
-  [28, 13, "website", 5200, "USD", "meeting_booked", "Video call to review the mood board", 1, 30],
+  [12, 2, "website", 1344000, "PKR", "won", null, null, 40, { wonStatus: "confirmed", wonConfirmedBy: "ACV-0003", handover: { clientName: "Northwind Studio", invoiceNumber: "INV-2026-0045", ctoNotified: true, at: daysFromNow(-12, "11:10") } }],
+  [19, 14, "ecommerce", 2100000, "PKR", "won", null, null, 30, { wonStatus: "pending", wonRequestedAt: minutesAgo(48), previousStage: "negotiation" }],
+  [20, 1, "ecommerce", 2520000, "PKR", "replied", "Book a discovery call for Thursday", 0, 21],
+  [21, 3, "website", 896000, "PKR", "contacted", "Send the second follow-up email", 0, 10],
+  [22, 4, "ecommerce", 1820000, "PKR", "new", "Send the first email from the Apollo sequence", 1, 7],
+  [23, 5, "custom_software", 3360000, "PKR", "meeting_booked", "Discovery call with Chloe and the dispatch team", 2, 18],
+  [24, 6, "mobile_app", 2240000, "PKR", "proposal_sent", "Chase the proposal", -1, 14],
+  [25, 7, "website", 1064000, "PKR", "negotiation", "Send a revised quote with the blog removed", 0, 24],
+  [26, 8, "ai_automation", 4200000, "PKR", "contacted", "Second email with the legal intake case study", -2, 28],
+  [27, 11, "website", 728000, "PKR", "replied", "Share three portfolio links", 0, 20],
+  [28, 13, "website", 1456000, "PKR", "meeting_booked", "Video call to review the mood board", 1, 30],
   [29, 16, "custom_software", 2400000, "PKR", "proposal_sent", "Call the principal about phase 2 scope", 3, 25],
   [30, 18, "mobile_app", 950000, "PKR", "lost", null, null, 30, { lostReason: "Price", recontactAfter: daysFromNow(160) }],
-  [31, 10, "ai_automation", 6000, "USD", "lost", null, null, 17, { lostReason: "No reply", recontactAfter: daysFromNow(170) }],
+  [31, 10, "ai_automation", 1680000, "PKR", "lost", null, null, 17, { lostReason: "No reply", recontactAfter: daysFromNow(170) }],
   [32, 20, "website", 600000, "PKR", "new", "Visit the showroom with a demo", null, 8],
-  [33, 21, "website", 2900, "USD", "new", "Send the first email from the Apollo sequence", 0, 3],
-  [34, 31, "website", 4200, "USD", "proposal_sent", "Chase the proposal with the booking demo", 0, 22],
-  [35, 32, "custom_software", 18000, "USD", "meeting_booked", "Demo the reservations dashboard to the GM", 2, 30],
+  [33, 21, "website", 812000, "PKR", "new", "Send the first email from the Apollo sequence", 0, 3],
+  [34, 31, "website", 1176000, "PKR", "proposal_sent", "Chase the proposal with the booking demo", 0, 22],
+  [35, 32, "custom_software", 5040000, "PKR", "meeting_booked", "Demo the reservations dashboard to the GM", 2, 30],
   [36, 33, "ai_automation", 1400000, "PKR", "replied", "Send the case study on automated site reports", 1, 15],
 ];
 
@@ -247,9 +247,9 @@ export function seedDailyTargets(): DailyTargets[] {
 export function seedMonthlyTargets(): MonthlyTargets[] {
   const m = monthFromNow(0);
   return [
-    { empId: "ACV-0009", month: m, meetings: 8, proposals: 5, wonValue: { amount: "6000.00", currency: "USD" } },
-    { empId: "ACV-0012", month: m, meetings: 6, proposals: 4, wonValue: { amount: "5000.00", currency: "USD" } },
-    { empId: "ACV-0014", month: m, meetings: 8, proposals: 6, wonValue: { amount: "8000.00", currency: "USD" } },
+    { empId: "ACV-0009", month: m, meetings: 8, proposals: 5, wonValue: { amount: "1680000.00", currency: "PKR" } },
+    { empId: "ACV-0012", month: m, meetings: 6, proposals: 4, wonValue: { amount: "1400000.00", currency: "PKR" } },
+    { empId: "ACV-0014", month: m, meetings: 8, proposals: 6, wonValue: { amount: "2240000.00", currency: "PKR" } },
   ];
 }
 
@@ -319,8 +319,8 @@ export function seedCommissionRules(): CommissionRule[] {
 
 export function seedCommissionLines(): CommissionLine[] {
   return [
-    { id: "cl_1", dealId: "dl_12", dealNumber: "DL-0012", empId: "ACV-0009", invoiceNumber: "INV-2026-0045", invoicePaidAt: daysFromNow(-2, "14:30"), base: { amount: "2400.00", currency: "USD" }, ratePercent: 5, amount: { amount: "120.00", currency: "USD" }, status: "calculated" },
-    { id: "cl_2", dealId: "dl_4", dealNumber: "DL-0004", empId: "ACV-0009", invoiceNumber: "INV-2026-0031", invoicePaidAt: daysFromNow(-50, "11:00"), base: { amount: "1200.00", currency: "USD" }, ratePercent: 5, amount: { amount: "60.00", currency: "USD" }, status: "sent_to_payroll", approvedBy: "ACV-0003", approvedAt: daysFromNow(-48, "10:00"), payrollMonth: monthFromNow(-1) },
+    { id: "cl_1", dealId: "dl_12", dealNumber: "DL-0012", empId: "ACV-0009", invoiceNumber: "INV-2026-0045", invoicePaidAt: daysFromNow(-2, "14:30"), base: { amount: "672000.00", currency: "PKR" }, ratePercent: 5, amount: { amount: "33600.00", currency: "PKR" }, status: "calculated" },
+    { id: "cl_2", dealId: "dl_4", dealNumber: "DL-0004", empId: "ACV-0009", invoiceNumber: "INV-2026-0031", invoicePaidAt: daysFromNow(-50, "11:00"), base: { amount: "336000.00", currency: "PKR" }, ratePercent: 5, amount: { amount: "16800.00", currency: "PKR" }, status: "sent_to_payroll", approvedBy: "ACV-0003", approvedAt: daysFromNow(-48, "10:00"), payrollMonth: monthFromNow(-1) },
     { id: "cl_3", dealId: "dl_7", dealNumber: "DL-0007", empId: "ACV-0012", invoiceNumber: "INV-2026-0036", invoicePaidAt: daysFromNow(-38, "16:00"), base: { amount: "925000.00", currency: "PKR" }, ratePercent: 5, amount: { amount: "46250.00", currency: "PKR" }, status: "sent_to_payroll", approvedBy: "ACV-0003", approvedAt: daysFromNow(-37, "10:00"), payrollMonth: monthFromNow(-1) },
   ];
 }

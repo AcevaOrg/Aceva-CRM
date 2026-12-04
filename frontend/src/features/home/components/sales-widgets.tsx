@@ -16,7 +16,7 @@ export function PipelineWidget() {
   const s = q.data;
   // Live mode: totals per original currency (never converted); the bars then compare the number of deals, not values.
   const live = !!s?.totals;
-  const barOf = (x: { count: number; valueUsd: number }) => (live ? x.count : x.valueUsd);
+  const barOf = (x: { count: number; valuePkr: number }) => (live ? x.count : x.valuePkr);
   const max = Math.max(1, ...(s?.stages.filter((x) => OPEN_STAGES.includes(x.stage)).map(barOf) ?? [1]));
   const perCurrency = (totals: { amount: string; currency: "USD" | "PKR" }[]) => totals.map((t) => formatMoneyCompact(t)).join(" · ") || "0";
   return (
@@ -30,11 +30,11 @@ export function PipelineWidget() {
           <div className="grid grid-cols-3 gap-3 text-[12px]">
             <div className="rounded-lg bg-muted/50 px-3 py-2">
               <p className="text-muted-foreground">Open ({s.openCount})</p>
-              <p className="text-[16px] font-semibold">{s.totals ? perCurrency(s.totals.open) : <Money value={s.openValueUsd} currency="USD" compact />}</p>
+              <p className="text-[16px] font-semibold">{s.totals ? perCurrency(s.totals.open) : <Money value={s.openValuePkr} currency="PKR" compact />}</p>
             </div>
             <div className="rounded-lg bg-muted/50 px-3 py-2">
               <p className="text-muted-foreground">Won this month ({s.wonThisMonthCount})</p>
-              <p className="text-[16px] font-semibold text-success">{s.totals ? perCurrency(s.totals.wonThisMonth) : <Money value={s.wonThisMonthUsd} currency="USD" compact />}</p>
+              <p className="text-[16px] font-semibold text-success">{s.totals ? perCurrency(s.totals.wonThisMonth) : <Money value={s.wonThisMonthPkr} currency="PKR" compact />}</p>
             </div>
             <div className="rounded-lg bg-muted/50 px-3 py-2">
               <p className="text-muted-foreground">Lost this month</p>

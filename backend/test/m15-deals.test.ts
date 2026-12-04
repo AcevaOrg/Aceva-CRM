@@ -118,10 +118,14 @@ describe('M15.2 deals', () => {
     expect((await newDeal(HIRA, lead.hira2, { nextStepDate: inDays(-1) }).expect(400)).body.code).toBe('next_step_in_past');
     await newDeal(HIRA, lead.hira2, { nextStep: '' }).expect(400);
     await newDeal(HIRA, lead.hira2, { value: '-5' }).expect(400);
+    // sales values are kept in PKR: another currency is refused, and leaving the currency out means PKR
+    await newDeal(HIRA, lead.hira2, { currency: 'USD' }).expect(400);
+    await newDeal(HIRA, lead.hira2, { currency: 'EUR' }).expect(400);
     await newDeal(KAMRAN, lead.hira).expect(403); // not his lead
     await newDeal(OWNER, lead.hira).expect(403); // the CEO / Owner only views
     // the sales manager adds a deal for a team member's lead; the owner is the lead's owner
-    const res = await newDeal(DIRECTOR, lead.hira2, { service: 'mobile_app', value: '1200.00', currency: 'USD' }).expect(201);
+    const res = await newDeal(DIRECTOR, lead.hira2, { service: 'mobile_app', value: '1200.00', currency: undefined }).expect(201);
+    expect(res.body.currency).toBe('PKR');
     expect(res.body.owner.empId).toBe(HIRA);
     keep('b', res.body);
     keep('k', (await newDeal(KAMRAN, lead.kamran, { service: 'ai_automation' }).expect(201)).body);
@@ -141,6 +145,7 @@ describe('M15.2 deals', () => {
     expect(res).toMatchObject({ value: '275000.00', nextStep: 'Call about the scope', version: 2 });
     deal.a.version = 2;
     expect((await as(HIRA).patch(`${API}/sales/deals/${deal.a.id}`).send({ value: '1.00', version: 1 }).expect(409)).body.code).toBe('stale_version');
+    await as(HIRA).patch(`${API}/sales/deals/${deal.a.id}`).send({ currency: 'USD', version: res.version }).expect(400); // sales values are kept in PKR
     await as(KAMRAN).patch(`${API}/sales/deals/${deal.a.id}`).send({ value: '1.00', version: 2 }).expect(403);
     const [log] = await audit('sales.deal.updated', deal.a.number);
     expect(log.details).toMatchObject({ before: { value: '250000.00' }, after: { value: '275000.00' } });
@@ -361,7 +366,7 @@ describe('M15.2 pipeline, reassignment and records', () => {
     const stage = (s: string) => mine.stages.find((x: { stage: string }) => x.stage === s);
     expect(mine.stages.map((s: { stage: string }) => s.stage)).toEqual(['new', 'contacted', 'replied', 'meeting_booked', 'proposal_sent', 'negotiation', 'won', 'lost']);
     expect(stage('won')).toEqual({ stage: 'won', count: 1, totals: [{ currency: 'PKR', value: '275000.00' }] });
-    expect(stage('lost')).toEqual({ stage: 'lost', count: 1, totals: [{ currency: 'USD', value: '1200.00' }] });
+    expect(stage('lost')).toEqual({ stage: 'lost', count: 1, totals: [{ currency: 'PKR', value: '1200.00' }] });
     const team = (await as(DIRECTOR).get(`${API}/sales/deals/summary`).expect(200)).body;
     expect(team.stages.find((x: { stage: string }) => x.stage === 'won').count).toBe(4); // deals a and k, the Director's own (B1) and Kamran's
     expect(team.pendingWonCount).toBe(0);

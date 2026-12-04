@@ -528,10 +528,10 @@ applies. Invoices and payments are Module 9's (one system); full table of routes
 | `GET /billing/payments`, `GET/POST /billing/customers`, `PATCH /billing/customers/:id` | view / `billing.manage` | A client is a Module 9 party with billing details |
 | `GET /billing/recurring`, `POST /billing/recurring/:id/stop {reason}` | view / `billing.manage` | Recurring and rental rules |
 | `GET /billing/subscriptions`, `GET /billing/subscriptions/renewal-events`, `GET /billing/subscriptions/:id` | `subscriptions.view` | Register with status, latest readings, usage flag, costs |
-| `POST /billing/subscriptions`, `PATCH /billing/subscriptions/:id` | `subscriptions.manage` | PATCH: details only (plan, cost, period and renewal date change by a decision) |
+| `POST /billing/subscriptions`, `PATCH /billing/subscriptions/:id` | `subscriptions.manage` | PATCH: details only (plan, cost, period and renewal date change by a decision). Costs are kept in PKR: `currency` may be left out (PKR); any other currency is a 400 |
 | `POST /billing/subscriptions/:id/renewal-decision {decision, note?, nextRenewalDate?, newPlan?, newCost?, newPeriod?}` | `subscriptions.manage` | renewed, changed or cancelled (a note is required) |
 | `POST /billing/subscriptions/:id/usage {readingDate, used, limit?, estimatedCost?}` | `subscriptions.manage` | Typed in; a cost on it is an estimate |
-| `PUT /billing/subscriptions/:id/costs/:month {amount, currency, estimated, billId?, reference?}` | `subscriptions.manage` | Actual only with a bill or provider reference |
+| `PUT /billing/subscriptions/:id/costs/:month {amount, currency?, estimated, billId?, reference?}` | `subscriptions.manage` | Actual only with a bill or provider reference. PKR only (`currency` may be left out; USD is a 400) |
 | `GET/PUT /settings/modules/billing` | view `billing.view`, change `settings.manage` (step-up) | Company details, customer emails, reminder days, default terms and income account |
 
 ## Module 14, part 1: conversations and messages
@@ -693,7 +693,7 @@ A deal is addressed by its id or its number (`DL-YYYY-NNNN`). Every change names
 |---|---|---|
 | `GET /sales/deals?owner&stage&leadId&wonStatus&status(open\|closed\|all)&page` | `sales.own` | Deals you may see in full |
 | `GET /sales/deals/summary` | `sales.own` | Per stage: the count and the totals per currency (no conversion); pending Won requests |
-| `POST /sales/deals {leadId, service, value, currency, expectedClose, nextStep, nextStepDate}` | the lead's owner, or the sales manager for their team | Starts in New. 400 `lead_needs_company`, `next_step_in_past`; 409 `recontact_later` while a lost deal's re-contact date has not come |
+| `POST /sales/deals {leadId, service, value, currency?, expectedClose, nextStep, nextStepDate}` | the lead's owner, or the sales manager for their team | Starts in New. 400 `lead_needs_company`, `next_step_in_past`; 409 `recontact_later` while a lost deal's re-contact date has not come |
 | `GET /sales/deals/:id` | `sales.own` | The deal with its history and the Module 13 handover (`drafted` / `needs_client`), or the restricted view |
 | `PATCH /sales/deals/:id {…, version}` | owner or sales manager | An open deal that is not waiting for Won confirmation (409 `deal_closed`, `won_pending`) |
 | `POST /sales/deals/:id/move {toStage, version, nextStep?, nextStepDate?, lostReason?, note?}` | owner or sales manager | Between open stages, or to Lost. Lost needs a reason from the settings list (400 `unknown_lost_reason`) and gets `recontactAfter` = today + `recontactMonths`. Until both settings are set, 409 `sales_rules_missing`. Never to Won |
@@ -705,8 +705,7 @@ A deal is addressed by its id or its number (`DL-YYYY-NNNN`). Every change names
 **Settings** (`/settings/modules/sales`, changed by `settings.manage` on the live Settings > Sales screen): `lostReasons`
 (empty) and `recontactMonths` (null) until management sets them.
 
-**Currency:** amounts are never converted. The server and the live screens give totals per original currency (PKR and
-USD apart) until management decides the reporting currency and the exchange-rate source.
+**Currency:** sales values are kept in PKR. A new deal or target takes PKR (the currency may be left out; USD or any other is a 400, "Costs and sales values are kept in PKR"). Amounts are never converted: a deal saved in USD before this rule still reads as USD and is totalled apart from PKR (see docs/PKR-ONLY-COSTING.md).
 
 **Final deals:** Won and Lost deals are final. A database trigger keeps their stage, value, outcome and owner. The history
 (`sales_deal_history`) is insert-only.
@@ -880,7 +879,7 @@ Plan section 20 ("Daily targets", "Manual daily log", "Daily sales report", "Sal
 |---|---|---|
 | `GET /sales/targets?month` | own; the team for `sales.team` / `sales.all` | Daily targets in force today (`daily`), a change set for a later day (`dailyNext`), the month's targets (`monthly`), `canEdit` |
 | `PUT /sales/targets/daily {empId, effectiveFrom, leadsAdded?, emailsChecked?, emailsSent?, followUpsDone?}` | the sales manager (`sales.targets`), for someone in their reporting line who holds `sales.own`, never themselves | A new version from `effectiveFrom` (today or later; 400 `target_in_past`). Whole numbers 0 to 10,000; null clears one; a field left out keeps its value. 403 `own_targets`, 400 `not_sales` |
-| `PUT /sales/targets/monthly {empId, month, meetingsBooked?, proposalsSent?, wonValue?: {amount, currency}}` | as above | A new version for a month (this month or later). The deals-won target has an amount and USD or PKR |
+| `PUT /sales/targets/monthly {empId, month, meetingsBooked?, proposalsSent?, wonValue?: {amount, currency}}` | as above | A new version for a month (this month or later). The deals-won target is an amount in PKR (`currency` may be left out; USD is a 400) |
 | `GET /sales/daily-logs/:day?empId` | own; a team member's for `sales.team` / `sales.all` | `{ log }`: the current version, earlier versions, and `locked`; `{ log: null }` when there is none |
 | `PUT /sales/daily-logs/:day {linkedin, whatsapp, fiverr, calls, fieldVisits, note?, version}` | the sales staff, for themselves | Today, or yesterday until its report is built. A new version each time; `version` is the one read (409 `stale_version`); 409 `log_locked` once the report exists (also a database trigger) |
 | `GET /sales/proof-requests?status&empId` | own; the team | Proof requests |
@@ -912,8 +911,8 @@ server or two runs at the same moment change nothing, and later work or a new ta
 sales manager gets one `sales_daily_report` notification per day (Module 12: in the app, by email unless switched off,
 dedupe key `sales_daily_report:<manager>:<day>`).
 
-**Money:** every total is per currency (USD and PKR apart), never converted; there is no exchange rate and no forecast. A
-deals-won target counts only deals in its own currency; the other currency is shown apart.
+**Money:** new deals and targets are PKR. Every total is still per currency, never converted (a deal saved in USD earlier is shown apart from the PKR ones); there is no exchange rate and no forecast. A
+deals-won target counts only deals in PKR.
 
 **Stage moves:** counted only from the stage history, only between consecutive stages (New to Contacted, ..., Negotiation
 to Won); a jump or the stage a deal is in now is never counted.
