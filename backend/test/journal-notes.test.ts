@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { CARD_NUMBER_IN_NOTE_MESSAGE } from '@aceva/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
@@ -187,6 +188,19 @@ describe('a posted entry keeps its note for good', () => {
     const rev = (await t.as(FINANCE).post(`${API}/journal-entries/${id}/reverse`).send({ reason: 'Booked to the wrong account' }).expect(201)).body;
     expect(rev.notes).toBeNull();
     expect((await read(id)).notes).toBe('Note on the original only');
+  });
+});
+
+describe('a note that looks like a card number', () => {
+  it('is refused with a message that says what to do instead (400 with the issue on "notes")', async () => {
+    const res = await create({ notes: 'Customer paid with card 4111 1111 1111 1111' }).expect(400);
+    expect(res.body.issues).toEqual([{ path: 'notes', message: CARD_NUMBER_IN_NOTE_MESSAGE }]);
+    expect(res.body.issues[0].message).toMatch(/last 4 digits/);
+  });
+
+  it('a long reference number that does not pass the card check is accepted as it is', async () => {
+    const r = (await create({ notes: 'Bank reference 4111111111111112' }).expect(201)).body;
+    expect(r.notes).toBe('Bank reference 4111111111111112');
   });
 });
 
