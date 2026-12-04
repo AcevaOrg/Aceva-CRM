@@ -46,6 +46,11 @@ function minuteOfDay(at: Date, pakistan: boolean) {
   return pakistan ? d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60 : d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
 }
 
+/** Minutes from the midnight that starts the Pakistan day `day` to `at`: 1500 for 1:00 AM the morning after (a night shift's work day). */
+function minutesSinceDay(at: Date, day: string) {
+  return (at.getTime() - Date.parse(`${day}T00:00:00+05:00`)) / 60_000;
+}
+
 /** The first working day after today on the demo calendar (mock mode only). */
 function mockNextCheckIn(now: Date, window: CheckInWindow) {
   if (window === "open") return null;
@@ -98,7 +103,7 @@ export function useCheckInState(tickMs = 1000) {
   // When this screen's clock says working hours have just started or ended, ask the server again at once.
   const serverWindow = server?.checkInWindow;
   const localWindow =
-    live && ready && server ? checkInWindow(minuteOfDay(new Date(nowMs), true), server.schedule ? hoursOf(server.schedule) : null, !server.workingDay) : undefined;
+    live && ready && server ? checkInWindow(minutesSinceDay(new Date(nowMs), server.date), server.schedule ? hoursOf(server.schedule) : null, !server.workingDay) : undefined;
   const refetch = today.refetch;
   React.useEffect(() => {
     if (localWindow && serverWindow && localWindow !== serverWindow) void refetch();
@@ -108,7 +113,8 @@ export function useCheckInState(tickMs = 1000) {
   if (ready) {
     const now = new Date(nowMs);
     const day = live ? server!.date : isoDay(now);
-    const minute = minuteOfDay(now, live);
+    // Live: counted from the midnight of the WORK day (the server's date), which is yesterday during the end of a night shift.
+    const minute = live ? minutesSinceDay(now, server!.date) : minuteOfDay(now, false);
     const hours = live ? (server!.schedule ? hoursOf(server!.schedule) : null) : DEFAULT_HOURS;
     const holiday = live ? server!.holiday : (HOLIDAYS.find((h) => h.date === day)?.name ?? null);
     const dayOff = live ? !!hours && !server!.workingDay : !!holiday || !DEFAULT_HOURS.weekdays.includes(now.getDay());
@@ -137,8 +143,8 @@ export function useCheckInState(tickMs = 1000) {
       next,
       checkIn,
       checkOut,
-      inMinute: checkIn ? minuteOfDay(new Date(checkIn), live) : null,
-      outMinute: checkOut ? minuteOfDay(new Date(checkOut), live) : null,
+      inMinute: checkIn ? (live ? minutesSinceDay(new Date(checkIn), day) : minuteOfDay(new Date(checkIn), false)) : null,
+      outMinute: checkOut ? (live ? minutesSinceDay(new Date(checkOut), day) : minuteOfDay(new Date(checkOut), false)) : null,
       workedMinutes: checkIn ? Math.max(0, Math.round(((checkOut ? Date.parse(checkOut) : nowMs) - Date.parse(checkIn)) / 60_000)) : 0,
       lateMinutes: late,
       holiday,

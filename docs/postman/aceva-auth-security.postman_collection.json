@@ -538,6 +538,268 @@
       ]
     },
     {
+      "name": "Website pages and API (anonymous visitor)",
+      "description": "Needs siteUrl (the website) and baseUrl (the API) in the environment. A visitor with no sign-in cookie must not get a signed-in screen, and the API must refuse them (401). Run against a website built for the real system (live mode); the demo website has no sign-in.",
+      "item": [
+        {
+          "name": "Settings screen: anonymous visitor is redirected to sign-in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Redirects are switched off for this request, so this is the website's own answer to a visitor who is not signed in.",
+                  "pm.test('the visitor is sent away (a redirect), not given the page', () => pm.expect(pm.response.code).to.be.oneOf([301, 302, 303, 307, 308]));",
+                  "pm.test('the redirect goes to the sign-in page', () => pm.expect((pm.response.headers.get('Location') || '').split('?')[0].endsWith('/login')).to.be.true);",
+                  "pm.test('the page itself is not in the answer', () => pm.expect(pm.response.text()).to.not.include(\"<title>Settings\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{siteUrl}}/settings",
+              "host": [
+                "{{siteUrl}}"
+              ],
+              "path": [
+                "settings"
+              ]
+            },
+            "description": "A signed-in screen. Before the sign-in check on the website this answered 200 with the page."
+          }
+        },
+        {
+          "name": "Home screen: anonymous visitor is redirected to sign-in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Redirects are switched off for this request, so this is the website's own answer to a visitor who is not signed in.",
+                  "pm.test('the visitor is sent away (a redirect), not given the page', () => pm.expect(pm.response.code).to.be.oneOf([301, 302, 303, 307, 308]));",
+                  "pm.test('the redirect goes to the sign-in page', () => pm.expect((pm.response.headers.get('Location') || '').split('?')[0].endsWith('/login')).to.be.true);",
+                  "pm.test('the page itself is not in the answer', () => pm.expect(pm.response.text()).to.not.include(\"<title>Home\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{siteUrl}}/",
+              "host": [
+                "{{siteUrl}}"
+              ],
+              "path": []
+            },
+            "description": "The address / is the signed-in Home screen, not a public front page."
+          }
+        },
+        {
+          "name": "Tasks screen (a sub-page): anonymous visitor is redirected to sign-in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Redirects are switched off for this request, so this is the website's own answer to a visitor who is not signed in.",
+                  "pm.test('the visitor is sent away (a redirect), not given the page', () => pm.expect(pm.response.code).to.be.oneOf([301, 302, 303, 307, 308]));",
+                  "pm.test('the redirect goes to the sign-in page', () => pm.expect((pm.response.headers.get('Location') || '').split('?')[0].endsWith('/login')).to.be.true);",
+                  "pm.test('the page itself is not in the answer', () => pm.expect(pm.response.text()).to.not.include(\"<title>Tasks\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{siteUrl}}/tasks",
+              "host": [
+                "{{siteUrl}}"
+              ],
+              "path": [
+                "tasks"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Sign-in page is open to everyone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('the sign-in page loads (200)', () => pm.expect(pm.response.code).to.eql(200));",
+                  "pm.test('it is the sign-in page', () => pm.expect(pm.response.text()).to.match(/sign in|log in|Emp-ID/i));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{siteUrl}}/login",
+              "host": [
+                "{{siteUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "An address that is no screen is a plain 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 for an unknown address', () => pm.expect(pm.response.code).to.eql(404));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{siteUrl}}/no-such-page-xyz",
+              "host": [
+                "{{siteUrl}}"
+              ],
+              "path": [
+                "no-such-page-xyz"
+              ]
+            },
+            "description": "Not redirected to sign-in: unknown addresses stay 404."
+          }
+        },
+        {
+          "name": "API: who am I (no cookie) is refused with 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 without a session', () => pm.expect(pm.response.code).to.eql(401));",
+                  "pm.test('no personal data in the answer', () => pm.expect(pm.response.text()).to.not.match(/\"empId\"|\"permissions\"/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "The API is the real judge of a session: no cookie, no data."
+          }
+        },
+        {
+          "name": "API: today's attendance (no cookie) is refused with 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 without a session', () => pm.expect(pm.response.code).to.eql(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/attendance/today",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "attendance",
+                "today"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "API: a made-up session cookie is refused with 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 for a cookie the server never issued', () => pm.expect(pm.response.code).to.eql(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "aceva_session=not-a-real-session-token"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "The website's check only looks for the cookie's presence; the API verifies it."
+          }
+        }
+      ]
+    },
+    {
       "name": "Rate limiting (run last)",
       "item": [
         {
@@ -619,6 +881,10 @@
     {
       "key": "unknownEmpId",
       "value": "ACV-9999"
+    },
+    {
+      "key": "siteUrl",
+      "value": "http://localhost:3000"
     }
   ]
 }

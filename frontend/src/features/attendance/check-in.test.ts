@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { joinClock, splitClock } from "@/components/ui/time-value";
 import { formatClock, formatHour, formatTime, formatTimeWithSeconds, toClockValue } from "@/lib/dates";
-import { canCheckInNow, checkInMessage, checkInPhase, checkInWindow, DEFAULT_HOURS, nextCheckInLabel, weekdaysLabel } from "./logic";
+import { canCheckInNow, checkInMessage, checkInPhase, checkInWindow, DEFAULT_HOURS, endLabel, hoursLabel, hoursOf, minuteLabel, nextCheckInLabel, onTimeUntilLabel, runsPastMidnight, weekdaysLabel } from "./logic";
 
 /** The formatters join the time and AM / PM with a space that does not break; compare with a plain one. */
 const plain = (s: string) => s.replace(/ /g, " ");
@@ -81,5 +81,48 @@ describe("check-in is offered only inside working hours", () => {
   it("names the working days", () => {
     expect(weekdaysLabel([1, 2, 3, 4, 5])).toBe("Monday to Friday");
     expect(weekdaysLabel([6, 1, 3])).toBe("Mon, Wed, Sat");
+  });
+});
+
+describe("working hours that run past midnight (7:00 PM to 2:00 AM)", () => {
+  const night = hoursOf({ start: "19:00", end: "02:00", endsNextDay: true, graceMinutes: 15, workingWeekdays: [1, 2, 3, 4, 5] });
+
+  it("reads the server's schedule as 1140 to 1560 minutes after the midnight the shift starts on", () => {
+    expect([night.start, night.end]).toEqual([1140, 1560]);
+    expect(runsPastMidnight(night)).toBe(true);
+    expect(runsPastMidnight(DEFAULT_HOURS)).toBe(false);
+    // An API that does not send the flag yet: an end that is not after the start is the next morning.
+    expect(hoursOf({ start: "19:00", end: "02:00", graceMinutes: 15, workingWeekdays: [1] }).end).toBe(1560);
+    expect(hoursOf({ start: "09:00", end: "18:00", graceMinutes: 15, workingWeekdays: [1] }).end).toBe(1080);
+  });
+
+  it("writes the hours in words, with the end on a 12-hour clock", () => {
+    expect(plain(minuteLabel(1560))).toBe("2:00 AM");
+    expect(plain(endLabel(night))).toBe("2:00 AM");
+    expect(plain(hoursLabel(night))).toBe("7:00 PM to 2:00 AM the next morning");
+    expect(plain(hoursLabel(DEFAULT_HOURS))).toBe("9:00 AM to 6:00 PM");
+    expect(plain(onTimeUntilLabel(night))).toBe("7:15 PM");
+  });
+
+  it("is open from the start, also after midnight, up to the end", () => {
+    expect(checkInWindow(18 * 60 + 59, night, false)).toBe("before_hours");
+    expect(checkInWindow(19 * 60, night, false)).toBe("open");
+    expect(checkInWindow(24 * 60 + 60, night, false)).toBe("open"); // 1:00 AM on the morning after
+    expect(checkInWindow(26 * 60 - 1, night, false)).toBe("open");
+    expect(checkInWindow(26 * 60, night, false)).toBe("after_hours");
+  });
+
+  it("is late counted from the evening, also after midnight", () => {
+    const base = { window: "open" as const, hours: night, checkedIn: false, checkedOut: false, allowedHere: true, serverAllows: true };
+    expect(checkInPhase({ ...base, minute: 19 * 60 + 15 })).toBe("on_time");
+    expect(checkInPhase({ ...base, minute: 19 * 60 + 16 })).toBe("late");
+    expect(checkInPhase({ ...base, minute: 24 * 60 + 60 })).toBe("late");
+  });
+
+  it("the card's words use the next morning's clock time", () => {
+    const m = checkInMessage("late", { minute: 25 * 60, hours: night, today: "2026-12-01", next: null });
+    expect(plain(m.detail)).toBe("It will be marked late: on time ended at 7:15 PM. Check-in closes at 2:00 AM.");
+    const working = checkInMessage("working", { minute: 25 * 60, hours: night, today: "2026-12-01", next: null, checkIn: pk("19:10:00") });
+    expect(plain(working.detail)).toContain("Check out before 2:00 AM");
   });
 });

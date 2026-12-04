@@ -66,7 +66,11 @@ export function lateMinutes(checkIn: string | Date, s: WorkSchedule = DEFAULT_SC
 }
 
 /** "09:15" for minutes after midnight. */
-const clockOfMinute = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+// Past midnight it wraps: 1560 is "02:00", the morning after.
+const clockOfMinute = (minute: number) => {
+  const m = ((minute % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
 
 /** "09:15" for the schedule. */
 export function graceEndLabel(s: WorkSchedule = DEFAULT_SCHEDULE) {
@@ -75,7 +79,10 @@ export function graceEndLabel(s: WorkSchedule = DEFAULT_SCHEDULE) {
 
 /* ---------- Check-in: only inside working hours ---------- */
 
-/** One working day's hours, in minutes after midnight. */
+/**
+ * One working day's hours, in minutes after the midnight of the day the shift STARTS. `end` is more than 1440 when the shift runs
+ * past midnight: 7:00 PM to 2:00 AM is start 1140, end 1560. A shift belongs to the day it starts.
+ */
 export interface WorkHours {
   start: number;
   end: number;
@@ -92,16 +99,25 @@ export const DEFAULT_HOURS: WorkHours = {
 };
 
 /** The server's schedule ('HH:MM' texts) as minutes. */
-export function hoursOf(s: { start: string; end: string; graceMinutes: number; workingWeekdays: number[] }): WorkHours {
+export function hoursOf(s: { start: string; end: string; endsNextDay?: boolean; graceMinutes: number; workingWeekdays: number[] }): WorkHours {
   const minute = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
-  return { start: minute(s.start), end: minute(s.end), graceMinutes: s.graceMinutes, weekdays: s.workingWeekdays };
+  const start = minute(s.start);
+  const end = minute(s.end);
+  // An older API sends no flag: an end that is not after the start is the next morning.
+  const nextDay = s.endsNextDay ?? end <= start;
+  return { start, end: nextDay ? end + 1440 : end, graceMinutes: s.graceMinutes, weekdays: s.workingWeekdays };
 }
+
+/** Does the shift run past midnight? */
+export const runsPastMidnight = (h: Pick<WorkHours, "end">) => h.end > 1440;
 
 /** "9:00 AM" for minutes after midnight. */
 export const minuteLabel = (minute: number) => formatClock(clockOfMinute(Math.floor(minute)));
 export const startLabel = (h: WorkHours) => minuteLabel(h.start);
 export const endLabel = (h: WorkHours) => minuteLabel(h.end);
 export const onTimeUntilLabel = (h: WorkHours) => minuteLabel(h.start + h.graceMinutes);
+/** "9:00 AM to 6:00 PM", or "7:00 PM to 2:00 AM the next morning". */
+export const hoursLabel = (h: WorkHours) => `${startLabel(h)} to ${endLabel(h)}${runsPastMidnight(h) ? " the next morning" : ""}`;
 
 const WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -114,7 +130,10 @@ export function weekdaysLabel(weekdays: number[]) {
   return days.map((d) => WEEKDAY_NAMES[d - 1].slice(0, 3)).join(", ");
 }
 
-/** The same rule as the server (attendance-rules.ts, checkInWindowAt): from the start up to, not including, the end. */
+/**
+ * The same rule as the server (attendance-rules.ts, checkInWindowAt and shiftNow): from the start up to, not including, the end.
+ * `minute` counts from the midnight of the work day, so 1:00 AM on the night of a 7 PM shift is 1500 (the server's `date` says which day).
+ */
 export function checkInWindow(minute: number, hours: Pick<WorkHours, "start" | "end"> | null, dayOff: boolean): CheckInWindow {
   if (!hours) return "open";
   if (dayOff) return "day_off";

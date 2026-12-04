@@ -31,6 +31,9 @@ const DAYS = [
   { iso: 5, label: "Fri" }, { iso: 6, label: "Sat" }, { iso: 7, label: "Sun" },
 ];
 
+/** "9:00 AM to 6:00 PM", or "7:00 PM to 2:00 AM the next morning" for a shift that runs past midnight. */
+const shiftText = (s: { start: string; end: string; endsNextDay: boolean }) => `${formatClock(s.start)} to ${formatClock(s.end)}${s.endsNextDay ? " the next morning" : ""}`;
+
 function Row({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="grid gap-2 border-b border-dashed border-border pb-4 last:border-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] sm:items-center sm:gap-6">
@@ -88,6 +91,9 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
   const [net, setNet] = React.useState({ officeCode: "off-khi", cidr: "", label: "" });
   const q = { data };
   const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
+  // An end earlier than the start is a shift that runs past midnight (7:00 PM to 2:00 AM); only the same time makes no sense.
+  const sameTime = draft.start === draft.end;
+  const pastMidnight = draft.end < draft.start;
 
   return (
     <div className="grid gap-5">
@@ -96,7 +102,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
           <Row label="In force today" hint="Past days keep the schedule they had; a change starts on a day you choose.">
             {current ? (
               <p className="text-[13px]">
-                {current.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {formatClock(current.start)} to {formatClock(current.end)} · {current.graceMinutes} min grace (on time until{" "}
+                {current.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(current)} · {current.graceMinutes} min grace (on time until{" "}
                 <span className="font-medium tabular">{formatClock(current.graceEnd)}</span>) · since {formatDate(current.effectiveFrom)}
                 {current.officeOnlyCheckIn && <Badge tone="warning" className="ml-2">Office-only check-in</Badge>}
               </p>
@@ -109,7 +115,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               <ul className="text-[13px]">
                 {q.data.upcoming.map((s) => (
                   <li key={s.id}>
-                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {formatClock(s.start)} to {formatClock(s.end)} · {s.graceMinutes} min grace
+                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(s)} · {s.graceMinutes} min grace
                   </li>
                 ))}
               </ul>
@@ -134,7 +140,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               })}
             </div>
           </Row>
-          <Row label="Working hours (Pakistan time)" hint="Check-in is possible only between these times on working days. Checking in after the start time plus the grace period is marked late. At the end of hours a day without check-out is closed as “missed check-out”.">
+          <Row label="Working hours (Pakistan time)" hint="Check-in is possible only between these times on working days. Checking in after the start time plus the grace period is marked late. At the end of hours a day without check-out is closed as “missed check-out”. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM.">
             <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
               <span>Start</span>
               <TimeField aria-label="Start time" value={draft.start} disabled={!can} onChange={(start) => set({ start })} />
@@ -143,6 +149,16 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               <span>Grace</span>
               <NumberInput value={draft.graceMinutes} onChange={(n) => set({ graceMinutes: n })} suffix="min" disabled={!can} className="w-36 text-foreground" />
             </div>
+            {sameTime && (
+              <p role="alert" className="mt-2 text-[12px] text-destructive">
+                The start and the end cannot be the same time.
+              </p>
+            )}
+            {pastMidnight && (
+              <p className="mt-2 text-[12px] text-muted-foreground">
+                This shift ends the next morning at {formatClock(draft.end)}. It belongs to the day it starts: a check-in at 1:00 AM on Tuesday counts for Monday&apos;s shift, and Friday&apos;s shift may end on Saturday morning.
+              </p>
+            )}
           </Row>
           <Row label="Office-only check-in" hint="Office staff can check in only from their office network. An office without networks (Remote) is not restricted.">
             <Switch checked={draft.officeOnlyCheckIn} disabled={!can} onCheckedChange={(v) => set({ officeOnlyCheckIn: v })} aria-label="Office-only check-in" />
@@ -154,7 +170,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
         {can && (
           <CardFooter className="justify-end">
             <Button
-              disabled={!draft.workingWeekdays.length}
+              disabled={!draft.workingWeekdays.length || sameTime}
               onClick={() => void save("Save working days and hours", (reason) => api.newSchedule({ ...draft, reason }))}
             >
               <Save /> Save as a new schedule

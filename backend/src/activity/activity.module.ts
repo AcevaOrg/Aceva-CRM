@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { ActionRecorderInterceptor } from './action-recorder.interceptor';
 import { ActivityAlertsService } from './activity-alerts.service';
+import { ActivityClockGate } from './activity-clock-gate.service';
 import { ActivityConsumers } from './activity-consumers.service';
 import { ActivityControlsService } from './activity-controls.service';
 import { ActivityControlsController, ActivityController } from './activity.controller';
@@ -21,6 +22,7 @@ import { BlockedAttemptFilter } from './blocked-attempt.filter';
 @Module({
   controllers: [ActivityController, ActivityControlsController],
   providers: [
+    ActivityClockGate,
     ActivityRecorder,
     ActivityService,
     ActivityAlertsService,

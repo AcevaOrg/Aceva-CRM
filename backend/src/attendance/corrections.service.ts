@@ -7,11 +7,11 @@ import { HierarchyCache } from '../access/hierarchy.service';
 import { PermissionService } from '../access/permission.service';
 import { Clock } from '../common/clock';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
-import { dayOf, dbDate, monthOf, pkDate, pkInstant, pkMinuteOfDay } from '../common/pakistan-time';
+import { dayOf, dbDate, monthOf, pkDate, pkInstant, pkMinutesSince } from '../common/pakistan-time';
 import { OutboxService } from '../events/outbox.service';
 import type { AttendanceCorrection, Employee, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { lateMinutesFor, minuteOf } from './attendance-rules';
+import { lateMinutesFor, minuteOf, minuteOnShift } from './attendance-rules';
 import { badRequest, conflict, forbidden, notFound, periodLocked } from './errors';
 import { RoutingHelper } from './routing.helper';
 import { WorkCalendarService } from './work-calendar.service';
@@ -122,8 +122,10 @@ export class CorrectionsService {
       throw badRequest('not_employed', 'You did not work here on that day');
     }
     if (await this.calendar.isMonthLocked(monthOf(dto.date))) throw periodLocked(monthOf(dto.date));
-    const requestedIn = dto.checkIn ? pkInstant(dto.date, minuteOf(dto.checkIn)) : null;
-    const requestedOut = dto.checkOut ? pkInstant(dto.date, minuteOf(dto.checkOut)) : null;
+    // On a night shift (7 PM to 2 AM) a time before the start, such as 1:30 AM, is the morning after the work day.
+    const shift = await this.calendar.scheduleOn(dto.date);
+    const requestedIn = dto.checkIn ? pkInstant(dto.date, minuteOnShift(minuteOf(dto.checkIn), shift)) : null;
+    const requestedOut = dto.checkOut ? pkInstant(dto.date, minuteOnShift(minuteOf(dto.checkOut), shift)) : null;
     if ((requestedIn && requestedIn > now) || (requestedOut && requestedOut > now)) throw badRequest('future_time', 'A requested time cannot be later than now');
 
     const record = await this.prisma.attendanceRecord.findUnique({ where: { employeeId_workDate: { employeeId: actor.id, workDate: dbDate(dto.date) } } });
@@ -197,7 +199,7 @@ export class CorrectionsService {
         const effectiveIn = correctedIn ?? record?.checkInAt ?? null;
         const effectiveOut = correctedOut ?? record?.checkOutAt ?? null;
         if (effectiveIn && effectiveOut && effectiveOut < effectiveIn) throw conflict('invalid_times', 'With this correction the check-out would be before the check-in');
-        const late = effectiveIn && schedule ? lateMinutesFor(pkMinuteOfDay(effectiveIn), schedule, slice.isWorkingDay(date)) : 0;
+        const late = effectiveIn && schedule ? lateMinutesFor(pkMinutesSince(date, effectiveIn), schedule, slice.isWorkingDay(date)) : 0;
         let recordId: string;
         if (record) {
           await tx.attendanceRecord.update({ where: { id: record.id }, data: { correctedCheckInAt: correctedIn, correctedCheckOutAt: correctedOut, lateMinutes: late, updatedBy: actor.id } });

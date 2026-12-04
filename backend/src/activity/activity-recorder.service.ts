@@ -5,6 +5,7 @@ import { CityLocator } from '../common/city-locator';
 import { OutboxService } from '../events/outbox.service';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ActivityClockGate } from './activity-clock-gate.service';
 import { deviceLabel } from './rules/activity-classify';
 import { flagFor } from './rules/alert-rules';
 
@@ -77,6 +78,11 @@ const cut = (value: string | null | undefined, max: number): string | null => (v
  * can be lost. The audit log (written inside the request's own transaction) stays the legal record of every change.
  * A normal shutdown writes the buffer first.
  *
+ * Only activity from between the person's check-in and check-out is written (ActivityClockGate, switched by
+ * ACTIVITY_ONLY_WHEN_CHECKED_IN): the buffer is checked just before it is written, against the time each record is about.
+ * Sign-ins, refused attempts, salary views, exports and security changes are written whatever the time. write() is not
+ * checked: it carries the sign-in events and the connected tools' records, which are all of that kind.
+ *
  * Other modules usually never call this: the action recorder (a global interceptor) records their requests. Call
  * record() for things that happen outside a request, or inject it to record something the route cannot describe.
  * Tests call flush() to write the buffer at once.
@@ -93,6 +99,7 @@ export class ActivityRecorder implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly cities: CityLocator,
+    private readonly gate: ActivityClockGate,
   ) {}
 
   onModuleInit(): void {
@@ -152,10 +159,13 @@ export class ActivityRecorder implements OnModuleInit, OnModuleDestroy {
     const events = this.events.splice(0);
     const beats = this.beats.splice(0);
     if (!events.length && !beats.length) return 0;
+    let allowed: { events: Prepared[]; beats: PreparedBeat[] } | null = null;
     try {
-      const completed = await this.complete(events);
-      await this.prisma.$transaction((tx) => this.insert(tx, completed, beats));
-      return events.length + beats.length;
+      // Only what happened between check-in and check-out is written (and what is always kept: sign-ins, refused attempts...).
+      allowed = await this.gate.apply(events, beats);
+      const completed = await this.complete(allowed.events);
+      await this.prisma.$transaction((tx) => this.insert(tx, completed, allowed!.beats));
+      return allowed.events.length + allowed.beats.length;
     } catch (error) {
       if (!(await this.databaseReachable())) {
         // Keep everything for the next try, in the same order.
@@ -164,7 +174,14 @@ export class ActivityRecorder implements OnModuleInit, OnModuleDestroy {
         this.logger.warn(`Activity records kept for later, the database is not reachable: ${(error as Error).message}`);
         return 0;
       }
-      return this.writeOneByOne(events, beats);
+      if (!allowed) {
+        // The check-in times could not be read. Never write the records unchecked: keep them for the next try (a record
+        // that keeps failing is dropped after MAX_FAILURES tries, like one the database refuses).
+        this.events.unshift(...events.filter((e) => this.countFailure(e, error as Error)));
+        this.beats.unshift(...beats.filter((b) => this.countFailure(b, error as Error)));
+        return 0;
+      }
+      return this.writeOneByOne(allowed.events, allowed.beats);
     }
   }
 

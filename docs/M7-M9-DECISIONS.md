@@ -66,7 +66,7 @@ setting or a single place in the code.
 | Cancelling approved leave | Only the requester, and only before its first day (D8) |
 | Past dates | Leave may start no earlier than the 1st of the current month, and never touch a locked month |
 | Balance | Calendar leave year; remaining = entitlement - approved - pending; a request stays inside one year |
-| Check-in hours | Changed on 1 December 2026: check-in is accepted only on a working day, from the start of working hours up to (not including) the end, in Pakistan time. Before the start, from the end on, at weekends and on public holidays it is refused. Check-out is not limited. With no work schedule set, nothing is limited. A correction approved by the routed approver can still record any time |
+| Check-in hours | Changed on 1 December 2026: check-in is accepted only on a working day, from the start of working hours up to (not including) the end, in Pakistan time. Before the start, from the end on, at weekends and on public holidays it is refused. Check-out is not limited. With no work schedule set, nothing is limited. A correction approved by the routed approver can still record any time. Updated 4 December 2026: working hours may run past midnight (7 PM to 2 AM): a shift belongs to the day it starts, see docs/OVERNIGHT-WORKING-HOURS.md |
 | Absent | Only working days before today without check-in or approved leave. A weekend or holiday check-in recorded before the hours rule is shown but does not count as present |
 | Missed check-out | Closed by the job at the end of hours; a missed check-out later fixed by an approved correction is no longer counted |
 | Entitlements | Set only for people below the setter, never for oneself |

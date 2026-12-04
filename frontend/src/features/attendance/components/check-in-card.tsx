@@ -14,7 +14,7 @@ import { formatTime, formatWeekdayLong } from "@/lib/dates";
 import { minutesToHours } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCheckInState, type CheckInState } from "../check-in-state";
-import { canCheckInNow, endLabel, onTimeUntilLabel, startLabel, type CheckInPhase, type WorkHours } from "../logic";
+import { canCheckInNow, endLabel, hoursLabel, onTimeUntilLabel, runsPastMidnight, startLabel, type CheckInPhase, type WorkHours } from "../logic";
 
 interface Look {
   icon: LucideIcon;
@@ -40,7 +40,7 @@ function DayBar({ state, hours }: { state: CheckInState; hours: WorkHours }) {
   const at = (minute: number) => Math.max(0, Math.min(100, ((minute - hours.start) / span) * 100));
   const workedTo = state.outMinute ?? state.minute;
   const showNow = !state.checkOut && state.minute >= hours.start && state.minute <= hours.end;
-  const label = `Working day from ${startLabel(hours)} to ${endLabel(hours)}. On time until ${onTimeUntilLabel(hours)}.`;
+  const label = `Working day from ${hoursLabel(hours)}. On time until ${onTimeUntilLabel(hours)}.`;
   return (
     <div className="grid gap-1.5">
       <div className="relative h-2.5" role="img" aria-label={label}>
@@ -59,7 +59,7 @@ function DayBar({ state, hours }: { state: CheckInState; hours: WorkHours }) {
           {startLabel(hours)} <span className="font-normal text-muted-foreground">start</span>
         </span>
         <span className="text-right">
-          {endLabel(hours)} <span className="font-normal text-muted-foreground">end</span>
+          {endLabel(hours)} <span className="font-normal text-muted-foreground">{runsPastMidnight(hours) ? "end, next morning" : "end"}</span>
         </span>
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground" aria-label="Bar key">
@@ -178,7 +178,7 @@ export function CheckInCard({ compact, className }: { compact?: boolean; classNa
                 </Button>
                 {hours && (
                   <p className="text-center text-[11.5px] text-muted-foreground">
-                    Check-in hours: {startLabel(hours)} to {endLabel(hours)}
+                    Check-in hours: {hoursLabel(hours)}
                   </p>
                 )}
               </>

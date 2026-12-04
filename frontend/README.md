@@ -27,6 +27,8 @@ npm run dev          # http://localhost:3000
 | `NEXT_PUBLIC_API_URL` | `/api/v1` | Base URL of the API in live mode |
 | `NEXT_PUBLIC_ENABLE_PHASE2` | `true` | Show the Sales zone and Integrations (M15, M16) |
 
+**Sign-in check on the server (`src/proxy.ts`).** In live mode with the API on the website's own address (`NEXT_PUBLIC_API_URL=/api/v1`, as on the server), a visitor with no `aceva_session` cookie who asks for a signed-in screen is redirected (307) to `/login` before anything is rendered. It only checks that the cookie is there; the API judges the session. It is off in the demo and when `NEXT_PUBLIC_API_URL` is another address (its cookie would never reach the website). Both values are fixed in at build time. When adding a folder under `src/app/(app)`, add it to the matcher in `src/proxy.ts`: a test fails until you do.
+
 ## Demo personas (mock mode)
 
 The login page lists every persona; one click signs in. The CEO / Founder / Owner, Director, CTO and Finance also see the 2FA screen (any 6 digits).
