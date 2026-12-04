@@ -108,7 +108,7 @@ export function ScheduleSection() {
               })}
             </div>
           </SettingRow>
-          <SettingRow label="Working hours" hint="Check-in is possible only between these times. After the start time plus the grace period it is marked late.">
+          <SettingRow label="Working hours" hint="Check-in is possible only between these times. After the start time plus the grace period it is marked late. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM.">
             <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
               <span>Start</span>
               <TimeField aria-label="Start time" value={d.startTime} disabled={!can} onChange={(startTime) => set({ startTime })} />

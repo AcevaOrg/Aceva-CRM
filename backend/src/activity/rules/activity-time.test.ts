@@ -228,6 +228,52 @@ describe('active and idle time', () => {
   });
 });
 
+describe('active and idle time between check-in and check-out', () => {
+  const now = pk('20:00');
+  // Signed in 8:30 AM to 6:30 PM, used all the time; checked in 9:00 AM, checked out 6:00 PM.
+  const s = session('a', pk('08:30'), pk('18:30'));
+  const signals = beats('a', pk('08:30'), pk('18:30'));
+  const onClock = [{ from: pk('09:00'), to: pk('18:00') }];
+
+  it('counts every minute signed in when no check-in rule is given', () => {
+    expect(computeDayActivity({ sessions: [s], signals, now, ...window() })).toMatchObject({ activeMinutes: 600, idleMinutes: 0 });
+  });
+
+  it('counts only the minutes between check-in and check-out, and keeps the first login and last logout', () => {
+    const day = computeDayActivity({ sessions: [s], signals, now, ...window(), onClock });
+    expect(day).toMatchObject({ activeMinutes: 540, idleMinutes: 0, sessions: 1 });
+    expect(day.firstLoginAt?.toISOString()).toBe(pk('08:30').toISOString());
+    expect(day.lastLogoutAt?.toISOString()).toBe(pk('18:30').toISOString());
+    expect(day.segments).toEqual([{ from: pk('09:00'), to: pk('18:00'), state: 'active' }]);
+  });
+
+  it('a long quiet stretch before check-in and after check-out is not idle time', () => {
+    // Signed in all day, but the signals (kept only while checked in) exist only from 9:00 AM to 6:00 PM.
+    const gated = beats('a', pk('09:00'), pk('18:00'));
+    const without = computeDayActivity({ sessions: [s], signals: gated, now, ...window() });
+    expect(without.idleMinutes).toBeGreaterThan(0);
+    const day = computeDayActivity({ sessions: [s], signals: gated, now, ...window(), onClock });
+    expect(day).toMatchObject({ activeMinutes: 540, idleMinutes: 0, idleSpans: [] });
+  });
+
+  it('a person who never checked in has no counted time at all (an empty list is not the same as no rule)', () => {
+    expect(computeDayActivity({ sessions: [s], signals, now, ...window(), onClock: [] })).toMatchObject({ activeMinutes: 0, idleMinutes: 0, segments: [], sessions: 1 });
+  });
+
+  it('idle time inside the work hours still counts as idle', () => {
+    const quiet = beats('a', pk('08:30'), pk('18:30'), between(pk('12:00'), pk('12:30')));
+    expect(computeDayActivity({ sessions: [s], signals: quiet, now, ...window(), onClock })).toMatchObject({ activeMinutes: 510, idleMinutes: 30 });
+  });
+
+  it('a night shift is cut at midnight like any day: the evening counts on its day, the morning on the next', () => {
+    const night = session('n', pk('18:50'), pk('02:10', NEXT), 'user');
+    const nightSignals = beats('n', pk('18:50'), pk('02:10', NEXT));
+    const span = [{ from: pk('19:00'), to: pk('02:00', NEXT) }];
+    expect(computeDayActivity({ sessions: [night], signals: nightSignals, now: pk('08:00', NEXT), ...window(), onClock: span })).toMatchObject({ activeMinutes: 300, idleMinutes: 0 }); // 7 PM to midnight
+    expect(computeDayActivity({ sessions: [night], signals: nightSignals, now: pk('08:00', NEXT), ...window(NEXT), onClock: span })).toMatchObject({ activeMinutes: 120, idleMinutes: 0 }); // midnight to 2 AM
+  });
+});
+
 describe('session end and the online state', () => {
   it('a live session ends (for time accounting) at its last signal', () => {
     const s = session('a', pk('09:00'), null, null, pk('09:20'));

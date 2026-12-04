@@ -1,3 +1,5 @@
+import { minuteOnTheClock, type ClockSpan } from './on-the-clock';
+
 /**
  * Active and idle time (plan section 8, "How it works"). Pure functions: no Nest, no database.
  *
@@ -173,6 +175,12 @@ export function computeDayActivity(input: {
   dayEnd: Date;
   now: Date;
   idleAfterMinutes?: number;
+  /**
+   * The person's time between check-in and check-out. When given (even empty), only minutes inside it count as active or idle:
+   * the time signed in before check-in or after check-out is not work time. The 5-minute rule is still judged on the whole
+   * stretch first. First login and last logout stay what they were: sign-ins are always recorded. Left out: every minute counts.
+   */
+  onClock?: readonly ClockSpan[] | null;
 }): DayActivity {
   const { sessions, signals, dayStart, dayEnd, now } = input;
   const dayFrom = dayStart.getTime();
@@ -189,7 +197,8 @@ export function computeDayActivity(input: {
     input.idleAfterMinutes ?? IDLE_AFTER_MINUTES,
   );
 
-  const inDay = [...state.entries()].filter(([m]) => m >= dayFrom && m < dayTo).sort((a, b) => a[0] - b[0]);
+  const { onClock } = input;
+  const inDay = [...state.entries()].filter(([m]) => m >= dayFrom && m < dayTo && (!onClock || minuteOnTheClock(m, onClock))).sort((a, b) => a[0] - b[0]);
   const segments: Segment[] = [];
   for (const [m, st] of inDay) {
     const prev = segments[segments.length - 1];

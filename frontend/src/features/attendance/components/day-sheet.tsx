@@ -18,20 +18,23 @@ import { TimeField } from "@/components/ui/time-field";
 import { formatDate, formatTime, formatWeekdayLong, isoDay, toClockValue } from "@/lib/dates";
 import { useCorrections, useRequestCorrection } from "../hooks";
 import { isLive } from "@/lib/api/http";
-import { correctionApprover, DAY_STATUS, minutesBetween } from "../logic";
+import { useWorkHours } from "../check-in-state";
+import { correctionApprover, DAY_STATUS, minutesBetween, runsPastMidnight } from "../logic";
 import type { AttendanceDay } from "../types";
 import { CorrectionCompare, CORRECTION_STATUS } from "./corrections-panel";
 
-const schema = z
-  .object({
-    checkIn: z.string(),
-    checkOut: z.string(),
-    reason: z.string().trim().min(10, "Explain what happened in at least 10 characters."),
-  })
-  .refine((v) => v.checkIn || v.checkOut, { message: "Enter the correct check-in or check-out time.", path: ["checkIn"] })
-  .refine((v) => !v.checkIn || !v.checkOut || v.checkIn < v.checkOut, { message: "Check-out must be after check-in.", path: ["checkOut"] });
+/** On a night shift (7:00 PM to 2:00 AM) the check-out, 1:30 AM, is the morning after: it may look earlier than the check-in. */
+const makeSchema = (nightShift: boolean) =>
+  z
+    .object({
+      checkIn: z.string(),
+      checkOut: z.string(),
+      reason: z.string().trim().min(10, "Explain what happened in at least 10 characters."),
+    })
+    .refine((v) => v.checkIn || v.checkOut, { message: "Enter the correct check-in or check-out time.", path: ["checkIn"] })
+    .refine((v) => nightShift || !v.checkIn || !v.checkOut || v.checkIn < v.checkOut, { message: "Check-out must be after check-in.", path: ["checkOut"] });
 
-type FormValues = z.infer<typeof schema>;
+type FormValues = z.infer<ReturnType<typeof makeSchema>>;
 
 const toClock = (iso?: string) => (iso ? toClockValue(iso) : "");
 
@@ -57,6 +60,8 @@ export function DaySheet({ day, onClose }: { day: AttendanceDay | null; onClose:
   const correctable = !!day && isPast && !["holiday", "leave", "weekend", "future"].includes(day.status) && existing?.status !== "pending";
   const canCorrect = correctable && (live || !!approver);
 
+  const hours = useWorkHours();
+  const schema = React.useMemo(() => makeSchema(!!hours && runsPastMidnight(hours)), [hours]);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), values: { checkIn: toClock(day?.checkIn), checkOut: toClock(day?.checkOut), reason: "" } });
 
   const submit = form.handleSubmit(async (v) => {

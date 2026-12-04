@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   correctionRequestSchema, leaveRequestSchema, leaveTypeRequestSchema, officeNetworkRequestSchema, workScheduleRequestSchema,
 } from '@aceva/contracts';
-import { clockLabel } from '../common/pakistan-time';
-import { averageClock, checkInAllowedFrom, checkInWindowAt, clockOf, ipInCidr, ipv4ToNumber, lateMinutesFor, leaveDaysFor, leaveYearOf, minuteOf } from './attendance-rules';
+import { clockLabel, pkInstant, pkMinutesSince } from '../common/pakistan-time';
+import { averageClock, checkInAllowedFrom, checkInWindowAt, clockOf, ipInCidr, ipv4ToNumber, isOvernight, lateMinutesFor, leaveDaysFor, leaveYearOf, minuteOf, minuteOnShift, shiftNow } from './attendance-rules';
 
 const schedule = { startMinute: 9 * 60, graceMinutes: 15 };
 
@@ -46,6 +46,76 @@ describe('M7 rules: check-in only inside working hours', () => {
   });
 });
 
+describe('overnight working hours (7 PM to 2 AM): the rules', () => {
+  const night = { startMinute: 19 * 60, endMinute: 26 * 60, graceMinutes: 15 }; // 1140 to 1560
+  const day = { startMinute: 9 * 60, endMinute: 18 * 60, graceMinutes: 15 };
+  const working = (schedule: typeof night | null) => ({ schedule, working: true });
+  const off = (schedule: typeof night | null) => ({ schedule, working: false });
+
+  it('knows which shifts run past midnight', () => {
+    expect(isOvernight(night)).toBe(true);
+    expect(isOvernight(day)).toBe(false);
+    expect(isOvernight({ endMinute: 24 * 60 })).toBe(false); // ending exactly at midnight is still the same day
+  });
+
+  it('shows past-midnight times as clock times', () => {
+    expect(clockOf(1560)).toBe('02:00');
+    expect(clockOf(1140)).toBe('19:00');
+    expect(clockOf(1440)).toBe('00:00');
+    expect(clockLabel(1560)).toBe('2:00 AM');
+  });
+
+  it('is open from the start until midnight on the day the shift starts', () => {
+    expect(checkInWindowAt(19 * 60 - 1, night, true)).toBe('before_hours'); // 6:59 PM
+    expect(checkInWindowAt(19 * 60, night, true)).toBe('open');
+    expect(checkInWindowAt(23 * 60 + 59, night, true)).toBe('open');
+    expect(checkInWindowAt(10 * 60, night, true)).toBe('before_hours');
+    expect(checkInWindowAt(19 * 60, night, false)).toBe('day_off');
+  });
+
+  it('after midnight, belongs to the shift that started the day before until its end', () => {
+    const at = (h: number, m = 0, yesterday = working(night), today = working(night)) => shiftNow(h * 60 + m, today, yesterday);
+    expect(at(0, 0)).toEqual({ dayOffset: -1, window: 'open' }); // 12:00 AM
+    expect(at(1, 30)).toEqual({ dayOffset: -1, window: 'open' });
+    expect(at(1, 59)).toEqual({ dayOffset: -1, window: 'open' });
+    expect(at(2, 0)).toEqual({ dayOffset: 0, window: 'before_hours' }); // the night shift ended at 2:00 AM
+    expect(at(12, 0)).toEqual({ dayOffset: 0, window: 'before_hours' });
+    expect(at(19, 0)).toEqual({ dayOffset: 0, window: 'open' });
+    // The morning after a Friday night is a Saturday: the tail still belongs to Friday, which was a working day.
+    expect(at(1, 0, working(night), off(night))).toEqual({ dayOffset: -1, window: 'open' });
+    // The morning after a day off is not part of any shift.
+    expect(at(1, 0, off(night), working(night))).toEqual({ dayOffset: 0, window: 'before_hours' });
+    expect(at(1, 0, off(night), off(night))).toEqual({ dayOffset: 0, window: 'day_off' });
+  });
+
+  it('an ordinary shift never reaches into the next day, and no schedule means no limits', () => {
+    expect(shiftNow(30, working(day), working(day))).toEqual({ dayOffset: 0, window: 'before_hours' });
+    expect(shiftNow(30, working(null), working(null))).toEqual({ dayOffset: 0, window: 'open' });
+  });
+
+  it('counts lateness from the evening the shift started, also after midnight', () => {
+    const day1 = '2027-03-01';
+    const minutes = (iso: string) => pkMinutesSince(day1, new Date(iso));
+    expect(lateMinutesFor(minutes('2027-03-01T14:15:00.000Z'), night, true)).toBe(0); // 7:15 PM Pakistan time
+    expect(lateMinutesFor(minutes('2027-03-01T14:16:00.000Z'), night, true)).toBe(1);
+    expect(minutes('2027-03-01T20:00:00.000Z')).toBe(1500); // 1:00 AM on 2 March
+    expect(lateMinutesFor(minutes('2027-03-01T20:00:00.000Z'), night, true)).toBe(1500 - 1155);
+  });
+
+  it('puts a typed clock time on the right morning of a night shift', () => {
+    expect(minuteOnShift(minuteOf('19:30'), night)).toBe(1170);
+    expect(minuteOnShift(minuteOf('01:30'), night)).toBe(1530);
+    expect(minuteOnShift(minuteOf('09:00'), day)).toBe(540);
+    expect(minuteOnShift(minuteOf('01:30'), null)).toBe(90);
+    expect(pkInstant('2027-03-01', minuteOnShift(minuteOf('01:30'), night)).toISOString()).toBe('2027-03-01T20:30:00.000Z');
+  });
+
+  it('averages check-in times in the evening and after midnight together', () => {
+    expect(averageClock([1140, 1200])).toBe('19:30');
+    expect(averageClock([1440 + 30, 1140])).toBe('21:45');
+  });
+});
+
 describe('M7 rules: office-only check-in', () => {
   it('matches single IPv4 addresses and CIDR ranges', () => {
     expect(ipv4ToNumber('10.0.0.1')).toBe(167772161);
@@ -80,11 +150,12 @@ describe('M7 rules: leave days', () => {
 });
 
 describe('M7 contracts: request schemas', () => {
-  it('correction: needs a time and a reason; check-out not before check-in', () => {
+  it('correction: needs a time and a reason', () => {
     expect(correctionRequestSchema.safeParse({ date: '2027-03-02', checkIn: '09:05', reason: 'Forgot to check in' }).success).toBe(true);
     expect(correctionRequestSchema.safeParse({ date: '2027-03-02', reason: 'Forgot to check in' }).success).toBe(false);
     expect(correctionRequestSchema.safeParse({ date: '2027-03-02', checkIn: '09:05', reason: 'no' }).success).toBe(false);
-    expect(correctionRequestSchema.safeParse({ date: '2027-03-02', checkIn: '18:00', checkOut: '09:00', reason: 'Swapped times' }).success).toBe(false);
+    // The order of the two times is the server's job (a night shift has a check-out of 01:30 after a check-in at 19:10).
+    expect(correctionRequestSchema.safeParse({ date: '2027-03-02', checkIn: '19:10', checkOut: '01:30', reason: 'Night shift' }).success).toBe(true);
     expect(correctionRequestSchema.safeParse({ date: '2027-3-2', checkIn: '09:05', reason: 'Forgot to check in' }).success).toBe(false);
     expect(correctionRequestSchema.safeParse({ date: '2027-03-02', checkIn: '24:00', reason: 'Forgot to check in' }).success).toBe(false);
   });
@@ -99,7 +170,10 @@ describe('M7 contracts: request schemas', () => {
   it('settings: schedule hours, leave types, office networks', () => {
     const base = { effectiveFrom: '2027-04-01', start: '09:00', end: '18:00', graceMinutes: 15, workingWeekdays: [1, 2, 3, 4, 5], reason: 'Summer hours' };
     expect(workScheduleRequestSchema.safeParse(base).success).toBe(true);
-    expect(workScheduleRequestSchema.safeParse({ ...base, end: '08:00' }).success).toBe(false);
+    // An end earlier than the start is a shift that runs past midnight (7 PM to 2 AM); only the same time is refused.
+    expect(workScheduleRequestSchema.safeParse({ ...base, end: '08:00' }).success).toBe(true);
+    expect(workScheduleRequestSchema.safeParse({ ...base, start: '19:00', end: '02:00' }).success).toBe(true);
+    expect(workScheduleRequestSchema.safeParse({ ...base, start: '19:00', end: '19:00' }).success).toBe(false);
     expect(workScheduleRequestSchema.safeParse({ ...base, workingWeekdays: [] }).success).toBe(false);
     expect(workScheduleRequestSchema.safeParse({ ...base, workingWeekdays: [1, 1] }).success).toBe(false);
     expect(workScheduleRequestSchema.safeParse({ ...base, workingWeekdays: [8] }).success).toBe(false);

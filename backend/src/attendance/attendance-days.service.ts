@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { AttendanceDayStatus, AttendanceDayView } from '@aceva/contracts';
 import type { AttendanceRecord } from '../generated/prisma/client';
-import { addDays, dayOf, daysBetween, dbDate, pkDate, pkInstant } from '../common/pakistan-time';
+import { Clock } from '../common/clock';
+import { addDays, dayOf, daysBetween, dbDate, pkDate, pkInstant, pkMinuteOfDay } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
+import { isOvernight, MINUTES_PER_DAY } from './attendance-rules';
 import { CalendarSlice, type Db, WorkCalendarService } from './work-calendar.service';
 
 export interface EmployeeSpan {
@@ -66,7 +68,17 @@ export class AttendanceDaysService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly calendar: WorkCalendarService,
+    private readonly clock: Clock,
   ) {}
+
+  /** Last night's shift (it started yesterday and runs past midnight) is still going: the day is not over, so nobody is absent from it yet. */
+  private nightShiftStillRunning(slice: CalendarSlice, date: string, today: string): boolean {
+    if (addDays(date, 1) !== today) return false;
+    const now = this.clock.now();
+    if (pkDate(now) !== today) return false;
+    const schedule = slice.scheduleOn(date);
+    return !!schedule && isOvernight(schedule) && pkMinuteOfDay(now) < schedule.endMinute - MINUTES_PER_DAY;
+  }
 
   async load(employeeIds: string[], from: string, to: string, today: string, db: Db = this.prisma, extras = true): Promise<LoadedPeriod> {
     const [slice, people, records, leaves, sessions, corrections] = await Promise.all([
@@ -160,7 +172,7 @@ export class AttendanceDaysService {
       status = 'holiday';
     } else if (!working) {
       status = 'weekend';
-    } else if (date >= today) {
+    } else if (date >= today || this.nightShiftStillRunning(slice, date, today)) {
       status = 'future';
     } else {
       status = 'absent';

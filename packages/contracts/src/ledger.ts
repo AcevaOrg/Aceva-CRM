@@ -31,7 +31,10 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) => z.string().trim().max(max).optional();
 
 /** A free-text note on a finance record: up to 2000 characters, blank = none, and never a payment card number. */
-export const financeNoteSchema = z.string().trim().max(2000).refine((s) => !containsCardNumber(s), 'Do not put a payment card number in a note');
+// The message is what a person reads (the website shows it as "notes: ..."). About 1 in 10 long reference numbers also pass the card check, so it
+// says what to do instead of only refusing.
+export const CARD_NUMBER_IN_NOTE_MESSAGE = 'That looks like a payment card number, and card numbers must never be saved. If it is a reference or account number, write only its last 4 digits, for example: ref ending 1234.';
+export const financeNoteSchema = z.string().trim().max(2000).refine((s) => !containsCardNumber(s), CARD_NUMBER_IN_NOTE_MESSAGE);
 /** Body of the "save the note" routes of bills, payments, accounts, months and invoices: a blank note clears it. */
 export const entityNotesSchema = z.object({ notes: financeNoteSchema }).strict();
 export type EntityNotesInput = z.infer<typeof entityNotesSchema>;

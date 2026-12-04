@@ -4,8 +4,14 @@
  */
 import type { CheckInWindow } from '@aceva/contracts';
 
+export const MINUTES_PER_DAY = 1440;
+
 export interface ScheduleRule {
   startMinute: number;
+  /**
+   * Minutes after the midnight of the day the shift STARTS. More than 1440 means the shift runs past midnight and ends the next
+   * morning: 7 PM to 2 AM is 1140 to 1560. A shift belongs to the day it starts (a 1 AM check-in is last night's shift).
+   */
   endMinute: number;
   graceMinutes: number;
   workingWeekdays: number[];
@@ -22,8 +28,15 @@ export function lateMinutesFor(minuteOfDay: number, schedule: Pick<ScheduleRule,
   return minuteOfDay > limit ? minuteOfDay - limit : 0;
 }
 
+/** Does the shift run past midnight (it ends on the morning after the day it starts)? */
+export function isOvernight(schedule: Pick<ScheduleRule, 'endMinute'>): boolean {
+  return schedule.endMinute > MINUTES_PER_DAY;
+}
+
 /**
  * Check-in is possible only inside working hours: on a working day, from the start up to (not including) the end.
+ * A shift that runs past midnight is open from its start to midnight here; its part after midnight is handled by shiftNow().
+ * For example 7 PM to 2 AM on a working day: open from 7 PM until midnight here.
  * With no schedule there are no working hours to hold anyone to (a new installation has none until the Director adds one),
  * so it stays open. Check-out is never limited by this.
  */
@@ -31,12 +44,37 @@ export function checkInWindowAt(minuteOfDay: number, schedule: Pick<ScheduleRule
   if (!schedule) return 'open';
   if (!workingDay) return 'day_off';
   if (minuteOfDay < schedule.startMinute) return 'before_hours';
-  return minuteOfDay < schedule.endMinute ? 'open' : 'after_hours';
+  return minuteOfDay < Math.min(schedule.endMinute, MINUTES_PER_DAY) ? 'open' : 'after_hours';
 }
 
-/** 'HH:MM' for minutes after midnight. */
+export interface ShiftDay {
+  schedule: Pick<ScheduleRule, 'startMinute' | 'endMinute'> | null;
+  working: boolean;
+}
+
+/**
+ * Which shift a moment belongs to, and whether check-in is open. Normally the moment belongs to today's shift. But the part of
+ * yesterday's overnight shift that falls after midnight (7 PM to 2 AM: midnight to 2 AM) belongs to YESTERDAY, which is why a
+ * person checking in at 1 AM is checking in for last night. That tail needs yesterday to be a working day; it does not matter
+ * whether today is one. Between the end of the tail and today's start, check-in is 'before_hours' (it opens again at the start).
+ */
+export function shiftNow(minuteOfDay: number, today: ShiftDay, yesterday: ShiftDay): { dayOffset: 0 | -1; window: CheckInWindow } {
+  const y = yesterday.schedule;
+  if (y && yesterday.working && isOvernight(y) && minuteOfDay < y.endMinute - MINUTES_PER_DAY) return { dayOffset: -1, window: 'open' };
+  return { dayOffset: 0, window: checkInWindowAt(minuteOfDay, today.schedule, today.working) };
+}
+
+/**
+ * A clock time typed for a shift's day, as minutes after the midnight of the day the shift STARTS. On an overnight shift a time
+ * before the start is in the morning after (1:30 AM is 1530 on a 7 PM shift); on any other shift it stays as it is.
+ */
+export function minuteOnShift(clockMinute: number, schedule: Pick<ScheduleRule, 'startMinute' | 'endMinute'> | null): number {
+  return schedule && isOvernight(schedule) && clockMinute < schedule.startMinute ? clockMinute + MINUTES_PER_DAY : clockMinute;
+}
+
+/** 'HH:MM' for minutes after midnight; past midnight it wraps (1560 is '02:00', the morning after). */
 export function clockOf(minute: number): string {
-  const m = Math.max(0, Math.min(1439, Math.round(minute)));
+  const m = ((Math.round(minute) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 

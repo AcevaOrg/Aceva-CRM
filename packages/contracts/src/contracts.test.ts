@@ -6,6 +6,7 @@ import {
   createConversationSchema,
   createEntrySchema,
   updateEntrySchema,
+  CARD_NUMBER_IN_NOTE_MESSAGE,
   createAccountSchema,
   createBankAccountSchema,
   createBillSchema,
@@ -1070,6 +1071,16 @@ describe('finance notes', () => {
       expect(financeNoteSchema.safeParse('4111-1111-1111-1111').success).toBe(false);
       expect(financeNoteSchema.safeParse('Transfer TT-778899 on 2026-11-18, invoice 20261118001').success).toBe(true);
       expect(financeNoteSchema.safeParse('Account PK36SCBL0000001123456702').success).toBe(true);
+    });
+
+    it('says in plain words what to do, not only that it is refused', () => {
+      const r = financeNoteSchema.safeParse('Customer card 4111 1111 1111 1111');
+      expect(r.success).toBe(false);
+      const message = !r.success ? r.error.issues[0]?.message ?? '' : '';
+      expect(message).toBe(CARD_NUMBER_IN_NOTE_MESSAGE);
+      expect(message).toMatch(/looks like a payment card number/);
+      expect(message).toMatch(/last 4 digits/);
+      expect(message).not.toMatch(/^Do not/); // not an order
     });
 
     it('refuses only digits that pass the card check: the same length that fails it is a normal note', () => {
