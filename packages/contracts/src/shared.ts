@@ -29,6 +29,15 @@ export const rateSchema = z.string().trim().regex(/^\d{1,9}(\.\d{1,6})?$/, 'A ra
 export const currencySchema = z.enum(['PKR', 'USD']);
 export type Currency = z.infer<typeof currencySchema>;
 
+/**
+ * What the company's own costs and sales values are kept in: rupees only (subscriptions and their monthly costs, sales deals and
+ * sales targets). USD stays a choice only in the finance books (bank accounts, clients and vendors, invoices, bills, payments).
+ * Leaving it out means PKR; any other currency is refused. Existing rows are still read as they are saved.
+ */
+export const pkrOnlySchema = z.literal('PKR', { error: 'Costs and sales values are kept in PKR (Pakistani rupees)' });
+/** The same, for a field that may be left out of an update (no default: leaving it out changes nothing). */
+export const pkrOnlyDefaultSchema = pkrOnlySchema.default('PKR');
+
 /** Decisions that refuse something always need a reason (5 to 500 characters). */
 export const decisionReasonSchema = z.string().trim().min(5, 'Please give a reason (at least 5 characters)').max(500);
 

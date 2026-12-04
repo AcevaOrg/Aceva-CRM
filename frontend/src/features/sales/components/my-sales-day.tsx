@@ -287,14 +287,14 @@ function FollowUps({ items, canWork }: { items: FollowUp[]; canWork: boolean }) 
 function MiniPipeline({ day }: { day: Day }) {
   const open = day.pipeline.filter((p) => !["won", "lost"].includes(p.stage));
   const max = Math.max(1, ...open.map((p) => p.count));
-  const total = open.reduce((s, p) => s + p.valueUsd, 0);
+  const total = open.reduce((s, p) => s + p.valuePkr, 0);
   return (
     <Card>
       <CardHeader>
         <div>
           <CardTitle>My pipeline</CardTitle>
           <p className="text-[12.5px] text-muted-foreground">
-            Open deals worth <span className="font-mono font-medium text-foreground tabular">USD {Math.round(total).toLocaleString()}</span>
+            Open deals worth <span className="font-mono font-medium text-foreground tabular">PKR {Math.round(total).toLocaleString()}</span>
           </p>
         </div>
         <Button asChild size="sm" variant="ghost">
@@ -315,7 +315,7 @@ function MiniPipeline({ day }: { day: Day }) {
               <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
                 <div className="h-full rounded-full" style={{ width: `${(p.count / max) * 100}%`, background: STAGE_META[p.stage].color }} />
               </div>
-              <p className="mt-1.5 font-mono text-[11px] text-muted-foreground tabular">USD {Math.round(p.valueUsd).toLocaleString()}</p>
+              <p className="mt-1.5 font-mono text-[11px] text-muted-foreground tabular">PKR {Math.round(p.valuePkr).toLocaleString()}</p>
             </li>
           ))}
         </ol>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { CircleCheck, Hourglass, SquareKanban, Trophy, TriangleAlert, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
+import { NativeSelect } from "@/components/ui/controls";
 import { Avatar } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/overlays";
 import { PageHeader } from "@/components/layout/page-header";
@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { isLive } from "@/lib/api/http";
 import { canWorkOn, type DealRow } from "../api";
 import { useDeals, useLostReasons, useMoveDeal } from "../hooks";
-import { convert, OPEN_STAGES, SERVICE_LABEL, STAGE_META, STAGES, totalsByCurrency } from "../logic";
+import { OPEN_STAGES, SERVICE_LABEL, STAGE_META, STAGES, toPkr, totalsByCurrency } from "../logic";
 import type { DealService, DealStage } from "../types";
 import { DealValue, FollowUpDue } from "./sales-ui";
 
@@ -46,7 +46,6 @@ function PipelineInner() {
   const askReason = useReason();
   const lost = useLostReasons();
   const lookup = useLookup();
-  const [currency, setCurrency] = useUrlState<"USD" | "PKR">("cur", "USD");
   const [owner, setOwner] = useUrlState<string>("owner", "");
   const [service, setService] = useUrlState<"" | DealService>("service", "");
   // Fixed when the page opens: "won in the last 30 days" counts from here.
@@ -54,11 +53,11 @@ function PipelineInner() {
 
   const all = deals.data ?? [];
   const list = all.filter((d) => (!owner || d.ownerEmpId === owner) && (!service || d.service === service));
-  // Live mode never converts (no approved exchange-rate source): totals stay per original currency. Demo data converts.
+  // Live mode never converts: totals stay per original currency (new deals are all PKR). Demo data is added up in PKR.
   const live = isLive("m15");
-  const sum = (ds: DealRow[]) => ds.reduce((s, d) => s + convert(d.value, currency), 0);
+  const sum = (ds: DealRow[]) => ds.reduce((s, d) => s + toPkr(d.value), 0);
   const total = (ds: DealRow[]) =>
-    live ? totalsByCurrency(ds.map((d) => d.value)).map((t) => formatMoneyCompact(t)).join(" · ") || "0" : formatMoneyCompact(sum(ds), currency);
+    live ? totalsByCurrency(ds.map((d) => d.value)).map((t) => formatMoneyCompact(t)).join(" · ") || "0" : formatMoneyCompact(sum(ds), "PKR");
   const open = list.filter((d) => OPEN_STAGES.includes(d.stage));
   const pending = list.filter((d) => d.wonStatus === "pending");
   const wonMonth = list.filter((d) => d.stage === "won" && d.wonStatus === "confirmed" && new Date(d.handover?.at ?? d.updatedAt).getTime() >= since);
@@ -132,7 +131,6 @@ function PipelineInner() {
                 </option>
               ))}
             </NativeSelect>
-            {!live && <SegmentedControl value={currency} onChange={setCurrency} options={[{ value: "USD", label: "USD" }, { value: "PKR", label: "PKR" }]} ariaLabel="Display currency" />}
           </>
         }
       />
@@ -159,14 +157,14 @@ function PipelineInner() {
           canDrop={(d, to) => canMove(d) && !isClosed(d) && !(d.wonStatus === "pending" && to === "won")}
           onMove={all.some(canMove) ? onMove : undefined}
           columnWidth={264}
-          renderCard={(d) => <DealCard d={d} currency={currency} />}
+          renderCard={(d) => <DealCard d={d} />}
         />
       )}
     </>
   );
 }
 
-function DealCard({ d, currency }: { d: DealRow; currency: "USD" | "PKR" }) {
+function DealCard({ d }: { d: DealRow }) {
   const lookup = useLookup();
   const owner = lookup.employee(d.ownerEmpId);
   const open = OPEN_STAGES.includes(d.stage);
@@ -188,7 +186,7 @@ function DealCard({ d, currency }: { d: DealRow; currency: "USD" | "PKR" }) {
             {d.leadName} · {SERVICE_LABEL[d.service]}
           </p>
         </div>
-        <DealValue value={d.value} display={isLive("m15") ? undefined : currency} compact className="shrink-0 text-[12.5px] font-semibold" />
+        <DealValue value={d.value} compact className="shrink-0 text-[12.5px] font-semibold" />
       </div>
       {open &&
         (d.nextStepDate ? (

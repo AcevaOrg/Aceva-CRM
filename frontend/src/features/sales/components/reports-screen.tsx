@@ -222,7 +222,7 @@ function Dashboard() {
     return {
       pipeline: {
         ...bar(stages.map((s) => s.label), [
-          { name: "Value (USD)", type: "bar", barMaxWidth: 34, data: stages.map((s) => ({ value: Math.round(s.valueUsd), itemStyle: { color: cssColor(STAGE_META[s.stage].color), borderRadius: [5, 5, 0, 0] } })) },
+          { name: "Value (PKR)", type: "bar", barMaxWidth: 34, data: stages.map((s) => ({ value: Math.round(s.valuePkr), itemStyle: { color: cssColor(STAGE_META[s.stage].color), borderRadius: [5, 5, 0, 0] } })) },
         ]),
         legend: { show: false },
       },
@@ -236,8 +236,8 @@ function Dashboard() {
             itemStyle: { borderColor: "transparent", borderWidth: 2 },
             label: { show: false },
             data: [
-              { name: `Won (${d.wonLost.won})`, value: Math.round(d.wonLost.wonUsd), itemStyle: { color: cssColor("var(--success)") } },
-              { name: `Lost (${d.wonLost.lost})`, value: Math.round(d.wonLost.lostUsd), itemStyle: { color: cssColor("var(--danger)") } },
+              { name: `Won (${d.wonLost.won})`, value: Math.round(d.wonLost.wonPkr), itemStyle: { color: cssColor("var(--success)") } },
+              { name: `Lost (${d.wonLost.lost})`, value: Math.round(d.wonLost.lostPkr), itemStyle: { color: cssColor("var(--danger)") } },
             ],
           },
         ],
@@ -263,19 +263,19 @@ function Dashboard() {
   if (q.isPending) return <CardsSkeleton />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!d || !charts) return null;
-  const openUsd = d.byStage.filter((s) => !["won", "lost"].includes(s.stage)).reduce((n, s) => n + s.valueUsd, 0);
+  const openPkr = d.byStage.filter((s) => !["won", "lost"].includes(s.stage)).reduce((n, s) => n + s.valuePkr, 0);
   const closed = d.wonLost.won + d.wonLost.lost;
 
   return (
     <div className="grid gap-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Open pipeline" value={formatMoneyCompact(openUsd, "USD")} icon={<Wallet />} accent="var(--zone-sales)" />
-        <StatCard label="Won value" value={formatMoneyCompact(d.wonLost.wonUsd, "USD")} hint={`${d.wonLost.won} deals`} icon={<Trophy />} />
+        <StatCard label="Open pipeline" value={formatMoneyCompact(openPkr, "PKR")} icon={<Wallet />} accent="var(--zone-sales)" />
+        <StatCard label="Won value" value={formatMoneyCompact(d.wonLost.wonPkr, "PKR")} hint={`${d.wonLost.won} deals`} icon={<Trophy />} />
         <StatCard label="Win rate" value={closed ? `${Math.round((d.wonLost.won / closed) * 100)}%` : "—"} hint="won ÷ closed deals" icon={<Target />} />
         <StatCard label="Emails sent this week" value={d.activityWeek.reduce((n, a) => n + a.emailsSent, 0)} hint="Apollo and mailboxes" icon={<Mail />} />
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
-        <ChartCard title="Pipeline value by stage" hint="USD at the saved exchange rate">
+        <ChartCard title="Pipeline value by stage" hint="In PKR">
           <EChart option={charts.pipeline} ariaLabel="Pipeline value by stage" />
         </ChartCard>
         <ChartCard title="Won and lost" hint="By value, all time">
@@ -344,7 +344,7 @@ function ScorecardCard({ s, live }: { s: SalesScorecard; live: boolean }) {
   const metrics = [
     { key: "V", label: "Activity", value: s.activity, weight: s.weights.activity, how: live ? `Daily targets met on ${s.detail.daysMet} of ${s.detail.workingDays} working days` : "Working days with targets met ÷ working days" },
     { key: "M", label: "Meetings", value: s.meetings, weight: s.weights.meetings, how: live ? `${s.detail.meetingsBooked} booked of ${s.detail.meetingTarget} target` : "Meetings booked ÷ monthly meeting target" },
-    { key: "W", label: "Deals won", value: s.won, weight: s.weights.won, how: live ? `USD ${Math.round(s.detail.wonUsd).toLocaleString()} of USD ${Math.round(s.detail.wonTargetUsd).toLocaleString()} target` : "Value of deals won ÷ monthly sales target" },
+    { key: "W", label: "Deals won", value: s.won, weight: s.weights.won, how: live ? `PKR ${Math.round(s.detail.wonPkr).toLocaleString()} of PKR ${Math.round(s.detail.wonTargetPkr).toLocaleString()} target` : "Value of deals won ÷ monthly sales target" },
     { key: "D", label: "Data quality", value: s.dataQuality, weight: s.weights.dataQuality, how: live ? `Bounce rate ${s.detail.bounceRate.toFixed(1)}%, ${s.detail.duplicates} duplicate${s.detail.duplicates === 1 ? "" : "s"}` : "100 at ≤ 3% bounces and no duplicates" },
     { key: "A", label: "Attendance", value: s.attendance, weight: s.weights.attendance, how: "Days present on time ÷ working days" },
   ];

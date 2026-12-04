@@ -171,86 +171,85 @@ export const BILLING_HISTORY: MonthlyBilling[] = [
   { month: monthFromNow(-1), billed: 2_140_000, collected: 1_870_000 },
 ];
 
-const usd = (n: number) => money(n, "USD");
 const pkr = (n: number) => money(n, "PKR");
 
 export function seedSubscriptions(): Subscription[] {
   return [
     {
       id: "sub-apollo", vendor: "Apollo.io", product: "Sales prospecting and sequences", category: "sales_tools", ownerEmpId: "ACV-0003",
-      plan: "Professional · 3 seats", seats: 3, cost: usd(297), period: "monthly", renewalDate: daysFromNow(6, "00:00"), status: "active", alertDaysBefore: 7,
+      plan: "Professional · 3 seats", seats: 3, cost: pkr(83160), period: "monthly", renewalDate: daysFromNow(6, "00:00"), status: "active", alertDaysBefore: 7,
       usage: { metric: "Export credits", used: 3820, limit: 6000, unit: "credits", source: "api", updatedAt: minutesAgo(14), trend: [1900, 2300, 2650, 2980, 3260, 3510, 3820] },
       notes: "Master API key used by Module 16 is changed every 3 months.",
     },
     {
       id: "sub-mv", vendor: "MillionVerifier", product: "Email verification credits", category: "sales_tools", ownerEmpId: "ACV-0003",
-      plan: "50,000 credits pack", cost: usd(129), period: "usage", renewalDate: daysFromNow(9, "00:00"), status: "active", alertDaysBefore: 10,
-      usage: { metric: "Credits used", used: 42550, limit: 50000, unit: "credits", source: "api", updatedAt: minutesAgo(22), trend: [28100, 30900, 33400, 35800, 37950, 40100, 42550], estimatedCost: usd(110) },
+      plan: "50,000 credits pack", cost: pkr(36120), period: "usage", renewalDate: daysFromNow(9, "00:00"), status: "active", alertDaysBefore: 10,
+      usage: { metric: "Credits used", used: 42550, limit: 50000, unit: "credits", source: "api", updatedAt: minutesAgo(22), trend: [28100, 30900, 33400, 35800, 37950, 40100, 42550], estimatedCost: pkr(30800) },
       notes: "About 9 days of credits left at this week's rate.",
     },
     {
       id: "sub-hostinger-mail", vendor: "Hostinger", product: "Business email · outreach mailboxes", category: "domains_email", ownerEmpId: "ACV-0004",
-      plan: "Business Email · 6 mailboxes", seats: 6, cost: usd(215.28), period: "yearly", renewalDate: daysFromNow(47, "00:00"), status: "active", alertDaysBefore: 30,
+      plan: "Business Email · 6 mailboxes", seats: 6, cost: pkr(60278), period: "yearly", renewalDate: daysFromNow(47, "00:00"), status: "active", alertDaysBefore: 30,
       usage: { metric: "Mailboxes in use", used: 6, limit: 10, unit: "mailboxes", source: "manual", updatedAt: daysFromNow(-2, "10:20"), enteredBy: "ACV-0003" },
     },
     {
       id: "sub-dom-1", vendor: "Hostinger", product: "Outreach domain acevahq.com", category: "domains_email", ownerEmpId: "ACV-0004",
-      plan: "Domain registration", cost: usd(11.99), period: "yearly", renewalDate: daysFromNow(12, "00:00"), status: "active", alertDaysBefore: 14,
+      plan: "Domain registration", cost: pkr(3357), period: "yearly", renewalDate: daysFromNow(12, "00:00"), status: "active", alertDaysBefore: 14,
     },
     {
       id: "sub-dom-2", vendor: "Hostinger", product: "Outreach domain tryaceva.com", category: "domains_email", ownerEmpId: "ACV-0004",
-      plan: "Domain registration", cost: usd(11.99), period: "yearly", renewalDate: daysFromNow(76, "00:00"), status: "active", alertDaysBefore: 14,
+      plan: "Domain registration", cost: pkr(3357), period: "yearly", renewalDate: daysFromNow(76, "00:00"), status: "active", alertDaysBefore: 14,
     },
     {
       id: "sub-namecheap", vendor: "Namecheap", product: "acevatech.com (main domain)", category: "domains_email", ownerEmpId: "ACV-0004",
-      plan: "Domain + WhoisGuard", cost: usd(15.88), period: "yearly", renewalDate: daysFromNow(38, "00:00"), status: "active", alertDaysBefore: 30,
+      plan: "Domain + WhoisGuard", cost: pkr(4446), period: "yearly", renewalDate: daysFromNow(38, "00:00"), status: "active", alertDaysBefore: 30,
       notes: "Auto-renew on. Losing this domain would stop every @acevatech.com mailbox.",
     },
     {
       id: "sub-claude", vendor: "Anthropic", product: "Claude Team", category: "ai", ownerEmpId: "ACV-0004",
-      plan: "Team · 5 seats", seats: 5, cost: usd(150), period: "monthly", renewalDate: daysFromNow(19, "00:00"), status: "active", alertDaysBefore: 7,
+      plan: "Team · 5 seats", seats: 5, cost: pkr(42000), period: "monthly", renewalDate: daysFromNow(19, "00:00"), status: "active", alertDaysBefore: 7,
       usage: { metric: "Seats used", used: 5, limit: 5, unit: "seats", source: "manual", updatedAt: daysFromNow(-6, "15:00"), enteredBy: "ACV-0003" },
     },
     {
       id: "sub-chatgpt", vendor: "OpenAI", product: "ChatGPT Team", category: "ai", ownerEmpId: "ACV-0003",
-      plan: "Team · 3 seats", seats: 3, cost: usd(90), period: "monthly", renewalDate: daysFromNow(23, "00:00"), status: "active", alertDaysBefore: 7,
+      plan: "Team · 3 seats", seats: 3, cost: pkr(25200), period: "monthly", renewalDate: daysFromNow(23, "00:00"), status: "active", alertDaysBefore: 7,
     },
     {
       id: "sub-salesforce", vendor: "Salesforce", product: "Sales Cloud", category: "crm", ownerEmpId: "ACV-0003",
-      plan: "Not in use", cost: usd(0), period: "monthly", renewalDate: daysFromNow(-40, "00:00"), status: "cancelled", alertDaysBefore: 7,
+      plan: "Not in use", cost: pkr(0), period: "monthly", renewalDate: daysFromNow(-40, "00:00"), status: "cancelled", alertDaysBefore: 7,
       notes: "Not connected. Module 15 already does this job; connect only if a client requires it (plan §21).",
     },
     {
       id: "sub-vps", vendor: "Hetzner Cloud", product: "VPS for app.acevatech.com", category: "hosting", ownerEmpId: "ACV-0004",
-      plan: "CPX31 · 4 vCPU, 8 GB, 160 GB", cost: usd(32.4), period: "monthly", renewalDate: daysFromNow(14, "00:00"), status: "active", alertDaysBefore: 5,
+      plan: "CPX31 · 4 vCPU, 8 GB, 160 GB", cost: pkr(9072), period: "monthly", renewalDate: daysFromNow(14, "00:00"), status: "active", alertDaysBefore: 5,
       usage: { metric: "Disk used", used: 92, limit: 160, unit: "GB", source: "api", updatedAt: minutesAgo(48), trend: [71, 74, 77, 80, 83, 86, 92] },
     },
     {
       id: "sub-r2", vendor: "Cloudflare", product: "R2 private file storage", category: "hosting", ownerEmpId: "ACV-0004",
-      plan: "Pay as you go", cost: usd(4.2), period: "usage", renewalDate: daysFromNow(21, "00:00"), status: "active", alertDaysBefore: 5,
-      usage: { metric: "Storage", used: 180, unit: "GB", source: "api", updatedAt: minutesAgo(65), estimatedCost: usd(4.2), trend: [140, 146, 152, 158, 165, 172, 180] },
+      plan: "Pay as you go", cost: pkr(1176), period: "usage", renewalDate: daysFromNow(21, "00:00"), status: "active", alertDaysBefore: 5,
+      usage: { metric: "Storage", used: 180, unit: "GB", source: "api", updatedAt: minutesAgo(65), estimatedCost: pkr(1176), trend: [140, 146, 152, 158, 165, 172, 180] },
     },
     {
       id: "sub-github", vendor: "GitHub", product: "GitHub Team", category: "dev_tools", ownerEmpId: "ACV-0004",
-      plan: "Team · 4 seats", seats: 4, cost: usd(16), period: "monthly", renewalDate: daysFromNow(27, "00:00"), status: "active", alertDaysBefore: 7,
+      plan: "Team · 4 seats", seats: 4, cost: pkr(4480), period: "monthly", renewalDate: daysFromNow(27, "00:00"), status: "active", alertDaysBefore: 7,
       usage: { metric: "Actions minutes", used: 2410, limit: 3000, unit: "min", source: "api", updatedAt: minutesAgo(130), trend: [800, 1100, 1350, 1600, 1820, 2010, 2410] },
     },
     {
       id: "sub-sentry", vendor: "Sentry", product: "Error monitoring", category: "dev_tools", ownerEmpId: "ACV-0004",
-      plan: "Team", cost: usd(26), period: "monthly", renewalDate: daysFromNow(31, "00:00"), status: "active", alertDaysBefore: 7,
+      plan: "Team", cost: pkr(7280), period: "monthly", renewalDate: daysFromNow(31, "00:00"), status: "active", alertDaysBefore: 7,
       usage: { metric: "Errors this month", used: 18400, limit: 50000, unit: "events", source: "api", updatedAt: minutesAgo(35), trend: [5200, 6100, 7000, 8100, 9300, 10500, 18400] },
     },
     {
       id: "sub-maps", vendor: "Google", product: "Maps Platform API (client projects)", category: "api", ownerEmpId: "ACV-0004",
       plan: "Pay as you go · USD 200 monthly credit", cost: pkr(0), period: "usage", renewalDate: daysFromNow(21, "00:00"), status: "active", alertDaysBefore: 5,
-      usage: { metric: "Map loads", used: 21800, limit: 28000, unit: "loads", source: "manual", updatedAt: daysFromNow(-3, "12:10"), enteredBy: "ACV-0003", estimatedCost: usd(0) },
+      usage: { metric: "Map loads", used: 21800, limit: 28000, unit: "loads", source: "manual", updatedAt: daysFromNow(-3, "12:10"), enteredBy: "ACV-0003", estimatedCost: pkr(0) },
     },
   ];
 }
 
 export function seedRenewalDecisions(): RenewalDecision[] {
   return [
-    { id: "rd1", subscriptionId: "sub-apollo", decision: "changed", at: daysFromNow(-24, "12:00"), by: "ACV-0003", note: "Upgraded from Basic to Professional for sequences and the dialer.", newCost: usd(297) },
+    { id: "rd1", subscriptionId: "sub-apollo", decision: "changed", at: daysFromNow(-24, "12:00"), by: "ACV-0003", note: "Upgraded from Basic to Professional for sequences and the dialer.", newCost: pkr(83160) },
     { id: "rd2", subscriptionId: "sub-salesforce", decision: "cancelled", at: daysFromNow(-40, "10:30"), by: "ACV-0003", note: "Module 15 replaces it. Avoids the Enterprise API add-on." },
     { id: "rd3", subscriptionId: "sub-github", decision: "renewed", at: daysFromNow(-3, "09:10"), by: "ACV-0003", note: "Same plan, 4 seats." },
     { id: "rd4", subscriptionId: "sub-claude", decision: "renewed", at: daysFromNow(-11, "15:20"), by: "ACV-0003" },

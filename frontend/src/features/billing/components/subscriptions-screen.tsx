@@ -76,7 +76,7 @@ function SubscriptionsBody() {
         <ErrorState error={q.error} onRetry={() => q.refetch()} className="mb-6" />
       ) : (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Monthly cost" value={<Money value={monthly} compact />} icon={<Wallet />} accent="var(--zone-finance)" hint={USD_TO_PKR ? `Yearly plans spread per month · USD at ${USD_TO_PKR}` : "USD costs not counted: no USD rate saved yet"} />
+          <StatCard label="Monthly cost" value={<Money value={monthly} compact />} icon={<Wallet />} accent="var(--zone-finance)" hint={!live.some((x) => x.cost.currency === "USD") ? "Yearly plans spread per month, in PKR" : USD_TO_PKR ? `Yearly plans spread per month · an older USD entry at ${USD_TO_PKR}` : "An older USD entry is not counted: no USD rate saved yet"} />
           <StatCard label="Active services" value={live.length} icon={<Repeat />} accent="var(--info)" hint={`${subs.length - live.length} cancelled`} />
           <StatCard label="Renewing in 14 days" value={soon} icon={<CalendarClock />} accent="var(--warning)" onClick={() => setTab("renewals")} />
           <StatCard label="Usage flags" value={<span className={flagged ? "text-danger" : undefined}>{flagged}</span>} icon={<Gauge />} accent="var(--danger)" hint="Near limit or unusual" onClick={() => setTab("usage")} />

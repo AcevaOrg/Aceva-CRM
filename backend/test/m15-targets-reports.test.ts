@@ -47,7 +47,7 @@ async function newLead(who: string, over: Record<string, unknown> = {}): Promise
   const site = `perf${n}.test`;
   return (await as(who).post(`${API}/sales/leads`).send({ source: 'linkedin', fullName: `Prospect ${n}`, email: `p${n}@${site}`, company: { name: `Perf Co ${n}`, website: site }, ...over }).expect(201)).body.id;
 }
-async function newDeal(who: string, leadId: string, currency = 'USD', value = '1000.00') {
+async function newDeal(who: string, leadId: string, currency = 'PKR', value = '1000.00') {
   return (await as(who).post(`${API}/sales/deals`).send({ leadId, service: 'website', value, currency, expectedClose: inDays(30), nextStep: 'Call them', nextStepDate: today }).expect(201)).body as { id: string; number: string; version: number };
 }
 const version = async (id: string) => (await prisma.salesDeal.findUniqueOrThrow({ where: { id } })).version;
@@ -89,11 +89,12 @@ describe('M15.6 targets', () => {
     const row = (await daily(DIRECTOR, body).expect(200)).body;
     expect(row).toMatchObject({ person: { empId: HIRA }, daily: { effectiveFrom: today, leadsAdded: 2, emailsChecked: 5, emailsSent: 1, followUpsDone: 1, setBy: { empId: DIRECTOR } }, canEdit: true });
     await monthly(HIRA, { empId: HIRA, month, meetingsBooked: 1 }).expect(403);
-    await monthly(DIRECTOR, { empId: HIRA, month, wonValue: { amount: '0', currency: 'USD' } }).expect(400);
+    await monthly(DIRECTOR, { empId: HIRA, month, wonValue: { amount: '0', currency: 'PKR' } }).expect(400);
     await monthly(DIRECTOR, { empId: HIRA, month, wonValue: { amount: '500.00', currency: 'EUR' } }).expect(400);
+    await monthly(DIRECTOR, { empId: HIRA, month, wonValue: { amount: '500.00', currency: 'USD' } }).expect(400); // targets are kept in PKR
     expect((await monthly(DIRECTOR, { empId: HIRA, month: monthOf(addDays(`${month}-01`, -1)), meetingsBooked: 1 }).expect(400)).body.code).toBe('target_in_past');
-    const m = (await monthly(DIRECTOR, { empId: HIRA, month, meetingsBooked: 1, proposalsSent: 1, wonValue: { amount: '500.00', currency: 'USD' } }).expect(200)).body;
-    expect(m.monthly).toMatchObject({ month, meetingsBooked: 1, proposalsSent: 1, wonValue: { amount: '500.00', currency: 'USD' } });
+    const m = (await monthly(DIRECTOR, { empId: HIRA, month, meetingsBooked: 1, proposalsSent: 1, wonValue: { amount: '500.00' } }).expect(200)).body; // no currency named: PKR
+    expect(m.monthly).toMatchObject({ month, meetingsBooked: 1, proposalsSent: 1, wonValue: { amount: '500.00', currency: 'PKR' } });
     // views: the team for the sales manager and the CEO / Owner; a salesperson sees only their own
     const owner = (await as(OWNER).get(`${API}/sales/targets`).expect(200)).body;
     expect(owner.map((r: { person: { empId: string } }) => r.person.empId)).toEqual(staff);
@@ -288,9 +289,11 @@ describe('M15.6 proof requests', () => {
 // ============================================================================================================ dashboard
 
 describe('M15.6 dashboard', () => {
-  it('totals per currency (never converted); the deals-won target counts only its own currency, the other is shown apart', async () => {
+  it('totals per currency (never converted); the deals-won target counts only its own currency, a deal saved earlier in another currency is shown apart', async () => {
     const before = (await as(DIRECTOR).get(`${API}/sales/dashboard`).expect(200)).body;
-    const usd = await newDeal(HIRA, await newLead(HIRA), 'USD', '1000.00');
+    // New deals are always PKR. A deal saved in USD before sales values moved to PKR is made here directly in the database.
+    const usd = await newDeal(HIRA, await newLead(HIRA), 'PKR', '1000.00');
+    await prisma.salesDeal.update({ where: { id: usd.id }, data: { currency: 'USD' } });
     const pkr = await newDeal(HIRA, await newLead(HIRA), 'PKR', '250000.00');
     for (const d of [usd, pkr]) {
       await as(HIRA).post(`${API}/sales/deals/${d.id}/request-won`).send({ version: await version(d.id) }).expect(200);
@@ -302,7 +305,7 @@ describe('M15.6 dashboard', () => {
     expect(total(after, 'PKR') - total(before, 'PKR')).toBe(250000);
     expect(JSON.stringify(after)).not.toMatch(/valueUsd|exchange|rate/i);
     const hira = after.people.find((p: { person: { empId: string } }) => p.person.empId === HIRA);
-    expect(hira.month.wonValue).toMatchObject({ target: { amount: '500.00', currency: 'USD' }, inTargetCurrency: '1000.00', met: true });
+    expect(hira.month.wonValue).toMatchObject({ target: { amount: '500.00', currency: 'PKR' }, inTargetCurrency: '250000.00', met: true });
     expect(hira.month.wonValue.byCurrency).toEqual(expect.arrayContaining([expect.objectContaining({ currency: 'PKR', total: '250000.00' }), expect.objectContaining({ currency: 'USD', total: '1000.00' })]));
   });
 
