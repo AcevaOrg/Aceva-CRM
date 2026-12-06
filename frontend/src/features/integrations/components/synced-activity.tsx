@@ -17,7 +17,7 @@ import { ErrorState, ListSkeleton } from "@/components/shared/states";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDateTime, formatTime } from "@/lib/dates";
 import { useFlagToolItem, useResolveToolFlag, useToolActivity, useToolFlags, useToolStatus } from "../hooks";
-import { ACTIVITY_KIND_TEXT, TOOL_META } from "../logic";
+import { ACTIVITY_KIND_TEXT, toolFamily } from "../logic";
 
 const failed = (fallback: string) => (e: unknown) => toast.error(e instanceof Error ? e.message : fallback);
 const SHOWN = 8;
@@ -63,7 +63,7 @@ export function SyncedActivityCard({ empId, isMe }: { empId: string; isMe: boole
   const report = async (item: ToolActivityItemView) => {
     const reason = await askReason({
       title: "This count is wrong",
-      description: `${ACTIVITY_KIND_TEXT[item.kind]} (${TOOL_META[item.tool].name}) at ${formatTime(item.at)}. Your sales manager decides whether it stays counted.`,
+      description: `${ACTIVITY_KIND_TEXT[item.kind]} (${toolFamily(item.tool).name}) at ${formatTime(item.at)}. Your sales manager decides whether it stays counted.`,
       confirmLabel: "Send to the sales manager",
       placeholder: "What is wrong with it?",
     });
@@ -102,7 +102,7 @@ export function SyncedActivityCard({ empId, isMe }: { empId: string; isMe: boole
                   <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/50 px-3 py-2 text-[12.5px]">
                     <span className="font-mono tabular text-muted-foreground">{formatTime(item.at)}</span>
                     <span className={item.excluded ? "line-through opacity-60" : "font-medium"}>{ACTIVITY_KIND_TEXT[item.kind]}</span>
-                    <Badge tone="signal">Auto ({item.tool === "mailboxes" ? "Mailbox" : TOOL_META[item.tool].name})</Badge>
+                    <Badge tone="signal">Auto ({item.tool === "mailboxes" ? "Mailbox" : toolFamily(item.tool).name})</Badge>
                     {item.lead && (
                       <Link href={`/sales/leads/${item.lead.id}`} className="truncate hover:underline">
                         {item.lead.fullName}
@@ -185,7 +185,7 @@ function FlagsInner() {
                   {f.person.name} <span className="font-mono text-[11.5px] text-muted-foreground">{f.person.empId}</span>
                 </p>
                 <p className="text-[12.5px] text-muted-foreground">
-                  {ACTIVITY_KIND_TEXT[f.item.kind]} ({TOOL_META[f.item.tool].name}), {formatDateTime(f.item.at)}
+                  {ACTIVITY_KIND_TEXT[f.item.kind]} ({toolFamily(f.item.tool).name}), {formatDateTime(f.item.at)}
                 </p>
                 <p className="text-[12.5px]">{f.reason}</p>
               </div>

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { createSalesLeadSchema, INTEGRATION_RAW_DAYS, INTEGRATION_TOOLS, type IntegrationRunTrigger, type IntegrationRunView, type IntegrationTool } from '@aceva/contracts';
+import { createSalesLeadSchema, INTEGRATION_RAW_DAYS, isApolloTool, type IntegrationRunTrigger, type IntegrationRunView, type IntegrationTool } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
@@ -23,12 +23,13 @@ import { MailConnector } from './connectors/mail-connector';
 import { MillionVerifierClient } from './connectors/millionverifier.client';
 import { safeMessage, ToolError } from './connectors/tool-error';
 import { type IncomingItem, type IngestCounts, IngestService } from './ingest.service';
-import { IntegrationAlertsService, TOOL_LABEL } from './integration-alerts.service';
+import { IntegrationAlertsService } from './integration-alerts.service';
 import { type ApolloContact, apolloCall, apolloContact, apolloMessage, apolloUser, type ToolItem } from './rules/apollo-rules';
 import { holderAt } from './rules/item-rules';
 import { type MailHeader, readMailHeader } from './rules/mail-rules';
 import { redactRaw } from './rules/redact';
 import { afterRun } from './rules/sync-rules';
+import { toolLabel } from './rules/tool-names';
 
 /** A claimed sync is given up on after this long (the server stopped in the middle of it). */
 export const SYNC_LOCK_MS = 10 * 60_000;
@@ -67,7 +68,8 @@ export function windowStart(c: { syncFrom: Date | null; lastSuccessAt: Date | nu
  * Module 16: "A scheduled job runs for each connected tool every 15 to 30 minutes." A due connection is claimed in the
  * database, so several servers never run the same sync twice. A failed run is tried again after 1, 5 and 15 minutes; then
  * the CTO is alerted and it carries on at the normal interval. Raw answers are kept 30 days (with every text removed),
- * then deleted, and so is the other side's address on each item.
+ * then deleted, and so is the other side's address on each item. Each Apollo account is its own connection with its own
+ * claim, key, schedule and retries: one account failing never stops or marks another.
  */
 @Injectable()
 export class SyncService {
@@ -113,14 +115,20 @@ export class SyncService {
     }
   }
 
-  /** Runs every connection that is due. Returns how many ran. */
+  /** Runs every connection that is due (each Apollo account on its own). Returns how many ran. */
   async runDue(): Promise<number> {
     let ran = 0;
-    for (const tool of INTEGRATION_TOOLS) {
-      const claimed = await this.claim(tool, true);
-      if (!claimed) continue;
-      await this.run(claimed, claimed.attempt > 0 ? 'retry' : 'schedule', null);
-      ran++;
+    for (const tool of await this.connections.tools()) {
+      try {
+        const claimed = await this.claim(tool, true);
+        if (!claimed) continue;
+        await this.run(claimed, claimed.attempt > 0 ? 'retry' : 'schedule', null);
+        ran++;
+      } catch (error) {
+        // A failure outside the sync itself (the database, for example) stops only this connection's turn; its claim
+        // runs out by itself and it is tried again.
+        this.logger.error(`${tool} sync could not run: ${(error as Error).stack ?? (error as Error).message}`);
+      }
     }
     return ran;
   }
@@ -128,8 +136,9 @@ export class SyncService {
   /** POST /integrations/:tool/sync-now */
   async syncNow(actor: Actor, tool: IntegrationTool, client: RequestInfo): Promise<IntegrationRunView> {
     const c = await this.connections.row(tool);
-    if (!c.enabled) conflict('not_on', `${TOOL_LABEL[tool]} is not turned on`);
-    if (c.paused) conflict('paused', `${TOOL_LABEL[tool]} is paused. Turn it on again first`);
+    const label = toolLabel(tool, c.displayName);
+    if (!c.enabled) conflict('not_on', `${label} is not turned on`);
+    if (c.paused) conflict('paused', `${label} is paused. Turn it on again first`);
     const claimed = await this.claim(tool, false);
     if (!claimed) conflict('already_running', 'A sync of this tool is running now. Try again in a moment');
     const view = await this.run(claimed, 'manual', actor.id);
@@ -152,6 +161,7 @@ export class SyncService {
         tool,
         enabled: true,
         paused: false,
+        removedAt: null,
         AND: [{ OR: [{ lockedUntil: null }, { lockedUntil: { lt: now } }] }, ...(onlyDue ? [{ OR: [{ nextSyncAt: null }, { nextSyncAt: { lte: now } }] }] : [])],
       },
       data: { lockedUntil: new Date(now.getTime() + SYNC_LOCK_MS) },
@@ -166,7 +176,7 @@ export class SyncService {
     const run = await this.prisma.integrationSyncRun.create({ data: { tool, trigger, startedAt: started, attempt: c.attempt + 1, requestedById } });
     let outcome: SyncOutcome = { counts: none(), note: null, failure: null };
     try {
-      if (tool === 'apollo') outcome = await this.syncApollo(c, run.id);
+      if (isApolloTool(tool)) outcome = await this.syncApollo(c, run.id);
       else if (tool === 'millionverifier') outcome = await this.syncCredits(c, run.id);
       else outcome = await this.syncMailboxes(c);
     } catch (error) {
@@ -199,7 +209,7 @@ export class SyncService {
         tool,
         kind: 'sync_failed',
         severity: 'danger',
-        title: `${TOOL_LABEL[tool]} could not be synced (after retries at 1, 5 and 15 minutes)`,
+        title: `${toolLabel(tool, c.displayName)} could not be synced (after retries at 1, 5 and 15 minutes)`,
         detail: `${outcome.failure}. Last successful sync: ${c.lastSuccessAt ? c.lastSuccessAt.toISOString() : 'never'}. It keeps trying every ${c.syncEveryMin} minutes.`,
         audience: 'cto',
       });
@@ -211,6 +221,7 @@ export class SyncService {
   // ---------------------------------------------------------------------------------------------------------- Apollo
 
   private async syncApollo(c: IntegrationConnection, runId: string): Promise<SyncOutcome> {
+    const tool = c.tool as IntegrationTool;
     if (!c.secretEnc) throw new ToolError('bad_key', 'No Apollo key is saved');
     const raw: Array<{ endpoint: string; body: unknown }> = [];
     const session = this.apollo.session(this.crypto.decrypt(c.secretEnc), (endpoint, body) => {
@@ -219,12 +230,14 @@ export class SyncService {
     try {
       return await this.readApollo(c, session);
     } finally {
-      await this.saveRaw('apollo', runId, raw);
-      await this.prisma.integrationConnection.update({ where: { tool: 'apollo' }, data: { callsUsed: session.usage.used, callsLimit: session.usage.limit } });
+      await this.saveRaw(tool, runId, raw);
+      // This account's own call limit (each Apollo account has its own).
+      await this.prisma.integrationConnection.update({ where: { tool }, data: { callsUsed: session.usage.used, callsLimit: session.usage.limit } });
     }
   }
 
   private async readApollo(c: IntegrationConnection, session: ApolloSession): Promise<SyncOutcome> {
+    const tool = c.tool as IntegrationTool;
     const now = this.clock.now();
     const today = pkDate(now);
     const day = windowStart(c, today);
@@ -232,7 +245,7 @@ export class SyncService {
     const notes: string[] = [];
 
     const users = (await this.apollo.users(session)).map(apolloUser).filter((u) => u !== null);
-    await this.connections.saveToolUsers(users.filter((u) => !u.deleted));
+    await this.connections.saveToolUsers(tool, users.filter((u) => !u.deleted));
 
     // Apollo filters by whole dates in its own time zone: ask a day wider on both sides, then filter by the exact time.
     const from = addDays(day, -1);
@@ -265,12 +278,12 @@ export class SyncService {
       if (call && call.occurredAt >= since) items.push(call);
     }
 
-    const counts = await this.ingest.ingest('apollo', items);
+    const counts = await this.ingest.ingest(tool, items);
     await this.ingest.unsubscribed(unsubscribed, 'apollo');
 
     const contacts = await this.apollo.contacts(session, since);
     if (contacts === null) notes.push('New contacts could not be read with this key');
-    await this.importContacts((contacts ?? []).map(apolloContact).filter((x) => x !== null), since);
+    await this.importContacts(tool, (contacts ?? []).map(apolloContact).filter((x) => x !== null), since);
 
     return { counts, note: notes.length ? notes.join('. ') : null, failure: null };
   }
@@ -279,13 +292,14 @@ export class SyncService {
    * "They find new leads in Apollo and bring them into Module 15, through the Apollo sync ... The system removes
    * duplicates." A new contact of a linked salesperson becomes their lead, under Module 15's own rules (one owner, no
    * duplicate, never a do-not-contact email). Contacts of an unlinked user are looked at again while they are in the
-   * sync window; nothing about them is stored.
+   * sync window; nothing about them is stored. The same person saved in two Apollo accounts becomes one lead: the first
+   * import wins and the other is skipped as a duplicate (ownership never moves).
    */
-  private async importContacts(contacts: ApolloContact[], since: Date): Promise<void> {
+  private async importContacts(tool: IntegrationTool, contacts: ApolloContact[], since: Date): Promise<void> {
     for (const contact of contacts.filter((x) => x.createdAt >= since).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
       const externalId = `contact:${contact.id}`.slice(0, 300);
-      if (await this.prisma.integrationItem.findUnique({ where: { tool_externalId: { tool: 'apollo', externalId } }, select: { id: true } })) continue;
-      const holder = holderAt(await this.ingest.links(this.prisma, 'apollo', contact.ownerId), contact.createdAt);
+      if (await this.prisma.integrationItem.findUnique({ where: { tool_externalId: { tool, externalId } }, select: { id: true } })) continue;
+      const holder = holderAt(await this.ingest.links(this.prisma, tool, contact.ownerId), contact.createdAt);
       if (!holder) continue;
       const e = await this.prisma.employee.findUnique({ where: { id: holder }, include: { level: true, role: true } });
       if (!e || e.status !== 'active' || !(await this.permissions.can(e.id, SALES_OWN))) continue;
@@ -300,7 +314,7 @@ export class SyncService {
         try {
           const made = await this.leads.create({ id: e.id, empId: e.empId, fullName: e.fullName, levelNumber: e.level.number, roleKey: e.role.key }, dto.data, CLIENT);
           // Module 15 names the owner on its own entry. Who really did it is this sync, going by the tool's owner field.
-          await this.audit.record({ actorId: null, action: 'integrations.lead.imported', targetType: 'sales_lead', targetId: made.id, details: { source: 'apollo', onBehalfOf: e.empId, apolloContactId: contact.id }, ...CLIENT });
+          await this.audit.record({ actorId: null, action: 'integrations.lead.imported', targetType: 'sales_lead', targetId: made.id, details: { source: 'apollo', apolloAccount: tool, onBehalfOf: e.empId, apolloContactId: contact.id }, ...CLIENT });
         } catch (error) {
           // Already a lead, or on the do-not-contact list: that is the rule working. Anything else is tried again.
           const status = error instanceof HttpException ? error.getStatus() : null;
@@ -309,7 +323,7 @@ export class SyncService {
         }
       }
       await this.prisma.integrationItem.createMany({
-        data: [{ tool: 'apollo', externalId, kind: 'new_contact', occurredAt: contact.createdAt, externalUserId: contact.ownerId, employeeId: e.id, createdAt: this.clock.now() }],
+        data: [{ tool, externalId, kind: 'new_contact', occurredAt: contact.createdAt, externalUserId: contact.ownerId, employeeId: e.id, createdAt: this.clock.now() }],
         skipDuplicates: true,
       });
     }

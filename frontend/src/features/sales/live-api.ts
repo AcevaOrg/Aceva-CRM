@@ -192,6 +192,7 @@ export const liveLeadsApi: LeadsApi = {
       checked: v.checked,
       valid: v.results.valid,
       invalid: v.results.invalid,
+      disposable: v.results.disposable,
       catchAll: v.results.catch_all,
       unknown: v.results.unknown,
       skippedRecent: v.skippedRecent,

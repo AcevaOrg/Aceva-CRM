@@ -6,6 +6,7 @@
  * links. The CEO / Founder / Owner views everything (integrations.view) and changes nothing. Sales, Finance and
  * Development have no access. Tool users link only to people in Sales.
  */
+import { APOLLO_ACCOUNTS_MAX, createApolloAccountSchema, isApolloTool } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
 import { ApiError, forbidden, mock, notFound } from "@/lib/api/mock";
 import { getViewer } from "@/lib/auth/viewer";
@@ -14,7 +15,7 @@ import { uid } from "@/lib/utils";
 import { table } from "@/mocks/db";
 import { seedConnections, seedMailboxes, seedSyncRuns, seedToolUsers, seedUnmatched } from "@/mocks/seed/integrations";
 import { liveIntegrationsApi } from "./live-api";
-import { BOUNCE_LIMIT_PCT, buildAlerts, domainStats, rate, TOOL_META } from "./logic";
+import { BOUNCE_LIMIT_PCT, buildAlerts, domainStats, rate, toolMeta } from "./logic";
 import type { IntegrationsApi, MailboxStat, SyncRun, ToolConnection, ToolId, ToolUserLink, UnmatchedItem } from "./types";
 
 const connections = () => table<ToolConnection>("integrations.connections", seedConnections);
@@ -22,6 +23,8 @@ const users = () => table<ToolUserLink>("integrations.users", seedToolUsers);
 const runs = () => table<SyncRun>("integrations.runs", seedSyncRuns);
 const mailboxes = () => table<MailboxStat>("integrations.mailboxes", seedMailboxes);
 const unmatched = () => table<UnmatchedItem>("integrations.unmatched", seedUnmatched);
+/** Names of removed Apollo accounts: like the server, a name is never used again. */
+const removedApollos = () => table<ToolId>("integrations.removedApollos", () => []);
 
 function requireManage() {
   if (!getViewer().can("integrations.manage")) forbidden("View only. The CTO and the Director manage sales tool connections.");
@@ -48,7 +51,7 @@ function requireSalesperson(empId: string) {
 
 function unmatchedUserNames() {
   return users()
-    .filter((u) => (u.tool === "apollo" || u.tool === "mailboxes") && !u.empId && !u.closedAt)
+    .filter((u) => (isApolloTool(u.tool) || u.tool === "mailboxes") && !u.empId && !u.closedAt)
     .map((u) => u.name);
 }
 
@@ -111,11 +114,35 @@ const mockIntegrationsApi: IntegrationsApi = {
       return { keyLast4: c.keyLast4 };
     }, { delay: 500 }),
 
-  /** DELETE /integrations/:tool (step-up) */
+  /** POST /integrations/apollo-accounts (step-up). Option B: same name rule as the server; it starts with no key, turned off. */
+  addApolloAccount: (input) =>
+    mock(() => {
+      requireManage();
+      const parsed = createApolloAccountSchema.safeParse(input);
+      if (!parsed.success) throw new ApiError("validation", parsed.error.issues[0]?.message ?? "Check the account name.");
+      const tool = `apollo-${parsed.data.label}` as const;
+      const apollos = connections().filter((c) => isApolloTool(c.tool));
+      if (apollos.some((c) => c.tool === tool) || removedApollos().includes(tool)) throw new ApiError("name_taken", `The name ${tool} is already used. Pick another.`, 409);
+      if (apollos.length >= APOLLO_ACCOUNTS_MAX) throw new ApiError("too_many_accounts", `At most ${APOLLO_ACCOUNTS_MAX} Apollo accounts can be connected.`, 409);
+      const team = parsed.data.displayName.toLowerCase();
+      if (apollos.some((c) => c.displayName?.toLowerCase() === team)) throw new ApiError("team_name_taken", "Another Apollo account already has that team name.", 409);
+      const c: ToolConnection = { tool, status: "not_connected", label: toolMeta(tool, parsed.data.displayName).name, displayName: parsed.data.displayName, removable: true, syncEveryMin: 30, itemsToday: 0 };
+      connections().push(c);
+      return c;
+    }, { delay: 500 }),
+
+  /** DELETE /integrations/:tool (step-up). An added Apollo account goes as a whole: key, links and card; its history stays. */
   removeConnection: (tool) =>
     mock(() => {
       requireManage();
-      Object.assign(conn(tool), { status: "not_connected", keyLast4: undefined, testedAt: undefined, creditsLeft: undefined, callsUsed: undefined, callsLimit: undefined, failingSince: undefined, lastError: undefined });
+      const c = conn(tool);
+      if (c.removable) {
+        connections().splice(connections().indexOf(c), 1);
+        removedApollos().push(tool);
+        for (const u of users()) if (u.tool === tool && !u.closedAt) u.closedAt = new Date().toISOString();
+        return;
+      }
+      Object.assign(c, { status: "not_connected", keyLast4: undefined, testedAt: undefined, creditsLeft: undefined, callsUsed: undefined, callsLimit: undefined, failingSince: undefined, lastError: undefined });
     }),
 
   /** POST /integrations/:tool/test */
@@ -126,13 +153,13 @@ const mockIntegrationsApi: IntegrationsApi = {
       if (!c.keyLast4) return { ok: false, canRead: [], error: "No key saved yet." };
       if (c.keyLast4.toLowerCase().includes("bad")) return { ok: false, canRead: [], error: "The tool rejected the key (401 Unauthorized)." };
       testedNow(c);
-      const canRead: Record<ToolId, string[]> = {
-        apollo: ["4 Apollo users", "Sequences and sent emails", "Replies and bounces", "Dialer calls", "New contacts"],
+      const apollo = ["4 Apollo users", "Sequences and sent emails", "Replies and bounces", "Dialer calls", "New contacts"];
+      const canRead: Record<"millionverifier" | "mailboxes" | "salesforce", string[]> = {
         millionverifier: [`${(c.creditsLeft ?? 0).toLocaleString()} credits on the account`, "Single email checks"],
         mailboxes: ["4 mailboxes on 3 domains", "Sender, receiver, date and subject only"],
         salesforce: ["Leads", "Opportunities", "Activities"],
       };
-      return { ok: true, canRead: canRead[tool] };
+      return { ok: true, canRead: isApolloTool(tool) ? apollo : canRead[tool as keyof typeof canRead] };
     }, { delay: 900 }),
 
   /** PUT /integrations/:tool/users/:externalUserId { empId } */
@@ -171,8 +198,8 @@ const mockIntegrationsApi: IntegrationsApi = {
     mock(() => {
       requireManage();
       const c = conn(tool);
-      if (c.status !== "working" && c.status !== "failing") throw new ApiError("validation", `${TOOL_META[tool].name} isn't turned on.`);
-      const items = tool === "apollo" ? 6 + Math.round(Math.random() * 12) : tool === "mailboxes" ? 1 + Math.round(Math.random() * 4) : Math.round(Math.random() * 20);
+      if (c.status !== "working" && c.status !== "failing") throw new ApiError("validation", `${toolMeta(tool, c.displayName).name} isn't turned on.`);
+      const items = isApolloTool(tool) ? 6 + Math.round(Math.random() * 12) : tool === "mailboxes" ? 1 + Math.round(Math.random() * 4) : Math.round(Math.random() * 20);
       const now = new Date().toISOString();
       runs().unshift({ id: uid("run"), tool, startedAt: now, finishedAt: now, items, result: "ok", attempt: 1 });
       c.lastSuccessAt = now;

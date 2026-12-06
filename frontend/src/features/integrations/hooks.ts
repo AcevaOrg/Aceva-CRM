@@ -4,7 +4,7 @@ import { isLive } from "@/lib/api/http";
 import { useSession } from "@/lib/auth/session";
 import { integrationsApi } from "./api";
 import { salesToolsApi } from "./live-api";
-import type { AddMailboxInput, ConnectionPatch, ToolId } from "./types";
+import type { AddApolloAccountInput, AddMailboxInput, ConnectionPatch, ToolId } from "./types";
 
 export const integrationKeys = {
   all: ["integrations"] as const,
@@ -47,6 +47,12 @@ function useInvalidate() {
 export function useSaveKey() {
   const done = useInvalidate();
   return useMutation({ mutationFn: ({ tool, key }: { tool: ToolId; key: string }) => integrationsApi.saveKey(tool, key), onSuccess: done });
+}
+
+/** Option B: add another Apollo account (step-up first). */
+export function useAddApolloAccount() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: (input: AddApolloAccountInput) => integrationsApi.addApolloAccount(input), onSuccess: done });
 }
 
 export function useRemoveConnection() {

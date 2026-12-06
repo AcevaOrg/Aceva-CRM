@@ -1,7 +1,10 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import {
+  APOLLO_ACCOUNTS_MAX,
+  APOLLO_TOOL_PREFIX,
+  type CreateApolloAccountRequest,
   INTEGRATION_SETTINGS,
-  INTEGRATION_TOOLS,
+  isApolloTool,
   type IntegrationConnectionView,
   type IntegrationOverviewView,
   type IntegrationRunResult,
@@ -37,10 +40,11 @@ import { ApolloClient } from './connectors/apollo.client';
 import { MillionVerifierClient } from './connectors/millionverifier.client';
 import { safeMessage, ToolError } from './connectors/tool-error';
 import { IngestService } from './ingest.service';
-import { IntegrationAlertsService, TOOL_LABEL } from './integration-alerts.service';
+import { IntegrationAlertsService } from './integration-alerts.service';
 import { apolloUser, type ToolAccount } from './rules/apollo-rules';
 import { creditRunwayDays, creditsUsedPerDay, CREDIT_BURN_DAYS } from './rules/health-rules';
 import { keyRotationDueAt, statusOf } from './rules/sync-rules';
+import { APOLLO_TOOLS_WHERE, toolLabel, toolOrder } from './rules/tool-names';
 
 type Tx = Prisma.TransactionClient;
 
@@ -50,6 +54,12 @@ const UNMATCHED_SHOWN = 200;
 
 /** A link never ends before it began, even when two servers' clocks differ a little. */
 const closingTime = (linkedAt: Date, now: Date): Date => (now.getTime() > linkedAt.getTime() ? now : linkedAt);
+
+/** One Apollo seat per person across every Apollo account: links to any Apollo account take the same lock. */
+const linkLockKey = (tool: IntegrationTool): string => `integration_link:${isApolloTool(tool) ? 'apollo' : tool}`;
+
+/** An added Apollo account (not the first one, and not MillionVerifier or the mailboxes). */
+const isAddedAccount = (tool: string): boolean => tool.startsWith(APOLLO_TOOL_PREFIX) && isApolloTool(tool);
 
 export function runView(r: IntegrationSyncRun): IntegrationRunView {
   return {
@@ -74,6 +84,10 @@ export function runView(r: IntegrationSyncRun): IntegrationRunView {
  * connection off need "confirm again"; every step is audited, and a changed key or a connection turned off is also a
  * security event (Module 4 records the request; the CTO and the Director are told). Tool users are linked to Emp-IDs;
  * when a salesperson leaves, their links are closed and their history stays.
+ *
+ * Option B: there can be several Apollo accounts (one per sales team). The first is "apollo"; each added one is
+ * "apollo-<label>" with its own key, users, links, schedule, status, items, runs and alerts. An added account starts with
+ * no key and turned off, and is removed as a whole (its key is erased, its history stays, its name is not used again).
  */
 @Injectable()
 export class ConnectionsService implements OnModuleInit {
@@ -98,20 +112,33 @@ export class ConnectionsService implements OnModuleInit {
 
   // ----------------------------------------------------------------------------------------------------------- reads
 
+  /** The connections that exist and are not removed, in screen order (the first Apollo account first). */
+  async tools(db: Tx | PrismaService = this.prisma): Promise<IntegrationTool[]> {
+    const rows = await db.integrationConnection.findMany({ where: { removedAt: null }, select: { tool: true } });
+    return rows.map((r) => r.tool as IntegrationTool).sort(toolOrder);
+  }
+
+  /** Removed Apollo accounts: what waits under them is not shown (nobody can link it any more). */
+  private async removedTools(): Promise<string[]> {
+    return (await this.prisma.integrationConnection.findMany({ where: { removedAt: { not: null } }, select: { tool: true } })).map((r) => r.tool);
+  }
+
   /** GET /integrations */
   async overview(): Promise<IntegrationOverviewView> {
     const settings = await this.settings.value<IntegrationSettings>(INTEGRATION_SETTINGS);
     const connections: IntegrationConnectionView[] = [];
-    for (const tool of INTEGRATION_TOOLS) connections.push(await this.view(tool));
+    for (const tool of await this.tools()) connections.push(await this.view(tool));
+    const removed = await this.removedTools();
     const [unmatchedUsers, unmatchedItems] = await Promise.all([
-      this.prisma.integrationToolUser.count({ where: { goneAt: null, links: { none: { closedAt: null } } } }),
-      this.prisma.integrationItem.count({ where: { employeeId: null, duplicateOfId: null, kind: { not: 'new_contact' } } }),
+      this.prisma.integrationToolUser.count({ where: { goneAt: null, tool: { notIn: removed }, links: { none: { closedAt: null } } } }),
+      this.prisma.integrationItem.count({ where: { employeeId: null, duplicateOfId: null, kind: { not: 'new_contact' }, tool: { notIn: removed } } }),
     ]);
     return { connections, alerts: await this.alerts.open(), unmatchedUsers, unmatchedItems, settings };
   }
 
-  async view(tool: IntegrationTool): Promise<IntegrationConnectionView> {
-    const c = await this.row(tool);
+  /** One connection as the screens see it. `row` lets a caller show a connection that was just removed. */
+  async view(tool: IntegrationTool, row?: IntegrationConnection): Promise<IntegrationConnectionView> {
+    const c = row ?? (await this.row(tool));
     const now = this.clock.now();
     const settings = await this.settings.value<IntegrationSettings>(INTEGRATION_SETTINGS);
     const [itemsToday, connectedBy, configured] = await Promise.all([
@@ -126,10 +153,13 @@ export class ConnectionsService implements OnModuleInit {
     }
     return {
       tool,
+      label: toolLabel(tool, c.displayName),
+      displayName: c.displayName,
+      removable: isAddedAccount(tool) && c.removedAt === null,
       status: statusOf({ configured, enabled: c.enabled, paused: c.paused, failingSince: c.failingSince }),
       keyLast4: c.keyLast4,
       keySetAt: c.keySetAt?.toISOString() ?? null,
-      keyRotationDueAt: tool === 'apollo' && c.keySetAt ? keyRotationDueAt(c.keySetAt).toISOString() : null,
+      keyRotationDueAt: isApolloTool(tool) && c.keySetAt ? keyRotationDueAt(c.keySetAt).toISOString() : null,
       testedAt: c.testedAt?.toISOString() ?? null,
       syncEveryMin: c.syncEveryMin as IntegrationSyncMinutes,
       connectedAt: c.connectedAt?.toISOString() ?? null,
@@ -149,7 +179,8 @@ export class ConnectionsService implements OnModuleInit {
   }
 
   async runs(tool?: IntegrationTool, take = RUNS_SHOWN): Promise<IntegrationRunView[]> {
-    const rows = await this.prisma.integrationSyncRun.findMany({ where: tool ? { tool } : {}, orderBy: [{ startedAt: 'desc' }, { id: 'desc' }], take });
+    const where = tool ? { tool } : { tool: { notIn: await this.removedTools() } };
+    const rows = await this.prisma.integrationSyncRun.findMany({ where, orderBy: [{ startedAt: 'desc' }, { id: 'desc' }], take });
     return rows.map(runView);
   }
 
@@ -158,9 +189,10 @@ export class ConnectionsService implements OnModuleInit {
     return { connection: await this.view(tool), users: await this.users(tool), runs: await this.runs(tool, 8) };
   }
 
-  /** GET /integrations/:tool/users */
+  /** GET /integrations/:tool/users: only this connection's users (each Apollo account lists its own). */
   async users(tool: IntegrationTool): Promise<ToolUserView[]> {
     if (tool === 'millionverifier') return [];
+    await this.row(tool);
     const [users, waiting] = await Promise.all([
       this.prisma.integrationToolUser.findMany({
         where: { tool },
@@ -190,7 +222,7 @@ export class ConnectionsService implements OnModuleInit {
   /** GET /integrations/unmatched: what is waiting for a link. Nothing about the prospect is shown. */
   async unmatched(): Promise<UnmatchedItemView[]> {
     const items = await this.prisma.integrationItem.findMany({
-      where: { employeeId: null, duplicateOfId: null, kind: { not: 'new_contact' } },
+      where: { employeeId: null, duplicateOfId: null, kind: { not: 'new_contact' }, tool: { notIn: await this.removedTools() } },
       orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
       take: UNMATCHED_SHOWN,
     });
@@ -210,16 +242,46 @@ export class ConnectionsService implements OnModuleInit {
     });
   }
 
+  // -------------------------------------------------------------------------------------------------- Apollo accounts
+
+  /**
+   * POST /integrations/apollo-accounts (step-up): an empty Apollo account for another sales team. It has no key and is
+   * off until the CTO or the Director saves a key, tests it, links its users and turns it on.
+   */
+  async createAccount(actor: Actor, dto: CreateApolloAccountRequest, sessionId: string | null, client: RequestInfo): Promise<IntegrationConnectionView> {
+    const tool = `${APOLLO_TOOL_PREFIX}${dto.label}` as IntegrationTool;
+    if (!isApolloTool(tool)) badRequest('bad_name', 'That is not a valid Apollo account name');
+    await this.stepUp.require(actor, sessionId, 'integrations.account.create', { type: 'integration', id: tool }, client);
+    const now = this.clock.now();
+    await this.prisma.$transaction(async (tx) => {
+      // Two people adding accounts at the same moment are put in line, so the limit and the names hold.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('integration_apollo_accounts', 0))`;
+      const existing = await tx.integrationConnection.findUnique({ where: { tool }, select: { removedAt: true } });
+      if (existing) {
+        conflict('name_taken', existing.removedAt ? 'That name belonged to a removed Apollo account and is not used again. Choose another' : 'An Apollo account with that name already exists');
+      }
+      const live = await tx.integrationConnection.findMany({ where: { ...APOLLO_TOOLS_WHERE, removedAt: null }, select: { displayName: true } });
+      if (live.length >= APOLLO_ACCOUNTS_MAX) conflict('too_many_accounts', `At most ${APOLLO_ACCOUNTS_MAX} Apollo accounts can be connected`);
+      if (live.some((c) => c.displayName?.toLowerCase() === dto.displayName.toLowerCase())) conflict('team_name_taken', 'Another Apollo account already has that team name');
+      // Starts with no key, off, not paused: the column defaults.
+      await tx.integrationConnection.create({ data: { tool, displayName: dto.displayName } });
+      await this.audit.record({ actorId: actor.id, action: 'integrations.account.created', targetType: 'integration', targetId: tool, details: { displayName: dto.displayName }, ...client }, tx);
+      await this.alerts.securityNotice(tx, actor.id, `Apollo account "${dto.displayName}" (${tool}) was added by ${actor.fullName} (${actor.empId})`, `account:${tool}:${now.getTime()}`);
+    });
+    return this.view(tool);
+  }
+
   // ------------------------------------------------------------------------------------------------------------ keys
 
-  /** POST /integrations/:tool/key (step-up). */
+  /** POST /integrations/:tool/key (step-up). Each Apollo account's key is encrypted on its own. */
   async saveKey(actor: Actor, tool: IntegrationTool, apiKey: string, sessionId: string | null, client: RequestInfo): Promise<IntegrationConnectionView> {
     if (tool === 'mailboxes') badRequest('no_key_for_mailboxes', 'The outreach mailboxes each have their own login. Add a mailbox instead');
+    await this.row(tool);
     await this.stepUp.require(actor, sessionId, 'integrations.key.save', { type: 'integration', id: tool }, client);
     const now = this.clock.now();
     const secretEnc = this.crypto.encrypt(apiKey);
     await this.prisma.$transaction(async (tx) => {
-      const before = await tx.integrationConnection.findUniqueOrThrow({ where: { tool } });
+      const before = await this.liveRow(tx, tool);
       await tx.integrationConnection.update({
         where: { tool },
         data: {
@@ -237,31 +299,48 @@ export class ConnectionsService implements OnModuleInit {
       });
       await this.audit.record({ actorId: actor.id, action: 'integrations.key.saved', targetType: 'integration', targetId: tool, details: { replaced: before.secretEnc !== null }, ...client }, tx);
       await this.alerts.resolve(tool, 'key_rotation', undefined, tx);
-      await this.alerts.securityNotice(tx, actor.id, `The ${TOOL_LABEL[tool]} key was ${before.secretEnc ? 'changed' : 'added'} by ${actor.fullName} (${actor.empId})`, `key:${tool}:${now.getTime()}`);
+      await this.alerts.securityNotice(tx, actor.id, `The ${toolLabel(tool, before.displayName)} key was ${before.secretEnc ? 'changed' : 'added'} by ${actor.fullName} (${actor.empId})`, `key:${tool}:${now.getTime()}`);
     });
     return this.view(tool);
   }
 
-  /** DELETE /integrations/:tool (step-up): the connection is turned off and its key is removed. */
+  /**
+   * DELETE /integrations/:tool (step-up). The first Apollo account and MillionVerifier: turned off and the key removed.
+   * An added Apollo account is removed as a whole: also its open user links are closed (their history stays), and it
+   * is no longer shown or synced. Nothing it brought in is deleted.
+   */
   async remove(actor: Actor, tool: IntegrationTool, sessionId: string | null, client: RequestInfo): Promise<IntegrationConnectionView> {
     if (tool === 'mailboxes') badRequest('no_key_for_mailboxes', 'Remove the mailboxes one by one, or turn the mailbox sync off');
+    await this.row(tool);
     await this.stepUp.require(actor, sessionId, 'integrations.remove', { type: 'integration', id: tool }, client);
     const now = this.clock.now();
-    await this.prisma.$transaction(async (tx) => {
-      const before = await tx.integrationConnection.findUniqueOrThrow({ where: { tool } });
-      if (!before.secretEnc) conflict('not_connected', `${TOOL_LABEL[tool]} has no key to remove`);
-      await tx.integrationConnection.update({
-        where: { tool },
-        data: { secretEnc: null, keyLast4: null, keySetAt: null, keySetById: null, testedAt: null, enabled: false, paused: false, failingSince: null, lastError: null, attempt: 0, nextSyncAt: null, creditsLeft: null, callsUsed: null, callsLimit: null },
-      });
-      await this.audit.record({ actorId: actor.id, action: 'integrations.removed', targetType: 'integration', targetId: tool, details: { wasOn: before.enabled }, ...client }, tx);
+    const account = isAddedAccount(tool);
+    const after = await this.prisma.$transaction(async (tx) => {
+      // The link lock first, then the row (the same order as setLink), so a removal and a new link never deadlock.
+      if (account) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${linkLockKey(tool)}, 0))`;
+      const before = await this.liveRow(tx, tool);
+      const label = toolLabel(tool, before.displayName);
+      if (!account && !before.secretEnc) conflict('not_connected', `${label} has no key to remove`);
+      const cleared = { secretEnc: null, keyLast4: null, keySetAt: null, keySetById: null, testedAt: null, enabled: false, paused: false, failingSince: null, lastError: null, attempt: 0, nextSyncAt: null, creditsLeft: null, callsUsed: null, callsLimit: null };
+      let linksClosed = 0;
+      if (account) {
+        const open = await tx.integrationUserLink.findMany({ where: { tool, closedAt: null }, select: { id: true, linkedAt: true } });
+        for (const l of open) await tx.integrationUserLink.update({ where: { id: l.id }, data: { closedAt: closingTime(l.linkedAt, now), closedById: actor.id, closeReason: 'unlinked' } });
+        linksClosed = open.length;
+      }
+      const row = await tx.integrationConnection.update({ where: { tool }, data: { ...cleared, ...(account ? { removedAt: now, removedById: actor.id } : {}) } });
+      await this.audit.record(
+        { actorId: actor.id, action: account ? 'integrations.account.removed' : 'integrations.removed', targetType: 'integration', targetId: tool, details: { wasOn: before.enabled, hadKey: before.secretEnc !== null, ...(account ? { linksClosed } : {}) }, ...client },
+        tx,
+      );
       await this.alerts.resolve(tool, undefined, undefined, tx);
-      await this.alerts.securityNotice(tx, actor.id, `The ${TOOL_LABEL[tool]} connection was removed by ${actor.fullName} (${actor.empId})`, `removed:${tool}:${now.getTime()}`);
+      await this.alerts.securityNotice(tx, actor.id, account ? `Apollo account ${label} was removed by ${actor.fullName} (${actor.empId})` : `The ${label} connection was removed by ${actor.fullName} (${actor.empId})`, `removed:${tool}:${now.getTime()}`);
+      return row;
     });
-    return this.view(tool);
+    return this.view(tool, after);
   }
 
-  /** POST /integrations/:tool/test (Apollo and MillionVerifier; each mailbox has its own test). */
+  /** POST /integrations/:tool/test (Apollo accounts and MillionVerifier; each mailbox has its own test). */
   async test(actor: Actor, tool: IntegrationTool, client: RequestInfo): Promise<IntegrationTestResultView> {
     if (tool === 'mailboxes') badRequest('test_each_mailbox', 'Test each mailbox on its own');
     const c = await this.row(tool);
@@ -269,12 +348,12 @@ export class ConnectionsService implements OnModuleInit {
     let result: IntegrationTestResultView;
     try {
       const key = this.crypto.decrypt(c.secretEnc);
-      if (tool === 'apollo') {
+      if (isApolloTool(tool)) {
         const session = this.apollo.session(key);
         await this.apollo.health(session);
         const users = await this.apollo.users(session);
         // So they can be linked before the connection is turned on (plan: test, link users, then turn on).
-        await this.saveToolUsers(users.map(apolloUser).filter((u) => u !== null && !u.deleted) as ToolAccount[]);
+        await this.saveToolUsers(tool, users.map(apolloUser).filter((u) => u !== null && !u.deleted) as ToolAccount[]);
         result = { ok: true, canRead: [`${users.length} Apollo user${users.length === 1 ? '' : 's'}`, 'Emails sent, bounced, unsubscribed and replied to', 'Dialer calls (when the key allows it)', 'New contacts (when the key allows it)'], error: null };
       } else {
         const left = await this.millionVerifier.credits(key);
@@ -290,14 +369,21 @@ export class ConnectionsService implements OnModuleInit {
     return result;
   }
 
-  /** PATCH /integrations/:tool: how often, and on, paused or off (off needs step-up). */
+  /** PATCH /integrations/:tool: how often, on, paused or off (off needs step-up), and an Apollo account's team name. */
   async update(actor: Actor, tool: IntegrationTool, dto: UpdateIntegrationRequest, sessionId: string | null, client: RequestInfo): Promise<IntegrationConnectionView> {
+    await this.row(tool);
+    if (dto.displayName !== undefined && !isApolloTool(tool)) badRequest('no_team_name', 'Only an Apollo account has a team name');
     if (dto.status === 'off') await this.stepUp.require(actor, sessionId, 'integrations.turn_off', { type: 'integration', id: tool }, client);
     const now = this.clock.now();
     await this.prisma.$transaction(async (tx) => {
-      const c = await tx.integrationConnection.findUniqueOrThrow({ where: { tool } });
+      const c = await this.liveRow(tx, tool);
       const data: Prisma.IntegrationConnectionUncheckedUpdateInput = {};
       if (dto.syncEveryMin) data.syncEveryMin = dto.syncEveryMin;
+      if (dto.displayName !== undefined && dto.displayName !== c.displayName) {
+        const taken = await tx.integrationConnection.findFirst({ where: { ...APOLLO_TOOLS_WHERE, removedAt: null, tool: { not: tool }, displayName: { equals: dto.displayName, mode: 'insensitive' } }, select: { tool: true } });
+        if (taken) conflict('team_name_taken', 'Another Apollo account already has that team name');
+        data.displayName = dto.displayName;
+      }
       if (dto.status === 'on') {
         if (!(await this.configured(c, tx))) conflict('not_connected', tool === 'mailboxes' ? 'Add a mailbox first' : 'Save a key first');
         if (!c.testedAt) conflict('test_first', 'Test the connection first');
@@ -324,51 +410,60 @@ export class ConnectionsService implements OnModuleInit {
       }
       await tx.integrationConnection.update({ where: { tool }, data });
       await this.audit.record(
-        { actorId: actor.id, action: 'integrations.changed', targetType: 'integration', targetId: tool, details: { before: { enabled: c.enabled, paused: c.paused, syncEveryMin: c.syncEveryMin }, after: { ...dto } }, ...client },
+        {
+          actorId: actor.id,
+          action: 'integrations.changed',
+          targetType: 'integration',
+          targetId: tool,
+          details: { before: { enabled: c.enabled, paused: c.paused, syncEveryMin: c.syncEveryMin, ...(dto.displayName !== undefined ? { displayName: c.displayName } : {}) }, after: { ...dto } },
+          ...client,
+        },
         tx,
       );
       if (dto.status === 'off' || dto.status === 'paused') await this.alerts.resolve(tool, 'failing', undefined, tx);
-      if (dto.status === 'off') await this.alerts.securityNotice(tx, actor.id, `The ${TOOL_LABEL[tool]} connection was turned off by ${actor.fullName} (${actor.empId})`, `off:${tool}:${now.getTime()}`);
+      if (dto.status === 'off') await this.alerts.securityNotice(tx, actor.id, `The ${toolLabel(tool, c.displayName)} connection was turned off by ${actor.fullName} (${actor.empId})`, `off:${tool}:${now.getTime()}`);
     });
     return this.view(tool);
   }
 
   // ----------------------------------------------------------------------------------------------------------- links
 
-  /** The tool's users, for linking. A new one nobody is linked to is reported to the CTO. */
-  async saveToolUsers(users: ToolAccount[]): Promise<void> {
+  /** One Apollo account's users, for linking. A new one nobody is linked to is reported to the CTO. */
+  async saveToolUsers(tool: IntegrationTool, users: ToolAccount[]): Promise<void> {
+    if (!isApolloTool(tool)) throw new Error(`saveToolUsers is for Apollo accounts, not ${tool}`);
     const now = this.clock.now();
-    const known = new Set((await this.prisma.integrationToolUser.findMany({ where: { tool: 'apollo' }, select: { externalUserId: true } })).map((u) => u.externalUserId));
+    const label = await this.alerts.label(tool);
+    const known = new Set((await this.prisma.integrationToolUser.findMany({ where: { tool }, select: { externalUserId: true } })).map((u) => u.externalUserId));
     for (const u of users) {
       await this.prisma.integrationToolUser.upsert({
-        where: { tool_externalUserId: { tool: 'apollo', externalUserId: u.externalUserId } },
-        create: { tool: 'apollo', externalUserId: u.externalUserId, name: u.name, email: u.email, firstSeenAt: now, lastSeenAt: now },
+        where: { tool_externalUserId: { tool, externalUserId: u.externalUserId } },
+        create: { tool, externalUserId: u.externalUserId, name: u.name, email: u.email, firstSeenAt: now, lastSeenAt: now },
         update: { name: u.name, email: u.email, lastSeenAt: now, goneAt: null },
       });
       if (!known.has(u.externalUserId)) {
         await this.alerts.raise({
-          tool: 'apollo',
+          tool,
           kind: 'unlinked_user',
           subject: u.externalUserId,
           severity: 'warning',
-          title: `New Apollo user not linked: ${u.name}`,
+          title: `New ${label} user not linked: ${u.name}`,
           detail: 'Their work waits and is counted for nobody until they are linked to an Emp-ID.',
           audience: 'cto',
         });
       }
     }
     const listed = users.map((u) => u.externalUserId);
-    const gone = await this.prisma.integrationToolUser.findMany({ where: { tool: 'apollo', goneAt: null, externalUserId: { notIn: listed } }, select: { externalUserId: true } });
+    const gone = await this.prisma.integrationToolUser.findMany({ where: { tool, goneAt: null, externalUserId: { notIn: listed } }, select: { externalUserId: true } });
     for (const g of gone) {
-      await this.prisma.integrationToolUser.update({ where: { tool_externalUserId: { tool: 'apollo', externalUserId: g.externalUserId } }, data: { goneAt: now } });
-      await this.alerts.resolve('apollo', 'unlinked_user', g.externalUserId);
+      await this.prisma.integrationToolUser.update({ where: { tool_externalUserId: { tool, externalUserId: g.externalUserId } }, data: { goneAt: now } });
+      await this.alerts.resolve(tool, 'unlinked_user', g.externalUserId);
     }
   }
-
 
   /** PUT /integrations/:tool/users/:externalUserId. null closes the link. */
   async link(actor: Actor, tool: IntegrationTool, externalUserId: string, dto: LinkToolUserRequest, client: RequestInfo): Promise<ToolUserView> {
     if (tool === 'millionverifier') badRequest('no_users', 'MillionVerifier has no users to link: checks are made through Aceva');
+    await this.row(tool);
     const user = await this.prisma.integrationToolUser.findUnique({ where: { tool_externalUserId: { tool, externalUserId } } });
     if (!user) notFound('Tool user not found');
     await this.prisma.$transaction((tx) => this.setLink(tx, actor, tool, externalUserId, dto.empId, client));
@@ -381,7 +476,9 @@ export class ConnectionsService implements OnModuleInit {
 
   /** Inside the caller's transaction: closes the open link (if any) and opens the new one. */
   async setLink(tx: Tx, actor: Actor, tool: IntegrationTool, externalUserId: string, empId: string | null, client: RequestInfo): Promise<void> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`integration_link:${tool}`}, 0))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${linkLockKey(tool)}, 0))`;
+    // A removed Apollo account takes no new links (its removal holds the same lock).
+    if (isApolloTool(tool)) await this.liveRow(tx, tool);
     const open = await tx.integrationUserLink.findFirst({ where: { tool, externalUserId, closedAt: null }, include: { employee: { select: { empId: true } } } });
     if ((open?.employee.empId ?? null) === empId) return;
     let employeeId: string | null = null;
@@ -390,8 +487,13 @@ export class ConnectionsService implements OnModuleInit {
       if (!e || e.status !== 'active') badRequest('unknown_employee', `${empId} is not an active employee`);
       // "Sales tool accounts only count work for people in Sales."
       if (!(await this.metrics.isSalesperson(e.id, tx))) badRequest('not_sales', 'Tool users are linked to people in Sales only');
-      if (tool === 'apollo' && (await tx.integrationUserLink.findFirst({ where: { tool, employeeId: e.id, closedAt: null }, select: { id: true } }))) {
-        conflict('already_linked', `${empId} is already linked to another Apollo user. Close that link first`);
+      if (isApolloTool(tool)) {
+        // One Apollo seat per person, across every Apollo account.
+        const seat = await tx.integrationUserLink.findFirst({ where: { ...APOLLO_TOOLS_WHERE, employeeId: e.id, closedAt: null }, select: { tool: true } });
+        if (seat) {
+          const where = seat.tool === tool ? 'another user of this Apollo account' : `a user of ${await this.alerts.label(seat.tool as IntegrationTool, tx)}`;
+          conflict('already_linked', `${empId} is already linked to ${where}. Close that link first`);
+        }
       }
       employeeId = e.id;
     }
@@ -412,15 +514,16 @@ export class ConnectionsService implements OnModuleInit {
     const links = await tx.integrationUserLink.findMany({ where: { employeeId: leaver.id, closedAt: null }, include: { toolUser: true } });
     const now = this.clock.now();
     for (const l of links) {
+      const tool = l.tool as IntegrationTool;
       await tx.integrationUserLink.update({ where: { id: l.id }, data: { closedAt: closingTime(l.linkedAt, now), closeReason: 'employee_left' } });
       await this.audit.record({ actorId: null, action: 'integrations.user.unlinked', targetType: 'integration', targetId: l.tool, details: { externalUserId: l.externalUserId, empId: leaver.empId, reason: 'employee_left' } }, tx);
       await this.alerts.raise(
         {
-          tool: l.tool as IntegrationTool,
+          tool,
           kind: 'unlinked_user',
           subject: l.externalUserId,
           severity: 'warning',
-          title: `${l.toolUser.name} (${TOOL_LABEL[l.tool as IntegrationTool]}) has nobody linked now`,
+          title: `${l.toolUser.name} (${await this.alerts.label(tool, tx)}) has nobody linked now`,
           detail: `${leaver.fullName} (${leaver.empId}) left. Give the seat to someone else and link it to their Emp-ID. The history stays with ${leaver.empId}.`,
           audience: 'cto',
         },
@@ -431,8 +534,19 @@ export class ConnectionsService implements OnModuleInit {
 
   // --------------------------------------------------------------------------------------------------------- helpers
 
+  /** The connection, or "not found" when there is none by that name or it was removed. */
   async row(tool: IntegrationTool): Promise<IntegrationConnection> {
-    return this.prisma.integrationConnection.findUniqueOrThrow({ where: { tool } });
+    const c = await this.prisma.integrationConnection.findUnique({ where: { tool } });
+    if (!c || c.removedAt) notFound('Integration not found');
+    return c;
+  }
+
+  /** The same inside a transaction, with the row locked (a removal and a change never cross). */
+  private async liveRow(tx: Tx, tool: IntegrationTool): Promise<IntegrationConnection> {
+    await tx.$queryRaw`SELECT 1 FROM integration_connections WHERE tool = ${tool} FOR UPDATE`;
+    const c = await tx.integrationConnection.findUnique({ where: { tool } });
+    if (!c || c.removedAt) notFound('Integration not found');
+    return c;
   }
 
   /** A key is saved (mailboxes: at least one mailbox is saved). */

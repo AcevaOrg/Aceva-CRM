@@ -155,9 +155,9 @@ export class SalesMetricsService {
           WHERE i.employee_id = ${employeeId}::uuid AND i.kind = ${kind} AND i.duplicate_of_id IS NULL AND i.excluded_at IS NULL
             AND i.occurred_at >= ${range.gte} AND i.occurred_at < ${range.lt}
             -- Anyone with a mailbox can send mail to any address: from a mailbox, only mail with a lead counts
-            -- (or mail that Apollo reported too).
+            -- (or mail that an Apollo account reported too: 'apollo' or 'apollo-<label>').
             AND (i.tool <> 'mailboxes' OR i.lead_id IS NOT NULL
-                 OR EXISTS (SELECT 1 FROM integration_items d WHERE d.duplicate_of_id = i.id AND d.tool = 'apollo')))
+                 OR EXISTS (SELECT 1 FROM integration_items d WHERE d.duplicate_of_id = i.id AND (d.tool = 'apollo' OR d.tool LIKE 'apollo-%'))))
         +
         (SELECT count(*) FROM sales_activities a
           WHERE a.actor_id = ${employeeId}::uuid AND a.kind::text = ${kind} AND a.source = 'manual'

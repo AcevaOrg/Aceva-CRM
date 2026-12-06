@@ -2,12 +2,12 @@
 import { CircleCheck, CirclePause, CircleX, Plug, Power } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { TOOL_META } from "../logic";
+import { toolFamily } from "../logic";
 import type { ConnectionStatus, ToolId } from "../types";
 
 /** Neutral lettered tile (no third-party logos in the app). */
 export function ToolTile({ tool, size = 40 }: { tool: ToolId; size?: number }) {
-  const m = TOOL_META[tool];
+  const m = toolFamily(tool);
   return (
     <span
       aria-hidden

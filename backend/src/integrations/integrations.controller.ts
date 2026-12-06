@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   addMailboxSchema,
   changeMailboxPasswordSchema,
+  createApolloAccountSchema,
   integrationRunsQuerySchema,
   integrationToolSchema,
   type IntegrationTool,
@@ -29,8 +30,9 @@ class LinkDto extends createZodDto(linkToolUserSchema) {}
 class AddMailboxDto extends createZodDto(addMailboxSchema) {}
 class UpdateMailboxDto extends createZodDto(updateMailboxSchema) {}
 class ChangePasswordDto extends createZodDto(changeMailboxPasswordSchema) {}
+class CreateApolloAccountDto extends createZodDto(createApolloAccountSchema) {}
 
-/** An unknown tool name in the address is simply not found. */
+/** An unknown tool name in the address (or one that breaks the Apollo naming rule) is simply not found. */
 function toolOf(value: string): IntegrationTool {
   const parsed = integrationToolSchema.safeParse(value);
   if (!parsed.success) notFound('Integration not found');
@@ -40,7 +42,8 @@ function toolOf(value: string): IntegrationTool {
 /**
  * Module 16: sales tool integrations (plan section 21). integrations.view (the CTO, the Director and the CEO / Founder /
  * Owner) sees; integrations.manage (the CTO and the Director only) changes. No route ever returns a key or a password.
- * The routes with a fixed word (sync-runs, unmatched, mailboxes) come before ':tool'.
+ * Each Apollo account is its own ':tool' ("apollo", "apollo-sara", ...). The routes with a fixed word (sync-runs,
+ * unmatched, mailboxes, apollo-accounts) come before ':tool'.
  */
 @ApiTags('integrations')
 @Controller('integrations')
@@ -115,6 +118,13 @@ export class IntegrationsController {
     return this.mailboxes.test(actor, id, client);
   }
 
+  @Post('apollo-accounts')
+  @RequirePermission(INTEGRATIONS_MANAGE)
+  @ApiOperation({ summary: 'M16: add an Apollo account for another sales team (step-up). It starts with no key and turned off' })
+  createApolloAccount(@CurrentActor() actor: Actor, @Body() body: CreateApolloAccountDto, @CurrentSessionId() sessionId: string | null, @ClientInfo() client: RequestInfo) {
+    return this.connections.createAccount(actor, body, sessionId, client);
+  }
+
   @Get(':tool')
   @RequirePermission(INTEGRATIONS_VIEW)
   @ApiOperation({ summary: 'M16: one tool: its connection, users and latest runs' })
@@ -132,7 +142,7 @@ export class IntegrationsController {
 
   @Delete(':tool')
   @RequirePermission(INTEGRATIONS_MANAGE)
-  @ApiOperation({ summary: 'M16: remove a connection and its key (step-up)' })
+  @ApiOperation({ summary: "M16: remove a connection's key (step-up). An added Apollo account is removed as a whole; its history stays" })
   remove(@CurrentActor() actor: Actor, @Param('tool') tool: string, @CurrentSessionId() sessionId: string | null, @ClientInfo() client: RequestInfo) {
     return this.connections.remove(actor, toolOf(tool), sessionId, client);
   }
@@ -147,7 +157,7 @@ export class IntegrationsController {
 
   @Patch(':tool')
   @RequirePermission(INTEGRATIONS_MANAGE)
-  @ApiOperation({ summary: 'M16: sync every 15 or 30 minutes; turn on, pause, or turn off (off needs step-up)' })
+  @ApiOperation({ summary: "M16: sync every 15 or 30 minutes; turn on, pause, or turn off (off needs step-up); an Apollo account's team name" })
   update(@CurrentActor() actor: Actor, @Param('tool') tool: string, @Body() body: UpdateDto, @CurrentSessionId() sessionId: string | null, @ClientInfo() client: RequestInfo) {
     return this.connections.update(actor, toolOf(tool), body, sessionId, client);
   }

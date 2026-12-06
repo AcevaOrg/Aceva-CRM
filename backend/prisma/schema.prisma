@@ -3688,6 +3688,7 @@ enum SalesEmailCheck {
   unchecked
   valid
   invalid
+  disposable
   catch_all
   unknown
 
@@ -4417,9 +4418,15 @@ model SalesCommissionLineEvent {
 // ---------------------------------------------------------------------------------------------------------------------
 // Module 16: sales tool integrations (plan section 21). Rules that Prisma cannot express are in the migration.
 
-/// One row per connectable tool (apollo, millionverifier, mailboxes). The API key is stored only as AES-256-GCM text.
+/// One row per connection: millionverifier, mailboxes, and one per Apollo account ("apollo", then "apollo-<label>" for
+/// each added account, Option B). The API key is stored only as AES-256-GCM text, each account's key on its own.
 model IntegrationConnection {
   tool          String    @id
+  /// An Apollo account's team name ("Team Sara"), shown on the screens and in alerts.
+  displayName   String?   @map("display_name")
+  /// An added Apollo account that was removed: its key is erased, its history stays, and its name is never used again.
+  removedAt     DateTime? @map("removed_at") @db.Timestamptz(3)
+  removedById   String?   @map("removed_by") @db.Uuid
   secretEnc     String?   @map("secret_enc")
   keyLast4      String?   @map("key_last4")
   keySetAt      DateTime? @map("key_set_at") @db.Timestamptz(3)

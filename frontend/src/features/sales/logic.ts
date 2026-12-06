@@ -50,10 +50,30 @@ export const SOURCE_LABEL: Record<LeadSource, string> = {
 export const CHECK_META: Record<EmailCheck, { label: string; tone: BadgeTone }> = {
   valid: { label: "Valid", tone: "success" },
   invalid: { label: "Invalid", tone: "danger" },
+  disposable: { label: "Disposable", tone: "danger" },
   catch_all: { label: "Catch-all", tone: "warning" },
   unknown: { label: "Unknown", tone: "neutral" },
   unchecked: { label: "Not checked", tone: "outline" },
 };
+
+/**
+ * The email checks that keep a lead out of a sequence: the address does not exist (invalid) or is a temporary address
+ * (disposable). Catch-all and unknown are only "risky", so they are not in this group. Each result is still shown on
+ * its own everywhere else.
+ */
+export const CANT_SEND_CHECKS: readonly EmailCheck[] = ["invalid", "disposable"];
+
+export function cantGoInSequence(check: EmailCheck): boolean {
+  return CANT_SEND_CHECKS.includes(check);
+}
+
+/** The Leads screen's email-check filter: one result, or "cant_send" for every result that cannot go in a sequence. */
+export type EmailCheckFilter = "" | EmailCheck | "cant_send";
+
+export function matchesCheckFilter(check: EmailCheck, filter: EmailCheckFilter): boolean {
+  if (!filter) return true;
+  return filter === "cant_send" ? cantGoInSequence(check) : check === filter;
+}
 
 export const ACTIVITY_LABEL: Record<ActivityKind, string> = {
   email_sent: "Email sent",

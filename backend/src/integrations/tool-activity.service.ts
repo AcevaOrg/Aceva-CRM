@@ -3,6 +3,7 @@ import {
   INTEGRATION_ITEM_KINDS,
   type IntegrationItemKind,
   type IntegrationTool,
+  isApolloTool,
   type ResolveToolActivityFlagRequest,
   type SalesToolStatusView,
   type ToolActivityFlagsQuery,
@@ -57,10 +58,21 @@ export class ToolActivityService {
 
   /** GET /sales/tool-status */
   async status(): Promise<SalesToolStatusView> {
-    const [apollo, mailboxes, millionVerifier] = await Promise.all([this.connections.view('apollo'), this.connections.view('mailboxes'), this.connections.view('millionverifier')]);
     const connected = (s: string) => s === 'working' || s === 'failing';
+    const apolloTools = (await this.connections.tools()).filter((t) => isApolloTool(t));
+    const [apollos, mailboxes, millionVerifier] = await Promise.all([
+      Promise.all(apolloTools.map((t) => this.connections.view(t))),
+      this.connections.view('mailboxes'),
+      this.connections.view('millionverifier'),
+    ]);
+    // One combined Apollo status: on when any account is on, failing when any account that is on fails, and only as
+    // fresh as the stalest account that is on.
+    // With none on, the accounts as they are (with one account this is exactly what it showed before).
+    const on = apollos.filter((a) => connected(a.status));
+    const pool = on.length ? on : apollos;
+    const stalest = pool.some((a) => a.lastSuccessAt === null) ? null : (pool.map((a) => a.lastSuccessAt!).sort()[0] ?? null);
     return {
-      apollo: { connected: connected(apollo.status), failing: apollo.status === 'failing', lastSuccessAt: apollo.lastSuccessAt },
+      apollo: { connected: on.length > 0, failing: on.some((a) => a.status === 'failing'), lastSuccessAt: stalest },
       mailboxes: { connected: connected(mailboxes.status), failing: mailboxes.status === 'failing', lastSuccessAt: mailboxes.lastSuccessAt },
       millionverifier: { connected: connected(millionVerifier.status), failing: millionVerifier.status === 'failing', creditsLeft: millionVerifier.creditsLeft },
     };

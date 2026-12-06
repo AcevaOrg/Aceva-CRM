@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   INTEGRATION_SETTINGS,
+  isApolloTool,
   type IntegrationAlertKind,
   type IntegrationAlertView,
   type IntegrationSettings,
@@ -16,6 +17,7 @@ import { ModuleSettingsService } from '../settings/module-settings.service';
 import { domainViews, mailboxCounts } from './mail-stats';
 import { bounceRatePct, overBounceLimit } from './rules/health-rules';
 import { keyRotationDueAt } from './rules/sync-rules';
+import { toolLabel } from './rules/tool-names';
 
 type Tx = Prisma.TransactionClient;
 
@@ -32,13 +34,13 @@ export interface NewIntegrationAlert {
   audience: AlertAudience;
 }
 
-export const TOOL_LABEL: Record<IntegrationTool, string> = { apollo: 'Apollo', millionverifier: 'MillionVerifier', mailboxes: 'Outreach mailboxes' };
 
 /**
  * Module 16: the alerts of plan section 21. A connection failing (to the CTO), MillionVerifier credits below the set
  * level (to the sales manager and the Director), a mailbox or domain bouncing over the limit (to the sales manager), a
  * new tool user nobody is linked to (to the CTO), and the 3-monthly key change. One open alert per tool, kind and
- * subject: people are told once, and the alert closes by itself when the cause is gone.
+ * subject: people are told once, and the alert closes by itself when the cause is gone. Each Apollo account has its own
+ * alerts, named with its team ("Apollo (Team Sara) has been failing ...").
  */
 @Injectable()
 export class IntegrationAlertsService {
@@ -76,6 +78,12 @@ export class IntegrationAlertsService {
       return true;
     };
     return db ? run(db) : this.prisma.$transaction(run);
+  }
+
+  /** A connection's name with its team name, for messages ("Apollo (Team Sara)"). */
+  async label(tool: IntegrationTool, db: Tx | PrismaService = this.prisma): Promise<string> {
+    const c = isApolloTool(tool) ? await db.integrationConnection.findUnique({ where: { tool }, select: { displayName: true } }) : null;
+    return toolLabel(tool, c?.displayName);
   }
 
   async resolve(tool: IntegrationTool, kind?: IntegrationAlertKind, subject?: string, db: Tx | PrismaService = this.prisma): Promise<void> {
@@ -118,24 +126,27 @@ export class IntegrationAlertsService {
   private async evaluateConnections(): Promise<void> {
     const { failingAlertMinutes } = await this.settings.value<IntegrationSettings>(INTEGRATION_SETTINGS);
     const now = this.clock.now();
-    for (const c of await this.prisma.integrationConnection.findMany()) {
+    // A removed Apollo account is off and has no key, so nothing is raised for it; it is skipped here as well.
+    for (const c of await this.prisma.integrationConnection.findMany({ where: { removedAt: null } })) {
       const tool = c.tool as IntegrationTool;
+      const label = toolLabel(tool, c.displayName);
       const running = c.enabled && !c.paused;
       if (running && c.failingSince && now.getTime() - c.failingSince.getTime() >= failingAlertMinutes * 60_000) {
         await this.raise({
           tool,
           kind: 'failing',
           severity: 'danger',
-          title: `${TOOL_LABEL[tool]} has been failing for over ${failingAlertMinutes} minutes`,
+          title: `${label} has been failing for over ${failingAlertMinutes} minutes`,
           detail: `${c.lastError ?? 'Check the key and the tool.'} Last successful sync: ${c.lastSuccessAt ? c.lastSuccessAt.toISOString() : 'never'}.`,
           audience: 'cto',
         });
       } else if (!running || !c.failingSince) {
         await this.resolve(tool, 'failing');
       }
-      if (tool === 'apollo' && c.keySetAt && keyRotationDueAt(c.keySetAt).getTime() <= now.getTime()) {
-        await this.raise({ tool, kind: 'key_rotation', severity: 'warning', title: 'The Apollo master key is due to be changed', detail: 'It is changed every 3 months, and on the same day anyone who could see it leaves.', audience: 'cto' });
-      } else if (tool === 'apollo') {
+      // Each Apollo account's master key has its own age.
+      if (isApolloTool(tool) && c.keySetAt && keyRotationDueAt(c.keySetAt).getTime() <= now.getTime()) {
+        await this.raise({ tool, kind: 'key_rotation', severity: 'warning', title: `The ${label} master key is due to be changed`, detail: 'It is changed every 3 months, and on the same day anyone who could see it leaves.', audience: 'cto' });
+      } else if (isApolloTool(tool)) {
         await this.resolve(tool, 'key_rotation');
       }
     }

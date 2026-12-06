@@ -3,6 +3,7 @@ import { bounceRatePct, creditRunwayDays, creditsUsedPerDay, overBounceLimit } f
 import { holderAt, pickSameEmail, type DuplicateCandidate, type SameEmailFacts } from './item-rules';
 import { redactRaw } from './redact';
 import { afterRun, keyRotationDueAt, statusOf } from './sync-rules';
+import { isMailTool, sourceOf, toolLabel, toolName, toolOrder } from './tool-names';
 
 const at = (iso: string) => new Date(iso);
 const NOW = at('2026-12-08T09:00:00Z');
@@ -108,6 +109,44 @@ describe('the same email seen by Apollo and by the mailbox counts once', () => {
   it('calls and checks are never merged, nor items without a mailbox', () => {
     expect(pickSameEmail({ ...sent, kind: 'call' }, [candidate({ kind: 'call' })])).toBeNull();
     expect(pickSameEmail({ ...sent, mailboxAddress: null }, [candidate({ mailboxAddress: null })])).toBeNull();
+  });
+
+  it('Option B: the same email seen through two Apollo accounts, or an added account and a mailbox, counts once', () => {
+    const viaSara: SameEmailFacts = { ...sent, tool: 'apollo-sara' };
+    // Account "apollo-sara" sees an email the first account already reported.
+    expect(pickSameEmail(viaSara, [candidate({ tool: 'apollo', id: 'first' })])).toBe('first');
+    // The mailbox sees an email only the added account reported.
+    expect(pickSameEmail(sent, [candidate({ tool: 'apollo-sara', id: 'sara' })])).toBe('sara');
+    // Never against its own account, and never against MillionVerifier.
+    expect(pickSameEmail(viaSara, [candidate({ tool: 'apollo-sara' })])).toBeNull();
+    expect(pickSameEmail(viaSara, [candidate({ tool: 'millionverifier' })])).toBeNull();
+    // A name that breaks the naming rule is not an Apollo account.
+    expect(pickSameEmail(sent, [candidate({ tool: 'apollo-X' as never })])).toBeNull();
+  });
+});
+
+describe('Option B: connection names', () => {
+  it('labels each Apollo account with its team, and gives every Apollo account the same source', () => {
+    expect(toolLabel('apollo')).toBe('Apollo');
+    expect(toolLabel('apollo', 'Team Ali')).toBe('Apollo (Team Ali)');
+    expect(toolLabel('apollo-sara', 'Team Sara')).toBe('Apollo (Team Sara)');
+    expect(toolLabel('apollo-sales-01')).toBe('Apollo (sales-01)');
+    expect(toolLabel('millionverifier')).toBe('MillionVerifier');
+    expect(toolLabel('mailboxes')).toBe('Outreach mailboxes');
+    for (const t of ['apollo', 'apollo-sara']) {
+      expect(sourceOf(t)).toBe('apollo');
+      expect(toolName(t)).toBe('Apollo');
+    }
+    expect(sourceOf('mailboxes')).toBe('mailbox');
+  });
+
+  it('every Apollo account and the mailboxes see emails; MillionVerifier does not', () => {
+    expect(['apollo', 'apollo-team2', 'mailboxes'].map(isMailTool)).toEqual([true, true, true]);
+    expect(['millionverifier', 'apollo-', 'apollox', 'salesforce'].map(isMailTool)).toEqual([false, false, false, false]);
+  });
+
+  it('shows the first Apollo account first, the added ones by name, then MillionVerifier and the mailboxes', () => {
+    expect(['mailboxes', 'apollo-zed', 'millionverifier', 'apollo', 'apollo-ann'].sort(toolOrder)).toEqual(['apollo', 'apollo-ann', 'apollo-zed', 'millionverifier', 'mailboxes']);
   });
 });
 

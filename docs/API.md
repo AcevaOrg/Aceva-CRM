@@ -978,19 +978,22 @@ the move into approved; `rejected` and `included` are final; nobody decides thei
 ## Module 16: sales tool integrations
 
 Rules and the hand check: `docs/M16-ACCEPTANCE.md`. `integrations.view` is held by the CEO / Founder / Owner, the
-Director and the CTO; `integrations.manage` by the Director and the CTO. `:tool` is `apollo`, `millionverifier` or
-`mailboxes` (anything else: 404). No answer ever contains a key or a password.
+Director and the CTO; `integrations.manage` by the Director and the CTO. `:tool` is `apollo`, an added Apollo account
+`apollo-<label>` (Option B, see below), `millionverifier` or `mailboxes`. Anything else, and a removed account, is 404.
+No answer ever contains a key or a password. Each connection carries `label` ("Apollo (Team Sara)"), `displayName` and
+`removable` (true only for an added Apollo account).
 
 | Endpoint | Who | Notes |
 |---|---|---|
 | `GET /integrations` | view | `{ connections, alerts, unmatchedUsers, unmatchedItems, settings }` |
 | `GET /integrations/:tool` | view | `{ connection, users, runs }` |
+| `POST /integrations/apollo-accounts {label, displayName}` | manage + step-up | Option B: another Apollo account, `apollo-<label>`. `label`: 2 to 20 lowercase letters, digits and single hyphens. `displayName`: the team, 2 to 60 characters, one line. Starts with no key and turned off. `400` bad name; `409 name_taken` (also a removed account's name), `team_name_taken`, `too_many_accounts` (20) |
 | `POST /integrations/:tool/key {apiKey}` | manage + step-up | Apollo and MillionVerifier. Encrypted at once; `keyLast4` only. `400 no_key_for_mailboxes` |
-| `DELETE /integrations/:tool` | manage + step-up | Turns it off and removes the key. `409 not_connected` |
+| `DELETE /integrations/:tool` | manage + step-up | Turns it off and removes the key. `409 not_connected`. An added Apollo account is removed as a whole: key erased, open user links closed, hidden from every list; its items, runs and audit stay, and its name is never used again |
 | `POST /integrations/:tool/test` | manage | `{ ok, canRead, error }`. A passed Apollo test also lists its users. `409 not_connected`, `400 test_each_mailbox` |
-| `PATCH /integrations/:tool {syncEveryMin?, status?}` | manage; `off` also step-up | `status`: `on`, `paused`, `off`. `409 test_first`, `not_connected`, `not_on` |
+| `PATCH /integrations/:tool {syncEveryMin?, status?, displayName?}` | manage; `off` also step-up | `status`: `on`, `paused`, `off`. `displayName`: Apollo accounts only (`400 no_team_name`, `409 team_name_taken`). `409 test_first`, `not_connected`, `not_on` |
 | `GET /integrations/:tool/users` | view | Tool users, who each is linked to, and how many items wait |
-| `PUT /integrations/:tool/users/:externalUserId {empId}` | manage | `null` closes the link. `400 unknown_employee`, `not_sales`, `no_users`; `409 already_linked` |
+| `PUT /integrations/:tool/users/:externalUserId {empId}` | manage | `null` closes the link. `400 unknown_employee`, `not_sales`, `no_users`; `409 already_linked` (one Apollo seat per person across every Apollo account) |
 | `POST /integrations/:tool/sync-now` | manage | The run. `409 not_on`, `paused`, `already_running` |
 | `GET /integrations/sync-runs?tool=` | view | The latest 15 runs |
 | `GET /integrations/unmatched` | view | Waiting items (up to 200); nothing about the prospect |
@@ -1001,8 +1004,8 @@ Director and the CTO; `integrations.manage` by the Director and the CTO. `:tool`
 | `DELETE /integrations/mailboxes/:id` | manage + step-up | The password is erased; what was counted stays |
 | `POST /integrations/mailboxes/:id/test` | manage | Logs in and opens the folders read-only |
 | `POST /sales/leads/verify/preview {leadIds?}` | `sales.own` | What it would cost. No `leadIds`: the caller's unchecked leads (up to 100) |
-| `POST /sales/leads/verify {leadIds?}` | `sales.own` | Only leads the caller may change. `409 tool_not_connected`, `already_running`. `stopped`: `no_credits`, `bad_key`, `tool_unavailable` |
-| `GET /sales/tool-status` | `sales.own` | How fresh each tool is |
+| `POST /sales/leads/verify {leadIds?}` | `sales.own` | Only leads the caller may change. `results`: `valid`, `invalid`, `disposable`, `catch_all`, `unknown`, as MillionVerifier gave them. `409 tool_not_connected`, `already_running`. `stopped`: `no_credits`, `bad_key`, `tool_unavailable` |
+| `GET /sales/tool-status` | `sales.own` | How fresh each tool is. `apollo` combines every Apollo account: connected if any is on, failing if any connected one fails, last update the oldest of them |
 | `GET /sales/tool-activity?day=&empId=` | `sales.own` | My synced activity; `empId` for the sales manager's team (otherwise 403) |
 | `POST /sales/tool-activity/:id/flag {reason}` | the person it counts for | Others get 404. `409 already_flagged`, `already_excluded` |
 | `GET /sales/tool-activity/flags?status=open` | `sales.own` | Mine; the sales manager also sees the team's |

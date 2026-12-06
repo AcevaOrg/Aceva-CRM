@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
-  Ban, CircleAlert, CircleCheck, Coins, Eye, EyeOff, KeyRound, Mail, Pause, Play, Power, RefreshCw, Settings2, TriangleAlert, UserPlus,
+  Ban, CircleAlert, CircleCheck, Coins, Eye, EyeOff, KeyRound, Mail, Pause, Play, Plus, Power, RefreshCw, Settings2, TriangleAlert, UserPlus,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,8 +21,9 @@ import { useCan } from "@/lib/auth/viewer";
 import { formatDateTime, formatRelative, formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useIntegrationsOverview, useMailboxes, usePauseMailbox, useSyncNow, useSyncRuns, useUnmatched, useUpdateConnection } from "../hooks";
-import { creditRunwayDays, rate, TOOL_META, TOOL_ORDER } from "../logic";
+import { creditRunwayDays, rate, sortConnections, toolMeta } from "../logic";
 import type { IntegrationAlert, ToolConnection } from "../types";
+import { AddApolloAccountDialog } from "./add-apollo-account-dialog";
 import { ConnectionBadge, KeyMask, ToolTile } from "./tool-ui";
 
 const failed = (fallback: string) => (e: unknown) => toast.error(e instanceof Error ? e.message : fallback);
@@ -38,13 +39,22 @@ export function IntegrationsHealthScreen() {
 function HealthInner() {
   const q = useIntegrationsOverview();
   const canManage = useCan("integrations.manage");
+  const [adding, setAdding] = React.useState(false);
   return (
     <>
       <PageHeader
         title="Integrations"
         description="The sales tools Aceva pays for, connected read-only. Work counts sync every 15 to 30 minutes; API keys and mailbox passwords never leave the server."
         seal="highly"
+        actions={
+          canManage && q.isSuccess ? (
+            <Button variant="outline" onClick={() => setAdding(true)}>
+              <Plus /> Add Apollo account
+            </Button>
+          ) : undefined
+        }
       />
+      {canManage && adding && <AddApolloAccountDialog open onOpenChange={setAdding} />}
       {!canManage && (
         <div className="mb-5">
           <MakerCheckerNote reason="View only. The CTO and the Director manage connections, keys, syncs and user links." />
@@ -58,10 +68,9 @@ function HealthInner() {
         <div className="grid gap-6">
           {q.data.alerts.length > 0 && <Alerts alerts={q.data.alerts} />}
           <div className="grid gap-5 lg:grid-cols-2">
-            {TOOL_ORDER.map((t) => {
-              const c = q.data.connections.find((x) => x.tool === t);
-              return c ? <ToolCard key={t} c={c} /> : null;
-            })}
+            {sortConnections(q.data.connections).map((c) => (
+              <ToolCard key={c.tool} c={c} />
+            ))}
           </div>
           <MailboxesSection />
           <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -103,7 +112,7 @@ function Alerts({ alerts }: { alerts: IntegrationAlert[] }) {
 }
 
 function ToolCard({ c }: { c: ToolConnection }) {
-  const m = TOOL_META[c.tool];
+  const m = toolMeta(c.tool, c.displayName);
   const canManage = useCan("integrations.manage");
   const sync = useSyncNow();
   const update = useUpdateConnection();
@@ -156,7 +165,7 @@ function ToolCard({ c }: { c: ToolConnection }) {
             {c.status === "off" && <p className="text-[12.5px] text-muted-foreground">Saved but turned off. Nothing is being counted.</p>}
             {rotationDue && (
               <p className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[12.5px]">
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[oklch(0.6_0.14_70)]" /> The Apollo master key is due to be changed (every 3 months).
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[oklch(0.6_0.14_70)]" /> The {m.name} master key is due to be changed (every 3 months).
               </p>
             )}
             <dl className="grid grid-cols-3 gap-3 text-[12.5px]">
@@ -389,6 +398,8 @@ const RETRY_AFTER = ["", "", "after 1 min", "after 5 min", "after 15 min"];
 
 function SyncRunsCard() {
   const q = useSyncRuns();
+  const overview = useIntegrationsOverview();
+  const teamOf = (tool: ToolConnection["tool"]) => overview.data?.connections.find((c) => c.tool === tool)?.displayName;
   return (
     <Card className="overflow-x-auto">
       <CardHeader>
@@ -430,7 +441,7 @@ function SyncRunsCard() {
                 </TD>
                 <TD>
                   <span className="flex items-center gap-2">
-                    <ToolTile tool={r.tool} size={20} /> {TOOL_META[r.tool].name}
+                    <ToolTile tool={r.tool} size={20} /> {toolMeta(r.tool, teamOf(r.tool)).name}
                   </span>
                 </TD>
                 <TD className="text-right tabular">

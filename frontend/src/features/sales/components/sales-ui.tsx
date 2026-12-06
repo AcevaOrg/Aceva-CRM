@@ -46,7 +46,7 @@ export function SourceChip({ source }: { source: LeadSource }) {
 
 export function CheckBadge({ check }: { check: EmailCheck }) {
   const m = CHECK_META[check];
-  const Icon = check === "valid" ? MailCheck : check === "invalid" ? MailX : Mail;
+  const Icon = check === "valid" ? MailCheck : check === "invalid" || check === "disposable" ? MailX : Mail;
   return (
     <Badge tone={m.tone}>
       <Icon /> {m.label}

@@ -1,7 +1,9 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { isApolloTool } from "@aceva/contracts";
 import { Check, CircleAlert, CircleCheck, CircleX, KeyRound, Lock, Plug, Plus, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,11 +27,10 @@ import {
   useAddMailbox, useChangeMailboxPassword, useLinkUser, useMailboxes, usePauseMailbox, useRemoveConnection, useRemoveMailbox, useSaveKey,
   useSetMailboxOwner, useTestConnection, useTestMailbox, useTool, useUpdateConnection,
 } from "../hooks";
-import { TOOL_META } from "../logic";
+import { isKnownTool, toolMeta } from "../logic";
 import type { MailboxStat, TestResult, ToolConnection, ToolId, ToolUserLink } from "../types";
 import { ConnectionBadge, KeyMask, ToolTile } from "./tool-ui";
 
-const TOOLS: ToolId[] = ["apollo", "millionverifier", "mailboxes", "salesforce"];
 type Step = "about" | "key" | "test" | "users" | "mailboxes" | "schedule";
 const STEP_LABEL: Record<Step, string> = {
   about: "What it reads",
@@ -39,29 +40,30 @@ const STEP_LABEL: Record<Step, string> = {
   mailboxes: "Mailboxes",
   schedule: "Schedule and turn on",
 };
-/** Salesforce is advice only: it is not connected (Module 15 already does this job). */
-const STEPS: Record<ToolId, Step[]> = {
+/** Salesforce is advice only: it is not connected (Module 15 already does this job). Every Apollo account has the same steps. */
+const STEPS: Record<"apollo" | "millionverifier" | "mailboxes" | "salesforce", Step[]> = {
   apollo: ["about", "key", "test", "users", "schedule"],
   millionverifier: ["about", "key", "test", "schedule"],
   mailboxes: ["about", "mailboxes", "schedule"],
   salesforce: ["about"],
 };
+const stepsFor = (tool: ToolId) => (isApolloTool(tool) ? STEPS.apollo : STEPS[tool as keyof typeof STEPS]);
 
 const failed = (fallback: string) => (e: unknown) => toast.error(e instanceof Error ? e.message : fallback);
 const isOn = (c: ToolConnection) => c.status === "working" || c.status === "failing" || c.status === "paused";
 
 export function ConnectWizardScreen({ tool }: { tool: string }) {
-  if (!TOOLS.includes(tool as ToolId)) return <NotFoundBlock />;
+  if (!isKnownTool(tool)) return <NotFoundBlock />;
   return (
     <RequireAccess permission="integrations.view">
-      <Wizard tool={tool as ToolId} />
+      <Wizard tool={tool} />
     </RequireAccess>
   );
 }
 
 function Wizard({ tool }: { tool: ToolId }) {
-  const m = TOOL_META[tool];
   const q = useTool(tool);
+  const m = toolMeta(tool, q.data?.connection.displayName);
   const canManage = useCan("integrations.manage");
   const [wanted, setStep] = useUrlState<Step>("step", "about");
   const [test, setTest] = React.useState<TestResult | null>(null);
@@ -81,7 +83,7 @@ function Wizard({ tool }: { tool: ToolId }) {
       </>
     );
   const { connection: c, users } = q.data;
-  const steps = STEPS[tool];
+  const steps = stepsFor(tool);
   const step = steps.includes(wanted) ? wanted : "about";
   const done: Record<Step, boolean> = {
     about: true,
@@ -146,6 +148,7 @@ function Wizard({ tool }: { tool: ToolId }) {
           {step === "users" && <UsersStep tool={tool} users={users} canManage={canManage} onNext={next} />}
           {step === "mailboxes" && <MailboxesStep canManage={canManage} onNext={next} />}
           {step === "schedule" && <ScheduleStep c={c} canManage={canManage} />}
+          {c.removable && canManage && <RemoveAccountCard c={c} />}
         </div>
       </div>
     </>
@@ -170,7 +173,7 @@ function StepCard({ title, description, children, footer }: { title: string; des
 }
 
 function AboutStep({ tool, onNext }: { tool: ToolId; onNext?: () => void }) {
-  const m = TOOL_META[tool];
+  const m = toolMeta(tool);
   return (
     <StepCard
       title="What this connection reads"
@@ -194,6 +197,11 @@ function AboutStep({ tool, onNext }: { tool: ToolId; onNext?: () => void }) {
           </div>
         ))}
       </dl>
+      {isApolloTool(tool) && (
+        <p className="rounded-lg border border-info/30 bg-info/10 px-3 py-2.5 text-[13px]">
+          Each Apollo account has its own key, users, sync and alerts, and a problem in one doesn&apos;t stop the others. A salesperson holds a seat in only one Apollo account, and an email seen through two accounts (or an account and a mailbox) is counted once.
+        </p>
+      )}
       <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
         <ShieldCheck className="size-4 text-seal-own" /> Email text, call recordings and private messages are never read or stored.
       </p>
@@ -202,7 +210,7 @@ function AboutStep({ tool, onNext }: { tool: ToolId; onNext?: () => void }) {
 }
 
 function KeyStep({ c, canManage, onNext }: { c: ToolConnection; canManage: boolean; onNext: () => void }) {
-  const m = TOOL_META[c.tool];
+  const m = toolMeta(c.tool, c.displayName);
   const [key, setKey] = React.useState("");
   const [changing, setChanging] = React.useState(!c.keyLast4);
   const save = useSaveKey();
@@ -276,9 +284,11 @@ function KeyStep({ c, canManage, onNext }: { c: ToolConnection; canManage: boole
               <Button variant="outline" onClick={() => setChanging(true)}>
                 Change key
               </Button>
-              <Button variant="ghost" loading={remove.isPending} onClick={removeKey}>
-                <Trash2 /> Remove
-              </Button>
+              {!c.removable && (
+                <Button variant="ghost" loading={remove.isPending} onClick={removeKey}>
+                  <Trash2 /> Remove
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -288,7 +298,7 @@ function KeyStep({ c, canManage, onNext }: { c: ToolConnection; canManage: boole
             label={m.keyLabel}
             htmlFor="tool-key"
             hint={
-              c.tool === "apollo"
+              isApolloTool(c.tool)
                 ? "A master key can open the whole Apollo account. It's changed every 3 months and when anyone who saw it leaves."
                 : isLive("m16")
                   ? "Paste it once."
@@ -597,7 +607,7 @@ function AddMailboxForm() {
 function ScheduleStep({ c, canManage }: { c: ToolConnection; canManage: boolean }) {
   const update = useUpdateConnection();
   const stepUp = useStepUp();
-  const m = TOOL_META[c.tool];
+  const m = toolMeta(c.tool, c.displayName);
   const on = isOn(c);
   const canTurnOn = c.status !== "not_connected" && !!c.testedAt;
 
@@ -650,5 +660,47 @@ function ScheduleStep({ c, canManage }: { c: ToolConnection; canManage: boolean 
         <Link href="/integrations">Back to connection health</Link>
       </Button>
     </StepCard>
+  );
+}
+
+/**
+ * Option B: an added Apollo account is removed as a whole. The server erases its key, turns it off, closes its user links and
+ * hides it; its synced history stays and its name is never used again. Needs "confirm again".
+ */
+function RemoveAccountCard({ c }: { c: ToolConnection }) {
+  const router = useRouter();
+  const remove = useRemoveConnection();
+  const stepUp = useStepUp();
+  const m = toolMeta(c.tool, c.displayName);
+
+  const removeAccount = async () => {
+    const ok = await stepUp({
+      action: `Remove the ${m.name} account (${c.tool})`,
+      detail: "Its key is erased, its user links are closed and it stops syncing. Work already counted stays. The name can't be used again. This is a security event.",
+    });
+    if (!ok) return;
+    remove.mutate(c.tool, {
+      onSuccess: () => {
+        toast(`${m.name} removed`, { description: "Its history is kept. Work already counted is not changed." });
+        router.push("/integrations");
+      },
+      onError: failed("Couldn't remove the account."),
+    });
+  };
+
+  return (
+    <section aria-labelledby="remove-account" className="mt-5 grid gap-3 rounded-xl border border-danger/35 bg-danger/5 p-4">
+      <div>
+        <h2 id="remove-account" className="text-[13.5px] font-semibold">
+          Remove this Apollo account
+        </h2>
+        <p className="text-[12.5px] text-muted-foreground">
+          For a team that no longer uses this Apollo account. Its key is erased and its users are unlinked; synced work and the audit log stay. The name {c.tool} can&apos;t be used again.
+        </p>
+      </div>
+      <Button variant="outline" className="w-fit" loading={remove.isPending} onClick={removeAccount}>
+        <Trash2 /> Remove account
+      </Button>
+    </section>
   );
 }

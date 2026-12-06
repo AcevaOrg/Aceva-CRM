@@ -6,7 +6,8 @@
 import type { Money } from "@/types";
 
 export type LeadSource = "apollo" | "fiverr" | "linkedin" | "referral" | "website" | "field" | "walk_in";
-export type EmailCheck = "valid" | "invalid" | "catch_all" | "unknown" | "unchecked";
+/** MillionVerifier's result, kept as given: disposable is its own result, and catch-all / unknown are "risky", never invalid. */
+export type EmailCheck = "valid" | "invalid" | "disposable" | "catch_all" | "unknown" | "unchecked";
 
 export interface Company {
   id: string;
@@ -337,6 +338,7 @@ export interface VerifyResult {
   checked: number;
   valid: number;
   invalid: number;
+  disposable: number;
   catchAll: number;
   unknown: number;
   skippedRecent: number;

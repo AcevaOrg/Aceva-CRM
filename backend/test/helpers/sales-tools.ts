@@ -21,18 +21,25 @@ export interface FakeAnswer {
   headers?: Record<string, string>;
 }
 
+/** One pretend Apollo account: its key and what it holds. */
+export interface FakeApolloAccount {
+  key: string;
+  down: boolean;
+  users: Array<Record<string, unknown>>;
+  delivered: Array<Record<string, unknown>>;
+  bounced: Array<Record<string, unknown>>;
+  unsubscribed: Array<Record<string, unknown>>;
+  calls: Array<Record<string, unknown>>;
+  contacts: Array<Record<string, unknown>>;
+}
+
+export const fakeApolloAccount = (key: string): FakeApolloAccount => ({ key, down: false, users: [], delivered: [], bounced: [], unsubscribed: [], calls: [], contacts: [] });
+
 export class FakeTools {
   readonly requests: FakeRequest[] = [];
-  apollo = {
-    key: 'apollo-master-key-1234',
-    down: false,
-    users: [] as Array<Record<string, unknown>>,
-    delivered: [] as Array<Record<string, unknown>>,
-    bounced: [] as Array<Record<string, unknown>>,
-    unsubscribed: [] as Array<Record<string, unknown>>,
-    calls: [] as Array<Record<string, unknown>>,
-    contacts: [] as Array<Record<string, unknown>>,
-  };
+  apollo: FakeApolloAccount = fakeApolloAccount('apollo-master-key-1234');
+  /** More Apollo accounts (Option B), each answering only to its own key. */
+  readonly otherApollos: FakeApolloAccount[] = [];
   millionVerifier = {
     key: 'millionverifier-key-9876',
     credits: 5000,
@@ -50,8 +57,8 @@ export class FakeTools {
   };
 
   private answerApollo(r: FakeRequest): FakeAnswer {
-    const a = this.apollo;
-    if (r.headers['x-api-key'] !== a.key) return { status: 401, body: { error: 'Invalid API key' } };
+    const a = [this.apollo, ...this.otherApollos].find((x) => x.key === r.headers['x-api-key']);
+    if (!a) return { status: 401, body: { error: 'Invalid API key' } };
     if (a.down) return { status: 503, body: {} };
     const path = r.url.pathname.replace('/api/v1/', '');
     const rate = { 'x-rate-limit-hourly': '600', 'x-hourly-requests-left': '590' };

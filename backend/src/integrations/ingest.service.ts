@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { IntegrationItemKind, IntegrationTool, SalesActivitySource } from '@aceva/contracts';
+import type { IntegrationItemKind, IntegrationTool } from '@aceva/contracts';
 import { ActivityRecorder } from '../activity/activity-recorder.service';
 import { Clock } from '../common/clock';
 import type { Prisma } from '../generated/prisma/client';
@@ -10,6 +10,7 @@ import { DncService } from '../sales/dnc.service';
 import { SalesAccessService } from '../sales/sales-access.service';
 import { ToolError } from './connectors/tool-error';
 import { holderAt, pickSameEmail, SAME_EMAIL_WINDOW_MS, type LinkPeriod } from './rules/item-rules';
+import { APOLLO_TOOLS_WHERE, sourceOf, toolName } from './rules/tool-names';
 
 type Tx = Prisma.TransactionClient;
 
@@ -34,13 +35,6 @@ export interface IngestCounts {
   unmatched: number;
 }
 
-/** The name a tool has on a timeline entry and in activity tracking. */
-export const SOURCE_OF: Record<IntegrationTool, Exclude<SalesActivitySource, 'manual'>> = {
-  apollo: 'apollo',
-  millionverifier: 'millionverifier',
-  mailboxes: 'mailbox',
-};
-const TOOL_NAME: Record<IntegrationTool, string> = { apollo: 'Apollo', millionverifier: 'MillionVerifier', mailboxes: 'outreach mailbox' };
 const KIND_TEXT: Record<IntegrationItemKind, string> = {
   email_sent: 'Email sent',
   reply: 'Reply received',
@@ -163,7 +157,7 @@ export class IngestService {
   }
 
   private async ingestOne(tx: Tx, tool: IntegrationTool, item: IncomingItem): Promise<'assigned' | 'duplicate' | 'unmatched' | 'skipped'> {
-    // Two syncs (Apollo and the mailboxes) must not decide about the same email at the same moment.
+    // Two syncs (an Apollo account and the mailboxes, or two Apollo accounts) must not decide about the same email at once.
     const lock = item.mailboxAddress ?? item.contactEmail ?? item.externalId;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`integration_mail:${lock}`}, 0))`;
     if (await tx.integrationItem.findUnique({ where: { tool_externalId: { tool, externalId: item.externalId } }, select: { id: true } })) return 'skipped';
@@ -199,7 +193,9 @@ export class IngestService {
     if (window === undefined || !item.mailboxAddress || tool === 'millionverifier') return null;
     const candidates = await tx.integrationItem.findMany({
       where: {
-        tool: { in: ['apollo', 'mailboxes'].filter((t) => t !== tool) },
+        // The other connections that see emails: every Apollo account and the mailboxes, except this one.
+        OR: [{ tool: 'mailboxes' }, ...APOLLO_TOOLS_WHERE.OR],
+        NOT: { tool },
         kind: item.kind,
         mailboxAddress: item.mailboxAddress,
         duplicateOfId: null,
@@ -238,9 +234,9 @@ export class IngestService {
     const kind = item.kind as IntegrationItemKind;
     const person = await tx.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { empId: true } });
     const leadId = knownLeadId ?? (item.contactEmail ? await this.workableLead(tx, employeeId, item.contactEmail) : undefined);
-    const summary = `${KIND_TEXT[kind]} (${TOOL_NAME[tool]})`;
+    const summary = `${KIND_TEXT[kind]} (${toolName(tool)})`;
     const written = leadId
-      ? await this.activities.recordFromTool(tx, { leadId, actorId: employeeId, kind, source: SOURCE_OF[tool], externalId: item.externalId, at: item.occurredAt, summary })
+      ? await this.activities.recordFromTool(tx, { leadId, actorId: employeeId, kind, source: sourceOf(tool), externalId: item.externalId, at: item.occurredAt, summary })
       : null;
     await tx.integrationItem.update({
       where: { id: item.id },
@@ -253,9 +249,9 @@ export class IngestService {
         occurredAt: item.occurredAt,
         action: kind,
         module: 'Sales',
-        description: `${KIND_DONE[kind]} (${TOOL_NAME[tool]})`,
+        description: `${KIND_DONE[kind]} (${toolName(tool)})`,
         target: written?.leadName ?? null,
-        source: SOURCE_OF[tool],
+        source: sourceOf(tool),
         dedupeKey: `tool:${tool}:${item.externalId}`.slice(0, 200),
         ip: null,
         city: null,
@@ -268,7 +264,7 @@ export class IngestService {
         recipientId: written.leadOwnerId,
         type: 'sales_reply',
         title: `Reply from ${written.leadName}`,
-        body: `${TOOL_NAME[tool]} reports a reply. Set the next step.`,
+        body: `${toolName(tool)} reports a reply. Set the next step.`,
         link: `/sales/leads/${leadId}`,
         dedupeKey: `sales_reply:${written.activityId}`,
       });
