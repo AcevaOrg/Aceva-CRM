@@ -1868,6 +1868,8 @@ model WorkSchedule {
   effectiveFrom     DateTime @unique @map("effective_from") @db.Date
   /// Minutes after midnight, Pakistan time.
   startMinute       Int      @map("start_minute")
+  /// Minutes after the midnight of the day the shift STARTS, so a shift can run past midnight: 7 PM to 2 AM is 1140 to 1560.
+  /// Up to 2880, and never more than 24 hours after the start (database rule work_schedules_hours).
   endMinute         Int      @map("end_minute")
   graceMinutes      Int      @map("grace_minutes")
   /// ISO weekdays that are working days (1 = Monday ... 7 = Sunday).

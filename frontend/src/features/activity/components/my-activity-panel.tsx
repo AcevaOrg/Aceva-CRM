@@ -32,7 +32,7 @@ function CompanionCard() {
             </Badge>
           </CardTitle>
           <CardDescription>
-            A small browser extension that tells the system the name of the website that is in front, for example github.com, while you are signed in to Aceva. With its optional Windows helper it also reports the name of the program in front, for example Microsoft Excel, and that window&apos;s title. A web page cannot see other tabs or programs by itself.
+            A small browser extension that tells the system the name of the website that is in front, for example github.com, between your check-in and check-out (nothing is recorded before you check in or after you check out). With its optional Windows helper it also reports the name of the program in front, for example Microsoft Excel, and that window&apos;s title. A web page cannot see other tabs or programs by itself.
           </CardDescription>
         </div>
       </CardHeader>

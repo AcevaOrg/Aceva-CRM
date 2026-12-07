@@ -20,7 +20,7 @@ import { daysFromNow } from "@/mocks/time";
 import { apolloLastSyncAt, consumeMillionVerifierCredits, millionVerifierCredits } from "@/features/integrations/api";
 import {
   capScore, dataQuality, DEFAULT_SALES_WEIGHTS, DNC_BLOCKED_KINDS, domainOf, EMAIL_RE, emailsSentTotal, findDuplicate, isDueToday, isGenericDomain, isMissed, OPEN_STAGES,
-  parseCsv, pipelineSummary, RECONTACT_MONTHS, reportSentence, salesScore, SOURCE_LABEL, STAGE_META, targetsMet, toUsd,
+  parseCsv, pipelineSummary, RECONTACT_MONTHS, reportSentence, salesScore, SOURCE_LABEL, STAGE_META, targetsMet, toPkr,
 } from "./logic";
 import { isLive } from "@/lib/api/http";
 import { type ActivitiesApi, type DealsApi, type DncApi, type LeadsApi, liveActivitiesApi, liveDealsApi, liveDncApi, liveLeadsApi } from "./live-api";
@@ -726,8 +726,8 @@ export interface DailyReportRow {
 }
 
 export interface SalesDashboard {
-  byStage: { stage: DealStage; label: string; count: number; valueUsd: number }[];
-  wonLost: { won: number; lost: number; wonUsd: number; lostUsd: number };
+  byStage: { stage: DealStage; label: string; count: number; valuePkr: number }[];
+  wonLost: { won: number; lost: number; wonPkr: number; lostPkr: number };
   conversion: { from: string; to: string; rate: number }[];
   bySource: { name: string; value: number }[];
   byCountry: { name: string; value: number }[];
@@ -792,8 +792,8 @@ export const reportsApi = {
         wonLost: {
           won: deals.filter((d) => d.stage === "won").length,
           lost: deals.filter((d) => d.stage === "lost").length,
-          wonUsd: deals.filter((d) => d.stage === "won").reduce((s, d) => s + toUsd(d.value), 0),
-          lostUsd: deals.filter((d) => d.stage === "lost").reduce((s, d) => s + toUsd(d.value), 0),
+          wonPkr: deals.filter((d) => d.stage === "won").reduce((s, d) => s + toPkr(d.value), 0),
+          lostPkr: deals.filter((d) => d.stage === "lost").reduce((s, d) => s + toPkr(d.value), 0),
         },
         conversion,
         bySource: count(leads.map((l) => SOURCE_LABEL[l.source])),
@@ -821,29 +821,29 @@ export const reportsApi = {
       return salesScope(v).map((empId) => {
         if (which === "previous") {
           const p = PREVIOUS_MONTH_SCORE[empId];
-          return { empId, month, ...p, score: salesScore(p), weights: DEFAULT_SALES_WEIGHTS, detail: { daysMet: 0, workingDays: 0, meetingsBooked: 0, meetingTarget: 0, wonUsd: 0, wonTargetUsd: 0, bounceRate: 0, duplicates: 0 } };
+          return { empId, month, ...p, score: salesScore(p), weights: DEFAULT_SALES_WEIGHTS, detail: { daysMet: 0, workingDays: 0, meetingsBooked: 0, meetingTarget: 0, wonPkr: 0, wonTargetPkr: 0, bounceRate: 0, duplicates: 0 } };
         }
         const t = dailyTargets().find((x) => x.empId === empId);
         const mt = monthlyTargets().find((x) => x.empId === empId);
         const mine = summaries().filter((s) => s.empId === empId && s.date.startsWith(month));
         const daysMet = t ? mine.filter((s) => targetsMet(s, t).all).length : 0;
         const meetingsBooked = mine.reduce((n, s) => n + s.meetings, 0) + (empId === "ACV-0009" ? 3 : 2);
-        const wonUsd = dealsTable()
+        const wonPkr = dealsTable()
           .filter((d) => d.ownerEmpId === empId && d.stage === "won" && d.wonStatus === "confirmed" && monthKey(d.history[d.history.length - 1]?.at ?? d.updatedAt) === month)
-          .reduce((s, d) => s + toUsd(d.value), 0) + (empId === "ACV-0009" ? 2400 : 0);
+          .reduce((s, d) => s + toPkr(d.value), 0) + (empId === "ACV-0009" ? 2400 : 0);
         const sent = mine.reduce((n, s) => n + emailsSentTotal(s), 0);
         const bounces = mine.reduce((n, s) => n + s.bounces, 0);
         const bounceRate = sent ? (bounces / sent) * 100 : 0;
         const duplicates = empId === "ACV-0012" ? 1 : 0;
-        const wonTargetUsd = mt ? toUsd(mt.wonValue) : 1;
+        const wonTargetPkr = mt ? toPkr(mt.wonValue) : 1;
         const m = {
           activity: capScore(mine.length ? (daysMet / mine.length) * 100 : 0),
           meetings: capScore(mt ? (meetingsBooked / mt.meetings) * 100 : 0),
-          won: capScore((wonUsd / wonTargetUsd) * 100),
+          won: capScore((wonPkr / wonTargetPkr) * 100),
           dataQuality: dataQuality(bounceRate, duplicates),
           attendance: empId === "ACV-0009" ? 96 : 88,
         };
-        return { empId, month, ...m, score: salesScore(m), weights: DEFAULT_SALES_WEIGHTS, detail: { daysMet, workingDays: mine.length, meetingsBooked, meetingTarget: mt?.meetings ?? 0, wonUsd, wonTargetUsd, bounceRate, duplicates } };
+        return { empId, month, ...m, score: salesScore(m), weights: DEFAULT_SALES_WEIGHTS, detail: { daysMet, workingDays: mine.length, meetingsBooked, meetingTarget: mt?.meetings ?? 0, wonPkr, wonTargetPkr, bounceRate, duplicates } };
       });
     }),
 };

@@ -2,7 +2,7 @@ import { containsCardNumber } from './card';
 import { z } from 'zod';
 import { empIdSchema } from './events';
 import { financeNoteSchema, type EntryStatus } from './ledger';
-import { currencySchema, daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, positiveMoneySchema, rateSchema } from './shared';
+import { currencySchema, daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, pkrOnlyDefaultSchema, positiveMoneySchema, rateSchema } from './shared';
 
 /**
  * Module 13: customer billing, subscriptions and renewal management (plan section 18).
@@ -330,7 +330,7 @@ export const subscriptionSchema = z
     ownerEmpId: empIdSchema,
     plan: text(160),
     cost: moneySchema,
-    currency: currencySchema,
+    currency: pkrOnlyDefaultSchema,
     period: subscriptionPeriodSchema,
     renewalDate: daySchema,
     alertDaysBefore: z.number().int().min(0).max(365),
@@ -376,7 +376,7 @@ export const usageReadingSchema = z
 export const subscriptionCostSchema = z
   .object({
     amount: moneySchema,
-    currency: currencySchema,
+    currency: pkrOnlyDefaultSchema,
     estimated: z.boolean(),
     billId: uuid.optional(),
     reference: optionalText(120),

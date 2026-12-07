@@ -166,6 +166,7 @@ Three optional lines in `backend/.env` (all have safe defaults; see `backend/.en
 | `GEOIP_RANGES` | empty (every city "unknown") | The approximate city of an internet address, from a **local** list: `range/prefix=City; ...`. No outside service is ever called. To see a city when you sign in on this computer, use `GEOIP_RANGES=127.0.0.0/8=Karachi` (it also covers the IPv6 loopback `::1`). Restart the API after changing it |
 | `OUTBOX_DISPATCH_INTERVAL_MS` | `5000` | How often events are turned into activity records, alerts and alert emails. `0` switches it off (the tests do this) |
 | `ACTIVITY_SUMMARY_SCHEDULE` | `on` | Builds the nightly activity summaries at 00:15 Pakistan time and catches up the last 7 days after the API was off |
+| `ACTIVITY_ONLY_WHEN_CHECKED_IN` | `on` | Employee activity (screens, tabs, programs, "still here" signals, ordinary actions) is recorded only between check-in and check-out. Sign-ins, refused attempts, salary views, exports and security changes are always recorded. `off` records whenever the person is signed in. See `docs/ACTIVITY-ONLY-WHEN-CHECKED-IN.md` |
 
 Alert emails go to the Director's and the CTO's official addresses through the normal mailer, so locally they arrive in
 Mailpit (http://127.0.0.1:8025). If Mailpit is not running, the alert is still stored and shown; the email is retried. SMTP

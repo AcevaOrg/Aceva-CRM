@@ -6,6 +6,7 @@ import {
   createConversationSchema,
   createEntrySchema,
   updateEntrySchema,
+  CARD_NUMBER_IN_NOTE_MESSAGE,
   createAccountSchema,
   createBankAccountSchema,
   createBillSchema,
@@ -31,6 +32,7 @@ import {
   recordInvoicePaymentSchema,
   resolveDealHandoverSchema,
   subscriptionCostSchema,
+  subscriptionSchema,
   healthResponseSchema,
   isEssentialNotificationType,
   markNotificationsReadSchema,
@@ -251,9 +253,21 @@ describe('Module 13 billing contracts', () => {
   });
 
   it('an actual subscription cost needs a bill or the provider invoice reference', () => {
-    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'USD', estimated: true }).success).toBe(true);
-    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'USD', estimated: false }).success).toBe(false);
-    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'USD', estimated: false, reference: 'INV-77' }).success).toBe(true);
+    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR', estimated: true }).success).toBe(true);
+    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR', estimated: false }).success).toBe(false);
+    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR', estimated: false, reference: 'INV-77' }).success).toBe(true);
+  });
+
+  it('subscriptions and their costs are kept in PKR only: a missing currency means PKR, USD is refused with a plain message', () => {
+    const cost = { amount: '18145.00', estimated: true };
+    expect(subscriptionCostSchema.parse(cost).currency).toBe('PKR');
+    const refused = subscriptionCostSchema.safeParse({ ...cost, currency: 'USD' });
+    expect(refused.success).toBe(false);
+    expect(JSON.stringify(refused.error?.issues)).toContain('kept in PKR');
+    const sub = { vendor: 'Apollo.io', product: 'Sales', category: 'sales_tools', ownerEmpId: 'ACV-0009', plan: 'Plan 3', cost: '18145.00', period: 'monthly', renewalDate: '2027-01-03', alertDaysBefore: 7 };
+    expect(subscriptionSchema.parse(sub).currency).toBe('PKR');
+    expect(subscriptionSchema.safeParse({ ...sub, currency: 'PKR' }).success).toBe(true);
+    expect(subscriptionSchema.safeParse({ ...sub, currency: 'USD' }).success).toBe(false);
   });
 });
 describe('Module 14 part 1: conversation and message contracts', () => {
@@ -810,10 +824,12 @@ describe('Module 15.2: deals and pipeline contracts', () => {
     expect([...SALES_DEAL_SERVICES]).toEqual(['website', 'custom_software', 'ai_automation', 'mobile_app', 'ecommerce']);
   });
 
-  it('a deal needs a service, an amount, PKR or USD, dates and a next step', async () => {
+  it('a deal needs a service, an amount in PKR, dates and a next step (USD is refused: sales values are kept in PKR)', async () => {
     const { createSalesDealSchema } = await import('./sales');
-    const ok = { leadId: '00000000-0000-4000-8000-000000000001', service: 'website', value: '1500.50', currency: 'USD', expectedClose: '2026-12-31', nextStep: 'Call', nextStepDate: '2026-12-08' };
+    const ok = { leadId: '00000000-0000-4000-8000-000000000001', service: 'website', value: '1500.50', currency: 'PKR', expectedClose: '2026-12-31', nextStep: 'Call', nextStepDate: '2026-12-08' };
     expect(createSalesDealSchema.safeParse(ok).success).toBe(true);
+    expect(createSalesDealSchema.parse({ ...ok, currency: undefined }).currency).toBe('PKR'); // left out means PKR
+    expect(createSalesDealSchema.safeParse({ ...ok, currency: 'USD' }).success).toBe(false);
     expect(createSalesDealSchema.safeParse({ ...ok, currency: 'EUR' }).success).toBe(false);
     expect(createSalesDealSchema.safeParse({ ...ok, value: '12.345' }).success).toBe(false);
     expect(createSalesDealSchema.safeParse({ ...ok, value: '-1' }).success).toBe(false);
@@ -942,14 +958,16 @@ describe('Module 15.6: targets, daily log, proof and report contracts', () => {
     expect([...c.SALES_PROOF_STATUSES]).toEqual(['open', 'answered', 'closed']);
   });
 
-  it('targets are whole numbers from 0 to 10,000 (null clears one); a deals-won target needs a positive amount and USD or PKR', async () => {
+  it('targets are whole numbers from 0 to 10,000 (null clears one); a deals-won target needs a positive amount in PKR', async () => {
     const { setSalesDailyTargetsSchema, setSalesMonthlyTargetsSchema } = await import('./sales');
     const base = { empId: 'ACV-0009', effectiveFrom: '2026-12-10' };
     expect(setSalesDailyTargetsSchema.safeParse({ ...base, leadsAdded: 30, emailsChecked: null }).success).toBe(true);
     for (const bad of [-1, 10_001, 2.5]) expect(setSalesDailyTargetsSchema.safeParse({ ...base, leadsAdded: bad }).success, String(bad)).toBe(false);
     expect(setSalesDailyTargetsSchema.safeParse(base).success).toBe(false); // nothing to set
-    expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-12', wonValue: { amount: '5000.00', currency: 'USD' } }).success).toBe(true);
-    expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-12', wonValue: { amount: '0', currency: 'USD' } }).success).toBe(false);
+    expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-12', wonValue: { amount: '5000.00', currency: 'PKR' } }).success).toBe(true);
+    expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-12', wonValue: { amount: '5000.00' } }).success).toBe(true); // left out means PKR
+    expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-12', wonValue: { amount: '5000.00', currency: 'USD' } }).success).toBe(false);
+    expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-12', wonValue: { amount: '0', currency: 'PKR' } }).success).toBe(false);
     expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-12', wonValue: { amount: '10.00', currency: 'EUR' } }).success).toBe(false);
     expect(setSalesMonthlyTargetsSchema.safeParse({ empId: 'ACV-0009', month: '2026-13', meetingsBooked: 2 }).success).toBe(false);
   });
@@ -1070,6 +1088,16 @@ describe('finance notes', () => {
       expect(financeNoteSchema.safeParse('4111-1111-1111-1111').success).toBe(false);
       expect(financeNoteSchema.safeParse('Transfer TT-778899 on 2026-11-18, invoice 20261118001').success).toBe(true);
       expect(financeNoteSchema.safeParse('Account PK36SCBL0000001123456702').success).toBe(true);
+    });
+
+    it('says in plain words what to do, not only that it is refused', () => {
+      const r = financeNoteSchema.safeParse('Customer card 4111 1111 1111 1111');
+      expect(r.success).toBe(false);
+      const message = !r.success ? r.error.issues[0]?.message ?? '' : '';
+      expect(message).toBe(CARD_NUMBER_IN_NOTE_MESSAGE);
+      expect(message).toMatch(/looks like a payment card number/);
+      expect(message).toMatch(/last 4 digits/);
+      expect(message).not.toMatch(/^Do not/); // not an order
     });
 
     it('refuses only digits that pass the card check: the same length that fails it is a normal note', () => {

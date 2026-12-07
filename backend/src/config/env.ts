@@ -114,6 +114,13 @@ export const envSchema = z.object({
   /** Module 4: build the nightly activity summaries at 00:15 Pakistan time ("off" in the automated tests). */
   ACTIVITY_SUMMARY_SCHEDULE: z.enum(['on', 'off']).default('on'),
   /**
+   * Module 4: record an employee's activity (screens, tabs, programs, "still here" signals, ordinary actions) only between
+   * their check-in and check-out: on | off. Defaults to on. Signing in and out, refused attempts, salary and bank views,
+   * exports and security changes are always recorded. "off" records whenever the person is signed in (the automated tests
+   * of the other modules use it, because their people never check in).
+   */
+  ACTIVITY_ONLY_WHEN_CHECKED_IN: z.enum(['on', 'off']).default('on'),
+  /**
    * Monitoring: a request that takes this many milliseconds or more is written to the log as a warning (route pattern,
    * status, time and request id; never the address with its ids or any content). 0 switches the log off.
    */

@@ -152,7 +152,7 @@ describe('M15.4 do-not-contact: what it blocks (server-side)', () => {
     await as(HIRA).post(`${API}/sales/leads/${lead.ayesha.id}/activities`).send({ kind: 'reply', summary: 'She wrote back to confirm' }).expect(201);
     await as(HIRA).post(`${API}/sales/leads/${lead.ayesha.id}/activities`).send({ kind: 'note', summary: 'Do not contact again' }).expect(201);
     // the same on a deal of the lead (deals are not blocked by the approved rules; contact on them is)
-    const deal = (await as(HIRA).post(`${API}/sales/deals`).send({ leadId: lead.ayesha.id, service: 'website', value: '900.00', currency: 'USD', expectedClose: '2027-03-01', nextStep: 'Wait', nextStepDate: '2027-01-15' }).expect(201)).body;
+    const deal = (await as(HIRA).post(`${API}/sales/deals`).send({ leadId: lead.ayesha.id, service: 'website', value: '900.00', currency: 'PKR', expectedClose: '2027-03-01', nextStep: 'Wait', nextStepDate: '2027-01-15' }).expect(201)).body;
     await as(HIRA).post(`${API}/sales/deals/${deal.id}/activities`).send({ kind: 'call', summary: 'Call' }).expect(409);
     await as(HIRA).post(`${API}/sales/deals/${deal.id}/activities`).send({ kind: 'reply', summary: 'Reply' }).expect(201);
     expect(await prisma.salesActivity.count({ where: { leadId: lead.ayesha.id, kind: { in: ['call', 'email_sent', 'linkedin', 'whatsapp', 'meeting', 'proposal'] } } })).toBe(0);

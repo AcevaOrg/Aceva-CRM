@@ -33,7 +33,7 @@ export function CompanionPrompt() {
       <div className="min-w-[240px] flex-1">
         <p className="text-[13.5px] font-medium">Add the Aceva browser companion to {browser}</p>
         <p className="text-[12.5px] text-muted-foreground">
-          While you are signed in to Aceva it records the name of the website in front (for example github.com), never the page or what you type. With the
+          Between your check-in and check-out it records the name of the website in front (for example github.com), never the page or what you type. With the
           Windows helper it also records the program in front and its window title. Everything it sends is listed in{" "}
           <Link href="/activity" className="underline underline-offset-2">
             Activity

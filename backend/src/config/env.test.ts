@@ -52,6 +52,13 @@ describe('environment validation', () => {
     expect(() => loadEnv({ ...base, ACTIVITY_SUMMARY_SCHEDULE: 'sometimes' })).toThrow(/ACTIVITY_SUMMARY_SCHEDULE/);
   });
 
+  it('activity is recorded only between check-in and check-out unless it is switched off', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db', REDIS_URL: 'redis://127.0.0.1:6379', DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') };
+    expect(loadEnv(base).ACTIVITY_ONLY_WHEN_CHECKED_IN).toBe('on');
+    expect(loadEnv({ ...base, ACTIVITY_ONLY_WHEN_CHECKED_IN: 'off' }).ACTIVITY_ONLY_WHEN_CHECKED_IN).toBe('off');
+    expect(() => loadEnv({ ...base, ACTIVITY_ONLY_WHEN_CHECKED_IN: 'false' })).toThrow(/ACTIVITY_ONLY_WHEN_CHECKED_IN/);
+  });
+
   it('rejects an invalid port and an unknown NODE_ENV', () => {
     const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db', REDIS_URL: 'redis://127.0.0.1:6379', DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') };
     expect(() => loadEnv({ ...base, PORT: '99999' })).toThrow(/PORT/);

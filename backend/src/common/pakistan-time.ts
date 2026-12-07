@@ -17,6 +17,11 @@ export function pkMinuteOfDay(instant: Date): number {
   return local.getUTCHours() * 60 + local.getUTCMinutes();
 }
 
+/** Whole minutes from the Pakistan midnight at the start of `day` to `instant`: 1500 for 1:00 AM the morning after, negative before it. */
+export function pkMinutesSince(day: string, instant: Date): number {
+  return Math.floor((instant.getTime() - pkInstant(day).getTime()) / 60_000);
+}
+
 /** Minutes after midnight as people read a clock: 540 is "9:00 AM", 1080 is "6:00 PM". For messages; the API stays 'HH:MM'. */
 export function clockLabel(minuteOfDay: number): string {
   const hour = Math.floor(minuteOfDay / 60) % 24;

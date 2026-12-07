@@ -26,8 +26,7 @@ const schema = z.object({
   category: z.enum(["sales_tools", "domains_email", "ai", "hosting", "api", "dev_tools", "crm"]),
   ownerEmpId: z.string().min(1, "Choose the responsible person"),
   plan: z.string().trim().min(1, "Plan name"),
-  amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Amount, e.g. 99 or 215.28"),
-  currency: z.enum(["PKR", "USD"]),
+  amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Amount in PKR, e.g. 27720 or 18145.50"),
   period: z.enum(["monthly", "quarterly", "yearly", "usage"]),
   renewalDate: z.string().min(1, "Choose the renewal date"),
   alertDaysBefore: z.string().regex(/^\d{1,3}$/, "Days"),
@@ -63,7 +62,6 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
       ownerEmpId: sub?.ownerEmpId ?? "",
       plan: sub?.plan ?? "",
       amount: sub ? Number(sub.cost.amount).toFixed(2) : "",
-      currency: sub?.cost.currency ?? "USD",
       period: sub?.period ?? "monthly",
       renewalDate: sub ? isoDay(sub.renewalDate) : isoDay(new Date(Date.now() + 30 * 86400_000)),
       alertDaysBefore: String(sub?.alertDaysBefore ?? 7),
@@ -84,7 +82,7 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
         category: v.category,
         ownerEmpId: v.ownerEmpId,
         plan: v.plan,
-        cost: money(Number(v.amount), v.currency),
+        cost: money(Number(v.amount), "PKR"), // costs are kept in PKR
         period: v.period,
         renewalDate: new Date(`${v.renewalDate}T00:00`).toISOString(),
         alertDaysBefore: Number(v.alertDaysBefore),
@@ -138,14 +136,9 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
                 <Input id="s-seats" inputMode="numeric" placeholder="5" {...register("seats")} />
               </Field>
             </div>
-            <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
-              <Field label="Cost" htmlFor="s-amount" error={errors.amount?.message}>
-                <Input id="s-amount" inputMode="decimal" placeholder="99" className="font-mono" disabled={LIVE && !!sub} {...register("amount")} />
-              </Field>
-              <Field label="Currency">
-                <SegmentedControl value={watch("currency") ?? "USD"} onChange={(c) => setValue("currency", c)} options={[{ value: "USD", label: "USD" }, { value: "PKR", label: "PKR" }]} ariaLabel="Currency" />
-              </Field>
-            </div>
+            <Field label="Cost (PKR)" htmlFor="s-amount" error={errors.amount?.message}>
+              <Input id="s-amount" inputMode="decimal" placeholder="27720" className="font-mono" disabled={LIVE && !!sub} {...register("amount")} />
+            </Field>
             {LIVE && sub && <p className="text-[12px] text-muted-foreground">Plan, cost, period and renewal date change through a renewal decision, so the renewal log keeps the history.</p>}
             <Field label="Billing period" htmlFor="s-period">
               <NativeSelect id="s-period" disabled={LIVE && !!sub} {...register("period")}>

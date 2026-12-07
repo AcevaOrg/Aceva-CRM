@@ -5,6 +5,7 @@ import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ActivityClockGate } from './activity-clock-gate.service';
 import { countsAsAction, tasksTouchedFromEvents } from './rules/activity-access';
 import { computeDayActivity, dayWindow, daysBetween, MINUTE_MS, pakistanDay, type DayActivity, type SessionSpan, type Signal } from './rules/activity-time';
 
@@ -119,6 +120,7 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
     private readonly hooks: ActivitySummaryHooks,
     private readonly clock: Clock,
     @Inject(ENV) private readonly env: Env,
+    private readonly gate: ActivityClockGate,
   ) {}
 
   onModuleInit(): void {
@@ -244,6 +246,8 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
     const from = dayWindow(sorted[0]).start;
     const to = dayWindow(sorted[sorted.length - 1]).end;
     const loaded = await this.load(employeeIds, from, to);
+    // Active and idle time count only between check-in and check-out (null: the rule is switched off, every minute counts).
+    const onClock = this.gate.enabled ? await this.gate.spansFor(employeeIds, from, to) : null;
     const now = this.clock.now();
     const results: ComputedDay[] = [];
 
@@ -254,7 +258,7 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
         const sessions = loaded.sessionsByEmployee.get(employeeId) ?? [];
         if (!sessions.length) continue;
         const signals = loaded.signalsByEmployee.get(employeeId) ?? [];
-        const activity = computeDayActivity({ sessions, signals, dayStart: start, dayEnd: end, now });
+        const activity = computeDayActivity({ sessions, signals, dayStart: start, dayEnd: end, now, onClock: onClock ? (onClock.get(employeeId) ?? []) : null });
         if (activity.sessions === 0) continue;
         const events = (loaded.eventsByEmployee.get(employeeId) ?? []).filter((e) => e.occurredAt >= start && e.occurredAt < end);
         dayResults.push({ employeeId, day, activity, actions: events.filter(countsAsAction).length, tasksTouched: tasksTouchedFromEvents(events), checkIn: null });

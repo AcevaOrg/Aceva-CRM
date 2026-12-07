@@ -17,7 +17,7 @@ import { ACTIVITY_FLUSH_MS, ActivityRecorder, type ActivityRecord } from './acti
  */
 type Row = Record<string, unknown>;
 
-function fakeDatabase() {
+function fakeDatabase(apply?: (events: Row[], beats: Row[]) => Promise<{ events: Row[]; beats: Row[] }>) {
   const state = { reachable: true, hang: false, refuseBeats: false, refuse: new Set<string>(), queryFailsAfter: Infinity, queries: 0 };
   /** What is committed. A transaction that fails commits nothing. */
   const committed = { events: [] as Row[], beats: [] as Row[], flagged: [] as Row[] };
@@ -59,7 +59,9 @@ function fakeDatabase() {
   };
   const outbox = { emit: async (event: Row, tx: { staged: { flagged: Row[] } }) => void tx.staged.flagged.push(event) };
   const cities = { cityFor: () => null };
-  const recorder = new ActivityRecorder(prisma as never, outbox as never, cities as never);
+  // The check-in rule has its own tests (on-the-clock.test.ts, test/m4-on-the-clock.test.ts): here it lets everything through.
+  const gate = { apply: apply ?? (async (events: Row[], beats: Row[]) => ({ events, beats })) };
+  const recorder = new ActivityRecorder(prisma as never, outbox as never, cities as never, gate as never);
   return { recorder, state, committed };
 }
 
@@ -175,6 +177,68 @@ describe('ActivityRecorder: the database is unreachable', () => {
     state.reachable = false;
     recorder.record(record('e1'));
     await expect(recorder.flush()).resolves.toBe(0);
+  });
+});
+
+describe('ActivityRecorder: only what the check-in rule allows is written', () => {
+  it('writes only the records and heartbeats the rule lets through', async () => {
+    const { recorder, committed } = fakeDatabase(async (events, beats) => ({ events: events.filter((e) => e.description !== 'before check-in'), beats: beats.filter((b) => (b.at as Date).getUTCMinutes() !== 0) }));
+    recorder.record(record('before check-in'));
+    recorder.record(record('at work'));
+    recorder.heartbeat(beat(0));
+    recorder.heartbeat(beat(1));
+    expect(await recorder.flush()).toBe(2);
+    expect(descriptions(committed.events)).toEqual(['at work']);
+    expect(committed.beats).toHaveLength(1);
+    expect(recorder.pending()).toBe(0); // a dropped record is gone, not kept for later
+  });
+
+  it('never writes records it could not check: they are kept for the next try, in order', async () => {
+    let fail = true;
+    const { recorder, committed } = fakeDatabase(async (events, beats) => {
+      if (fail) throw new Error('attendance could not be read');
+      return { events, beats };
+    });
+    recorder.record(record('e1'));
+    recorder.record(record('e2'));
+    recorder.heartbeat(beat(1));
+    expect(await recorder.flush()).toBe(0);
+    expect(committed.events).toHaveLength(0);
+    expect(recorder.pending()).toBe(3);
+    fail = false;
+    expect(await recorder.flush()).toBe(3);
+    expect(descriptions(committed.events)).toEqual(['e1', 'e2']);
+  });
+
+  it('gives up on a record that can never be checked after 3 tries, with an error in the log', async () => {
+    const { recorder, committed } = fakeDatabase(async () => {
+      throw new Error('attendance could not be read');
+    });
+    recorder.record(record('e1'));
+    expect(await recorder.flush()).toBe(0);
+    expect(await recorder.flush()).toBe(0);
+    expect(recorder.pending()).toBe(1);
+    expect(await recorder.flush()).toBe(0);
+    expect(recorder.pending()).toBe(0);
+    expect(logged.error).toHaveBeenCalled();
+    expect(committed.events).toHaveLength(0);
+  });
+
+  it('keeps everything, unchecked, while the database is away, and checks it again when it is back', async () => {
+    let checks = 0;
+    const { recorder, state, committed } = fakeDatabase(async (events, beats) => {
+      checks++;
+      if (!state.reachable) throw new Error('connection refused');
+      return { events, beats };
+    });
+    state.reachable = false;
+    recorder.record(record('e1'));
+    expect(await recorder.flush()).toBe(0);
+    expect(recorder.pending()).toBe(1);
+    state.reachable = true;
+    expect(await recorder.flush()).toBe(1);
+    expect(checks).toBe(2);
+    expect(descriptions(committed.events)).toEqual(['e1']);
   });
 });
 

@@ -57,8 +57,9 @@ export const correctionRequestSchema = z
     checkOut: clockTimeSchema.optional(),
     reason: z.string().trim().min(5, 'Please give a reason (at least 5 characters)').max(500),
   })
-  .refine((v) => v.checkIn || v.checkOut, { message: 'Give the check-in time, the check-out time or both', path: ['checkIn'] })
-  .refine((v) => !v.checkIn || !v.checkOut || v.checkOut >= v.checkIn, { message: 'Check-out cannot be before check-in', path: ['checkOut'] });
+  // The order of the two times is checked by the server, which knows the work schedule: on a night shift (7 PM to 2 AM) the check-out
+  // "01:30" is the morning after and comes AFTER a check-in at "19:10".
+  .refine((v) => v.checkIn || v.checkOut, { message: 'Give the check-in time, the check-out time or both', path: ['checkIn'] });
 export type CorrectionRequest = z.infer<typeof correctionRequestSchema>;
 
 export const leaveRequestSchema = z
@@ -92,7 +93,8 @@ export const workScheduleRequestSchema = z
     officeOnlyCheckIn: z.boolean().default(false),
     reason: decisionReasonSchema,
   })
-  .refine((v) => v.end > v.start, { message: 'Working hours must end after they start', path: ['end'] });
+  // An end earlier than the start means the shift runs past midnight and ends the next morning (7 PM to 2 AM). Only the same time is refused.
+  .refine((v) => v.end !== v.start, { message: 'Working hours cannot start and end at the same time', path: ['end'] });
 export type WorkScheduleRequest = z.infer<typeof workScheduleRequestSchema>;
 
 export const holidayRequestSchema = z.object({ date: daySchema, name: z.string().trim().min(2).max(120), reason: decisionReasonSchema });
@@ -148,6 +150,8 @@ export interface WorkScheduleView {
   graceMinutes: number;
   /** start + grace, 'HH:MM': a check-in at this minute is still on time. */
   graceEnd: string;
+  /** The shift runs past midnight: it ends on the morning after the day it starts (7 PM to 2 AM). The day it starts is the day it belongs to. */
+  endsNextDay: boolean;
   workingWeekdays: number[];
   officeOnlyCheckIn: boolean;
   note: string | null;
@@ -169,6 +173,7 @@ export interface AttendanceRecordTimes {
 
 export interface TodayResponse {
   empId: string;
+  /** The WORK day: for a shift that runs past midnight, a check-in at 1 AM still belongs to the day the shift started (yesterday). */
   date: string;
   serverTime: string;
   workingDay: boolean;
@@ -193,7 +198,8 @@ export interface TodayResponse {
 }
 
 /**
- * 'open': a working day, from the start of working hours up to (not including) the end. 'before_hours' and 'after_hours':
+ * 'open': a working day, from the start of working hours up to (not including) the end. A shift that runs past midnight stays open
+ * until its end the next morning (7 PM to 2 AM: open from 7 PM, and until 2 AM the morning after). 'before_hours' and 'after_hours':
  * a working day outside those hours. 'day_off': a weekend or a public holiday. With no work schedule set it is 'open'.
  */
 export type CheckInWindow = 'open' | 'before_hours' | 'after_hours' | 'day_off';

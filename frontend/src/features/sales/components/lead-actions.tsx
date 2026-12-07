@@ -2,12 +2,12 @@
 /** Log activity dialog and Create deal sheet (lead page, pipeline). */
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
+import { NativeSelect } from "@/components/ui/controls";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
@@ -141,25 +141,23 @@ export function LogActivityDialog({
 const dealSchema = z.object({
   service: z.enum(["website", "custom_software", "ai_automation", "mobile_app", "ecommerce"]),
   amount: z.string().trim().refine((v) => Number(v) > 0, "Enter the estimated value."),
-  currency: z.enum(["USD", "PKR"]),
   expectedClose: z.string().min(1, "Pick the expected close date."),
   nextStep: z.string().trim().min(3, "Every open deal needs a next step."),
   nextStepDate: z.string().min(1, "Pick a date for the next step."),
 });
 type DealForm = z.infer<typeof dealSchema>;
 
-export function CreateDealSheet({ open, onOpenChange, leadId, leadName, defaultCurrency = "USD" }: { open: boolean; onOpenChange: (o: boolean) => void; leadId: string; leadName: string; defaultCurrency?: "USD" | "PKR" }) {
+export function CreateDealSheet({ open, onOpenChange, leadId, leadName }: { open: boolean; onOpenChange: (o: boolean) => void; leadId: string; leadName: string }) {
   const router = useRouter();
   const create = useCreateDeal();
   const defaults = React.useMemo<DealForm>(
-    () => ({ service: "website", amount: "", currency: defaultCurrency, expectedClose: isoDay(addWorkingDays(new Date(), 20)), nextStep: "Send the first email from the Apollo sequence", nextStepDate: isoDay(addWorkingDays(new Date(), 1)) }),
-    [defaultCurrency],
+    () => ({ service: "website", amount: "", expectedClose: isoDay(addWorkingDays(new Date(), 20)), nextStep: "Send the first email from the Apollo sequence", nextStepDate: isoDay(addWorkingDays(new Date(), 1)) }),
+    [],
   );
-  const { register, handleSubmit, formState, reset, control, setValue } = useForm<DealForm>({ resolver: zodResolver(dealSchema), defaultValues: defaults });
+  const { register, handleSubmit, formState, reset } = useForm<DealForm>({ resolver: zodResolver(dealSchema), defaultValues: defaults });
   React.useEffect(() => {
     if (open) reset(defaults);
   }, [open, reset, defaults]);
-  const currency = useWatch({ control, name: "currency" });
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -175,7 +173,7 @@ export function CreateDealSheet({ open, onOpenChange, leadId, leadName, defaultC
               {
                 leadId,
                 service: v.service as DealService,
-                value: { amount: Number(v.amount).toFixed(2), currency: v.currency },
+                value: { amount: Number(v.amount).toFixed(2), currency: "PKR" },
                 expectedClose: dayToIso(v.expectedClose),
                 nextStep: v.nextStep,
                 nextStepDate: dayToIso(v.nextStepDate),
@@ -201,11 +199,8 @@ export function CreateDealSheet({ open, onOpenChange, leadId, leadName, defaultC
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Estimated value" htmlFor="dl-amount" required error={formState.errors.amount?.message}>
-              <div className="flex gap-2">
-                <Input id="dl-amount" inputMode="decimal" placeholder="0" className="font-mono" {...register("amount")} aria-invalid={!!formState.errors.amount} />
-                <SegmentedControl value={currency} onChange={(c) => setValue("currency", c)} options={[{ value: "USD", label: "USD" }, { value: "PKR", label: "PKR" }]} ariaLabel="Currency" />
-              </div>
+            <Field label="Estimated value (PKR)" htmlFor="dl-amount" required error={formState.errors.amount?.message}>
+              <Input id="dl-amount" inputMode="decimal" placeholder="0" className="font-mono" {...register("amount")} aria-invalid={!!formState.errors.amount} />
             </Field>
             <Field label="Expected close date" htmlFor="dl-close" required error={formState.errors.expectedClose?.message}>
               <Input id="dl-close" type="date" {...register("expectedClose")} />

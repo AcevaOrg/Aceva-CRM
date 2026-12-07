@@ -9,7 +9,7 @@ import type {
   SalesWeights, StageNotChangedReason,
 } from "./types";
 
-/** Exchange rate saved in Settings (mock). Every entry keeps its own rate in the real system. */
+/** Demo data only: brings a deal that was saved in USD (before sales values moved to PKR) into PKR. New deals are always PKR. */
 export const USD_PKR = 280.5;
 
 export const STAGES: DealStage[] = ["new", "contacted", "replied", "meeting_booked", "proposal_sent", "negotiation", "won", "lost"];
@@ -138,14 +138,9 @@ function toResult(lead: Lead, matchedOn: "email" | "domain", companies: Company[
   };
 }
 
-export function toUsd(m: Money) {
+export function toPkr(m: Money) {
   const n = Number(m.amount);
-  return m.currency === "USD" ? n : n / USD_PKR;
-}
-
-export function convert(m: Money, to: "USD" | "PKR") {
-  const usd = toUsd(m);
-  return to === "USD" ? usd : usd * USD_PKR;
+  return m.currency === "PKR" ? n : n * USD_PKR;
 }
 
 export const leadsAddedTotal = (s: DailySalesSummary) => s.leadsAdded.auto + s.leadsAdded.manual;
@@ -249,21 +244,21 @@ Sophie Turner,sophie@fernandfig.co.uk,Fern & Fig,fernandfig.co.uk,United Kingdom
 Marcus Lee,marcus@ridgelinegyms.com,Ridgeline Gyms,ridgelinegyms.com,United States,Operations Lead,apollo
 Sophie Turner,sophie@fernandfig.co.uk,Fern & Fig,fernandfig.co.uk,United Kingdom,Founder,apollo`;
 
-/** Pipeline totals for a list of deals (USD at the display rate above). Used by the mock and by the live pipeline. */
+/** Pipeline totals for a list of deals, in PKR. Used by the mock and by the live pipeline. */
 export function pipelineSummary(deals: Deal[]): PipelineSummary {
   const month = monthKey();
   const stages = STAGES.map((stage) => {
     const list = deals.filter((d) => d.stage === stage);
-    return { stage, count: list.length, valueUsd: list.reduce((s, d) => s + toUsd(d.value), 0) };
+    return { stage, count: list.length, valuePkr: list.reduce((s, d) => s + toPkr(d.value), 0) };
   });
   const open = deals.filter((d) => OPEN_STAGES.includes(d.stage));
   const closedAt = (d: Deal) => d.history[d.history.length - 1]?.at ?? d.updatedAt;
   const wonMonth = deals.filter((d) => d.stage === "won" && d.wonStatus === "confirmed" && monthKey(closedAt(d)) === month);
   return {
     stages,
-    openValueUsd: open.reduce((s, d) => s + toUsd(d.value), 0),
+    openValuePkr: open.reduce((s, d) => s + toPkr(d.value), 0),
     openCount: open.length,
-    wonThisMonthUsd: wonMonth.reduce((s, d) => s + toUsd(d.value), 0),
+    wonThisMonthPkr: wonMonth.reduce((s, d) => s + toPkr(d.value), 0),
     wonThisMonthCount: wonMonth.length,
     lostThisMonthCount: deals.filter((d) => d.stage === "lost" && monthKey(closedAt(d)) === month).length,
     pendingWonCount: deals.filter((d) => d.wonStatus === "pending").length,

@@ -1,7 +1,6 @@
 "use client";
 /** Small display pieces used across the Sales module. */
 import * as React from "react";
-import { isLive } from "@/lib/api/http";
 import {
   AlarmClock, Ban, Briefcase, CalendarCheck, CalendarClock, CheckCheck, FileText, Mail, MailCheck, MailX, MapPin, MessageCircle, Phone, Reply, Send, StickyNote, Store, Zap, Hand,
 } from "lucide-react";
@@ -11,7 +10,7 @@ import { Money } from "@/components/shared/money";
 import { formatDateShort } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import type { Money as MoneyT } from "@/types";
-import { ACTIVITY_LABEL, CHECK_META, convert, SOURCE_LABEL, STAGE_META } from "../logic";
+import { ACTIVITY_LABEL, CHECK_META, SOURCE_LABEL, STAGE_META } from "../logic";
 import type { ActivityKind, ActivitySource, DealStage, EmailCheck, LeadSource } from "../types";
 
 /** Follow-ups are due on a day, not at a time: "Due today", "Missed · 2 days", "Tomorrow", "12 Nov". */
@@ -111,17 +110,9 @@ export function activityLabel(kind: ActivityKind) {
   return ACTIVITY_LABEL[kind];
 }
 
-/** Deal value, optionally converted to a display currency (demo data only: live mode always shows the original currency). */
-export function DealValue({ value, display, compact, className }: { value: MoneyT; display?: "USD" | "PKR"; compact?: boolean; className?: string }) {
-  if (!display || display === value.currency || isLive("m15")) return compact ? <Money value={value} compact className={className} /> : <Money value={value} className={className} />;
-  const converted = Math.round(convert(value, display));
-  return (
-    <Tip content={`Original: ${value.currency} ${Number(value.amount).toLocaleString()} · converted at the saved rate`}>
-      <span tabIndex={0} className="outline-none">
-        <Money value={converted} currency={display} compact={compact} className={cn("opacity-90", className)} />
-      </span>
-    </Tip>
-  );
+/** Deal value, always in the deal's own currency (new deals are PKR; nothing is converted). */
+export function DealValue({ value, compact, className }: { value: MoneyT; compact?: boolean; className?: string }) {
+  return compact ? <Money value={value} compact className={className} /> : <Money value={value} className={className} />;
 }
 
 export const SELF_REPORTED_FIELDS: { key: "linkedin" | "whatsapp" | "fiverr" | "calls" | "fieldVisits"; label: string; icon: React.ReactNode }[] = [

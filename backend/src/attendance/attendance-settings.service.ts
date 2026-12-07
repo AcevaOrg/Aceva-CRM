@@ -14,7 +14,7 @@ import { dec } from '../common/money';
 import { dayOf, dbDate, monthOf, pkDate } from '../common/pakistan-time';
 import type { Holiday } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { minuteOf } from './attendance-rules';
+import { MINUTES_PER_DAY, minuteOf } from './attendance-rules';
 import { badRequest, conflict, forbidden, notFound, periodLocked } from './errors';
 import { leaveTypeView } from './leave.service';
 import { scheduleView, WorkCalendarService } from './work-calendar.service';
@@ -57,7 +57,9 @@ export class AttendanceSettingsService {
   async createSchedule(actor: Actor, dto: WorkScheduleRequest, client: RequestInfo): Promise<WorkScheduleResponse> {
     if (dto.effectiveFrom < this.today()) throw badRequest('past_effective_date', 'A new schedule starts today or later; past days keep the schedule they had');
     const startMinute = minuteOf(dto.start);
-    const endMinute = minuteOf(dto.end);
+    // An end earlier than the start means the shift runs past midnight and ends the next morning (7 PM to 2 AM is 1140 to 1560).
+    let endMinute = minuteOf(dto.end);
+    if (endMinute < startMinute) endMinute += MINUTES_PER_DAY;
     if (dto.graceMinutes >= endMinute - startMinute) throw badRequest('invalid_schedule', 'The grace period must be shorter than the working hours');
     if (await this.calendar.isMonthLocked(monthOf(dto.effectiveFrom))) throw periodLocked(monthOf(dto.effectiveFrom));
     const exists = await this.prisma.workSchedule.count({ where: { effectiveFrom: dbDate(dto.effectiveFrom) } });

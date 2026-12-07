@@ -2,7 +2,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/session";
 import { useCan } from "@/lib/auth/viewer";
+import { isLive } from "@/lib/api/http";
 import { auditApi, backupApi, notificationsApi, settingsApi } from "./api";
+import { NOTIFICATION_POLL_MS } from "./notification-popups";
 import type { AuditFilters, SettingsSectionKey, SettingsValues, WeightsVersion } from "./types";
 
 export const systemKeys = {
@@ -21,7 +23,14 @@ export const systemKeys = {
 
 export function useNotifications() {
   const empId = useSession((s) => s.empId);
-  return useQuery({ queryKey: systemKeys.notifications(empId), queryFn: notificationsApi.list, enabled: !!empId });
+  return useQuery({
+    queryKey: systemKeys.notifications(empId),
+    queryFn: notificationsApi.list,
+    enabled: !!empId,
+    // The bell (and the pop-ups) look for new notifications every 30 seconds while the tab is open, and again when the person comes back to it.
+    refetchInterval: isLive("m12") ? NOTIFICATION_POLL_MS : false,
+    refetchOnWindowFocus: true,
+  });
 }
 
 export function useMarkRead() {

@@ -3,7 +3,7 @@ import type { WorkScheduleView } from '@aceva/contracts';
 import type { Prisma, WorkSchedule } from '../generated/prisma/client';
 import { dayOf, daysBetween, dbDate, firstDayOfMonth, isoWeekday, lastDayOfMonth, monthOf, nextMonth } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
-import { clockOf } from './attendance-rules';
+import { clockOf, isOvernight } from './attendance-rules';
 
 export type Db = PrismaService | Prisma.TransactionClient;
 
@@ -51,6 +51,7 @@ export function scheduleView(s: WorkSchedule): WorkScheduleView {
     effectiveFrom: dayOf(s.effectiveFrom),
     start: clockOf(s.startMinute),
     end: clockOf(s.endMinute),
+    endsNextDay: isOvernight(s),
     graceMinutes: s.graceMinutes,
     graceEnd: clockOf(s.startMinute + s.graceMinutes),
     workingWeekdays: [...s.workingWeekdays].sort((a, b) => a - b),

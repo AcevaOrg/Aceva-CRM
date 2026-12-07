@@ -107,8 +107,12 @@ test('retries are safe: the same create request twice is one draft, with no ledg
 
 test('subscriptions: the Director adds one and sees it on the screen; Finance views only; a developer gets "not found"', async ({ browser, playwright }) => {
   const director = await apiAs(playwright, DIRECTOR);
-  const r = await director.post('/billing/subscriptions', { vendor: 'E2E Hosting', product: 'VPS', category: 'hosting', ownerEmpId: DIRECTOR, plan: 'Standard', cost: '12.00', currency: 'USD', period: 'monthly', renewalDate: '2027-01-15', alertDaysBefore: 7, usageMetric: 'Bandwidth', usageUnit: 'GB', usageLimit: '1000' });
+  const r = await director.post('/billing/subscriptions', { vendor: 'E2E Hosting', product: 'VPS', category: 'hosting', ownerEmpId: DIRECTOR, plan: 'Standard', cost: '3360.00', currency: 'PKR', period: 'monthly', renewalDate: '2027-01-15', alertDaysBefore: 7, usageMetric: 'Bandwidth', usageUnit: 'GB', usageLimit: '1000' });
   expect(r.status(), await r.text()).toBe(201);
+  expect(await r.json()).toMatchObject({ cost: '3360.00', currency: 'PKR' });
+  // Costs are kept in PKR: another currency is refused.
+  const usd = await director.post('/billing/subscriptions', { vendor: 'E2E Hosting USD', product: 'VPS', category: 'hosting', ownerEmpId: DIRECTOR, plan: 'Standard', cost: '12.00', currency: 'USD', period: 'monthly', renewalDate: '2027-01-15', alertDaysBefore: 7 });
+  expect(usd.status()).toBe(400);
   const fin = await apiAs(playwright, FINANCE);
   expect((await fin.post('/billing/subscriptions', {})).status()).toBe(404);
   const { page, context } = await openAs(browser, DIRECTOR, '/');

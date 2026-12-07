@@ -85,12 +85,15 @@ export const TEST_DNC_HMAC_KEY = Buffer.alloc(32, 0x5a).toString('base64');
 
 /** Starts the real application (all modules) against the aceva_test database and Redis. */
 export async function createTestApp(
-  options: { extraControllers?: Type[]; overrides?: Array<{ provide: unknown; useValue: unknown }>; twoFactor?: 'on' | 'off' } = {},
+  options: { extraControllers?: Type[]; overrides?: Array<{ provide: unknown; useValue: unknown }>; twoFactor?: 'on' | 'off'; activityOnlyWhenCheckedIn?: 'on' | 'off' } = {},
 ): Promise<TestApp> {
   process.env.DATABASE_URL = testDatabaseUrl();
   process.env.NODE_ENV = 'test';
   // Set every time: backend/.env may switch authenticator codes off on a developer's PC, and tests cover them on.
   process.env.TWO_FACTOR = options.twoFactor ?? 'on';
+  // Activity is recorded only between check-in and check-out in real use. The module tests of other areas have people who never check in,
+  // so tests run with the rule off unless a test asks for it (test/m4-on-the-clock.test.ts does).
+  process.env.ACTIVITY_ONLY_WHEN_CHECKED_IN = options.activityOnlyWhenCheckedIn ?? 'off';
   // Tests never touch real session data. TEST_REDIS_PREFIX lets parallel test runs (one per development track, each with its
   // own TEST_DATABASE_URL) keep their sessions apart; the default is unchanged.
   process.env.REDIS_KEY_PREFIX = process.env.TEST_REDIS_PREFIX ?? 'aceva:test:';

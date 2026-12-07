@@ -34,7 +34,7 @@ const SEEDS: Seed[] = [
   [["ACV-0003"], "approval_waiting", "Won deal waiting for your confirmation", "Kamran Javed marked DL-0019 as Won.", "/approvals", 48],
   [["ACV-0003"], "approval_waiting", "Commission line ready for approval", "Hira Baig · first invoice paid by Northwind Studio.", "/approvals", 140],
   [["ACV-0003"], "leave_requested", "Leave request from Hira Baig", "Annual leave, 3 days.", "/approvals", 90],
-  [["ACV-0010", "ACV-0003"], "renewal_due", "Apollo renews in 6 days", "Professional plan · USD 99 / month per seat.", "/billing/subscriptions", 60 * 3],
+  [["ACV-0010", "ACV-0003"], "renewal_due", "Apollo renews in 6 days", "Professional plan · PKR 27,720 / month per seat.", "/billing/subscriptions", 60 * 3],
   [["ACV-0010", "ACV-0003"], "invoice_overdue", "INV-2026-0042 is 9 days overdue", "Bright Path Academy · PKR 185,000 outstanding.", "/billing", 60 * 7],
   // Sales
   [["ACV-0009"], "sales_reply", "New reply from Olivia Grant (Harbor & Co)", "“Thanks Hira, can we talk on Thursday?”", "/sales/leads", 12],

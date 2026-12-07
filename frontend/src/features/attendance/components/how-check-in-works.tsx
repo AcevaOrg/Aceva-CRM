@@ -2,13 +2,13 @@
 /** The attendance rules in three steps, with today's real hours, so nobody has to guess them. */
 import { Card } from "@/components/ui/card";
 import { useWorkHours } from "../check-in-state";
-import { endLabel, onTimeUntilLabel, startLabel, weekdaysLabel } from "../logic";
+import { endLabel, hoursLabel, onTimeUntilLabel, runsPastMidnight, weekdaysLabel } from "../logic";
 
 export function HowCheckInWorks() {
   const hours = useWorkHours();
   if (!hours) return null;
   const steps = [
-    { title: "Check in", text: `Only from ${startLabel(hours)} to ${endLabel(hours)}, ${weekdaysLabel(hours.weekdays)}. It is closed on weekends and public holidays.` },
+    { title: "Check in", text: `Only from ${hoursLabel(hours)}, ${weekdaysLabel(hours.weekdays)}.${runsPastMidnight(hours) ? " A night shift belongs to the day it starts, so a check-in after midnight counts for the evening before." : ""} It is closed on weekends and public holidays.` },
     { title: "Be on time", text: `Check in by ${onTimeUntilLabel(hours)}. After that the day is marked late.` },
     { title: "Check out", text: `Press Check out before ${endLabel(hours)}. At that time an open day closes automatically as “missed check-out”.` },
   ];
