@@ -8,7 +8,12 @@ import type { PoolConfig } from 'pg';
  */
 export const UTC_SESSION_OPTIONS = '-c TimeZone=UTC';
 
-/** How many database connections the API keeps open, and for how long an unused one is kept (see apiPoolConfig). */
+/** How many connections the pool keeps open when idle: API_POOL.min, never more than the pool's maximum. */
+export function keptOpen(max: number): number {
+  return Math.min(API_POOL.min, max);
+}
+
+/** How many database connections the API keeps open, and for how long an unused one is kept (see apiPoolConfig). The most it opens is DATABASE_POOL_MAX (default max below). */
 export const API_POOL = { max: 10, min: 2, idleTimeoutMs: 10 * 60_000, keepAliveDelayMs: 10_000 } as const;
 
 /**
@@ -39,11 +44,11 @@ export function utcPoolConfig(connectionString: string): PoolConfig {
  * `min` of them, for 10 minutes when unused) and TCP keep-alive probes so that no router or pooler in between drops them as
  * idle, the same request took under 100 ms. Seed scripts and tests keep using utcPoolConfig: they must end when they are done.
  */
-export function apiPoolConfig(connectionString: string): PoolConfig {
+export function apiPoolConfig(connectionString: string, max: number = API_POOL.max): PoolConfig {
   return {
     ...utcPoolConfig(connectionString),
-    max: API_POOL.max,
-    min: API_POOL.min,
+    max,
+    min: keptOpen(max),
     idleTimeoutMillis: API_POOL.idleTimeoutMs,
     keepAlive: true,
     keepAliveInitialDelayMillis: API_POOL.keepAliveDelayMs,

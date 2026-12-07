@@ -20,6 +20,12 @@ export const envSchema = z.object({
     .string()
     .min(1, 'DATABASE_URL is required')
     .refine((v) => /^postgres(ql)?:\/\//.test(v), 'DATABASE_URL must start with postgresql://'),
+  /**
+   * The most database connections this API process opens at once. A hosted database counts the connections of EVERY
+   * copy of the API against one limit (Supabase's session pooler: 15 by default), so a second copy (a developer PC pointed
+   * at the same database) must use a small number, or the live server is refused connections and answers 500.
+   */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   FILE_STORAGE_ROOT: z.string().min(1).default('./.local-storage'),
   /**
    * The ClamAV daemon (clamd) that checks every file shared in Module 14 before anyone can open it (plan section 19:
