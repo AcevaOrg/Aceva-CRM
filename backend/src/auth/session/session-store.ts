@@ -41,7 +41,9 @@ export class RedisSessionStore extends SessionStore {
     super();
   }
 
+  // REDIS=off: skipped quietly (PostgreSQL is the record anyway), instead of a "failed" warning on every request.
   async get(tokenHash: string): Promise<CachedSession | null> {
+    if (!this.redis.enabled) return null;
     try {
       const raw = await this.redis.client.get(this.redis.key(`sess:${tokenHash}`));
       return raw ? (JSON.parse(raw) as CachedSession) : null;
@@ -52,6 +54,7 @@ export class RedisSessionStore extends SessionStore {
   }
 
   async set(tokenHash: string, session: CachedSession, ttlSeconds: number): Promise<void> {
+    if (!this.redis.enabled) return;
     try {
       await this.redis.client.set(this.redis.key(`sess:${tokenHash}`), JSON.stringify(session), 'EX', Math.max(1, Math.ceil(ttlSeconds)));
     } catch (error) {
@@ -60,6 +63,7 @@ export class RedisSessionStore extends SessionStore {
   }
 
   async delete(tokenHash: string): Promise<void> {
+    if (!this.redis.enabled) return;
     try {
       await this.redis.client.del(this.redis.key(`sess:${tokenHash}`));
     } catch (error) {

@@ -32,7 +32,12 @@ export class RealtimeBus implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly redis: RedisService) {}
 
   async onModuleInit(): Promise<void> {
-    const sub = this.redis.client.duplicate({ lazyConnect: true, autoResubscribe: false, enableOfflineQueue: false });
+    if (!this.redis.enabled) {
+      // Off, not faked: no subscriber, `ready` stays false and publish() reports that nothing was sent.
+      this.logger.warn('Realtime relay is off (REDIS=off): live updates between screens and servers are not delivered.');
+      return;
+    }
+    const sub =this.redis.client.duplicate({ lazyConnect: true, autoResubscribe: false, enableOfflineQueue: false });
     this.subscriber = sub;
     sub.on('error', (error) => this.logger.warn(`Relay connection error: ${error.message}`));
     sub.on('close', () => {
@@ -61,9 +66,17 @@ export class RealtimeBus implements OnModuleInit, OnModuleDestroy {
     return this.subscriber?.status === 'ready';
   }
 
-  /** Every server hears this, including the one that sent it. Returns false when it could not be sent (Redis down). */
+  /** False when Redis is switched off (REDIS=off): the relay does not exist, as opposed to being down for a moment. */
+  get enabled(): boolean {
+    return this.redis.enabled;
+  }
+
+  /**
+   * Every server hears this, including the one that sent it. Returns false when it could not be sent (Redis down), and
+   * always false, without a warning, when Redis is switched off (REDIS=off): nothing is ever sent then.
+   */
   async publish(topic: string, payload: Record<string, unknown>): Promise<boolean> {
-    if (this.dropPublishes) return false;
+    if (this.dropPublishes || !this.redis.enabled) return false;
     try {
       await this.redis.client.publish(this.channel(topic), JSON.stringify(payload));
       return true;

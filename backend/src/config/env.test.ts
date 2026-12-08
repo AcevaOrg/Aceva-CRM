@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadEnv } from './env';
+import { loadEnv, redisOn } from './env';
 
 describe('environment validation', () => {
   it('accepts a minimal valid configuration and applies defaults', () => {
@@ -57,6 +57,20 @@ describe('environment validation', () => {
     expect(loadEnv(base).ACTIVITY_ONLY_WHEN_CHECKED_IN).toBe('on');
     expect(loadEnv({ ...base, ACTIVITY_ONLY_WHEN_CHECKED_IN: 'off' }).ACTIVITY_ONLY_WHEN_CHECKED_IN).toBe('off');
     expect(() => loadEnv({ ...base, ACTIVITY_ONLY_WHEN_CHECKED_IN: 'false' })).toThrow(/ACTIVITY_ONLY_WHEN_CHECKED_IN/);
+  });
+
+  it('Redis is on by default, can be switched off outside production only, and accepts only on or off', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db', REDIS_URL: 'redis://127.0.0.1:6379', DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') };
+    const prod = { ...base, NODE_ENV: 'production', SALES_DNC_HMAC_KEY: Buffer.alloc(32, 2).toString('base64') };
+    expect(loadEnv(base).REDIS).toBe('on');
+    expect(redisOn(loadEnv(base))).toBe(true);
+    expect(redisOn(loadEnv({ ...base, REDIS: 'off' }))).toBe(false);
+    expect(redisOn(loadEnv({ ...base, NODE_ENV: 'test', REDIS: 'off' }))).toBe(false);
+    expect(redisOn(loadEnv(prod))).toBe(true);
+    expect(() => loadEnv({ ...prod, REDIS: 'off' })).toThrow(/REDIS: Redis cannot be switched off in production/);
+    expect(() => loadEnv({ ...base, REDIS: 'false' })).toThrow(/REDIS/);
+    // Switching Redis off never relaxes the address check.
+    expect(() => loadEnv({ ...base, REDIS: 'off', REDIS_URL: undefined })).toThrow(/REDIS_URL/);
   });
 
   it('rejects an invalid port and an unknown NODE_ENV', () => {
