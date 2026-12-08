@@ -186,7 +186,7 @@ function NodeCard({ t, q, isCollapsed, onToggle, onOpen, isMe }: { t: TreeNode; 
       >
         <span className="absolute inset-x-0 top-0 h-1" style={{ background: dept?.color ?? "var(--muted)" }} aria-hidden />
         <span className="flex items-center gap-2.5">
-          <Avatar name={n.name} hue={n.avatarHue} size={34} />
+          <Avatar name={n.name} empId={n.empId} hue={n.avatarHue} size={34} />
           <span className="grid min-w-0 leading-tight">
             <span className="truncate text-[13px] font-semibold">{n.name}</span>
             <span className="truncate text-[11.5px] text-muted-foreground">{n.designation}</span>

@@ -67,15 +67,17 @@ export function employeeName(empId: string | null | undefined) {
 /**
  * The server's three answers in the shapes the screens use: the reporting structure (/org/tree) joined with the staff
  * directory (/employees: official e-mail; people who left are not in it) and the departments and offices
- * (/org/departments). Nothing is taken from the demo data. Joining date, type and weekly capacity are in none of the
+ * (/org/departments). Each person's photo version comes from the directory too (the avatars show the photo).
+ * Nothing is taken from the demo data. Joining date, type and weekly capacity are in none of the
  * three (the profile screen reads the real ones): the date stays empty (shown as "—"), the others get neutral defaults.
  */
 export function toLiveDirectory(
   nodes: LiveOrgNode[],
-  entries: Array<Pick<DirectoryEntry, "empId" | "officialEmail">>,
+  entries: Array<Pick<DirectoryEntry, "empId" | "officialEmail"> & Partial<Pick<DirectoryEntry, "photoVersion">>>,
   structure: Pick<DepartmentsResponse, "departments" | "offices">,
 ): Directory {
   const email = new Map(entries.map((x) => [x.empId, x.officialEmail ?? ""]));
+  const photo = new Map(entries.map((x) => [x.empId, x.photoVersion ?? undefined]));
   // Colours are styling only (the server keeps none): the familiar one for a known department code.
   const colours = new Map(DEPARTMENTS.map((d) => [d.id, d.color]));
   return {
@@ -83,6 +85,7 @@ export function toLiveDirectory(
       ...n,
       id: n.empId,
       officialEmail: email.get(n.empId) ?? "",
+      photoVersion: photo.get(n.empId),
       joiningDate: "",
       type: "full_time",
       weeklyCapacityHours: 40,

@@ -35,7 +35,7 @@ export function ApprovalRelay({ steps, className }: { steps: ApprovalStep[]; cla
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{s.label}</p>
                 {e ? (
                   <p className="mt-0.5 flex items-center gap-1.5 text-[13px] font-medium">
-                    <Avatar name={e.name} hue={e.avatarHue} size={18} />
+                    <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={18} />
                     <span className="truncate">{e.name}</span>
                   </p>
                 ) : (

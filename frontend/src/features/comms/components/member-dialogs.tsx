@@ -59,7 +59,7 @@ export function AddMembersDialog({ conversation, onClose }: { conversation: Conv
                 <div className={cn("flex items-center gap-3 px-3 py-2 hover:bg-muted", on && "bg-accent/60")}>
                   <Checkbox checked={on} onCheckedChange={() => toggle(e.empId)} aria-label={`Add ${e.name}`} />
                   <button type="button" onClick={() => toggle(e.empId)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                    <Avatar name={e.name} hue={e.avatarHue} size={26} />
+                    <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={26} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-medium">{e.name}</span>
                       <span className="block truncate text-[11.5px] text-muted-foreground">{e.designation}</span>

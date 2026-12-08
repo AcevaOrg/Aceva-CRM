@@ -189,7 +189,7 @@ function PersonCard({ e, state }: { e: Employee; state?: "active" | "idle" }) {
         <span className="absolute inset-x-0 top-0 h-1" style={{ background: dept?.color ?? "var(--muted)" }} aria-hidden />
         <div className="flex items-start gap-3">
           <span className="relative">
-            <Avatar name={e.name} hue={e.avatarHue} size={48} />
+            <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={48} />
             {state && (
               <Tip content={state === "active" ? "Signed in, active" : "Signed in, idle"}>
                 <span

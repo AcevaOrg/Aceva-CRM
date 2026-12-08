@@ -1,15 +1,20 @@
 /** Small display primitives: Avatar, Progress, Separator, Skeleton, Kbd, Table. */
 import * as React from "react";
 import { cn, initials } from "@/lib/utils";
+import { AvatarPhoto } from "./avatar-photo";
 
+/** Initials on a colour; with `empId` (a person) their profile photo is drawn over them once it loads. */
 export function Avatar({
   name,
+  empId,
   hue = 264,
   size = 32,
   className,
   ring,
 }: {
   name: string;
+  /** The person shown: their profile photo replaces the initials (live). Leave out for companies and the like. */
+  empId?: string | null;
   hue?: number;
   size?: number;
   className?: string;
@@ -18,7 +23,7 @@ export function Avatar({
   return (
     <span
       aria-hidden
-      className={cn("inline-grid shrink-0 place-content-center rounded-full font-semibold select-none", ring && "ring-2 ring-card", className)}
+      className={cn("relative inline-grid shrink-0 place-content-center rounded-full font-semibold select-none", ring && "ring-2 ring-card", className)}
       style={{
         width: size,
         height: size,
@@ -28,6 +33,7 @@ export function Avatar({
       }}
     >
       {initials(name)}
+      {empId ? <AvatarPhoto empId={empId} /> : null}
     </span>
   );
 }

@@ -23,6 +23,10 @@ export function profileAccess(viewer: Viewer, target: Employee, isAbove: boolean
   // people.view_job is a manager permission and follows the reporting line (isAbove), never beside.
   const job = self || isAbove || viewer.can("people.manage");
   const manage = viewer.can("people.manage");
+  // As on the server: Director or HR act on people below them, never on themselves, except that the Director (in any
+  // department) keeps their own Basic, Personal and job fields up to date. Never their own pay, level or reporting line.
+  const administers = manage && isAbove && !self;
+  const directorSelf = self && manage && viewer.can("org.manage");
   return {
     isSelf: self,
     see: {
@@ -34,11 +38,11 @@ export function profileAccess(viewer: Viewer, target: Employee, isAbove: boolean
       history: job,
     },
     edit: {
-      basic: manage && (isAbove || self),
-      job: manage && isAbove,
-      personal: manage && (isAbove || self) ? "all" : self ? "contact" : "none",
-      pay: viewer.can("people.manage_pay") && isAbove,
-      documents: self || (manage && isAbove),
+      basic: administers || directorSelf,
+      job: administers || directorSelf,
+      personal: administers || directorSelf ? "all" : self ? "contact" : "none",
+      pay: viewer.can("people.manage_pay") && isAbove && !self,
+      documents: self || administers,
     },
     revealCnic: self || personalRole,
     revealPay: self || payRole,

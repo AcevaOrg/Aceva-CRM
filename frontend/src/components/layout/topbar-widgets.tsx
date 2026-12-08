@@ -213,13 +213,13 @@ export function UserMenu() {
     <DropdownMenu>
       <Button variant="ghost" className="h-9 gap-2 rounded-full pl-1 pr-2" asChild>
         <DropdownMenuTrigger aria-label="Account menu">
-          <Avatar name={e.name} hue={e.avatarHue} size={28} />
+          <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={28} />
           <span className="hidden max-w-28 truncate text-[13px] font-medium md:inline">{e.name.split(" ")[0]}</span>
         </DropdownMenuTrigger>
       </Button>
       <DropdownMenuContent align="end" className="w-64">
         <div className="flex items-center gap-3 px-2 py-2">
-          <Avatar name={e.name} hue={e.avatarHue} size={36} />
+          <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={36} />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-semibold">{e.name}</p>
             <p className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">

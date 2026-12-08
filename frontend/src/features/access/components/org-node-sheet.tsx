@@ -117,7 +117,7 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
       <SheetContent size="md">
         <SheetHeader>
           <div className="flex items-center gap-3">
-            <Avatar name={e.name} hue={e.avatarHue} size={48} />
+            <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={48} />
             <div className="min-w-0">
               <SheetTitle className="truncate">{e.name}</SheetTitle>
               <SheetDescription className="truncate">

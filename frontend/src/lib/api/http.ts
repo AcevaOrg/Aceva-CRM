@@ -41,6 +41,9 @@ function url(path: string, params?: Params) {
   return u.toString();
 }
 
+/** The full address of an API path, for what cannot use fetch: an <img> loading a profile photo (sent with the session cookie). */
+export const apiUrl = (path: string, params?: Params) => url(path, params);
+
 const CODE_BY_STATUS: Record<number, string> = { 400: "validation", 401: "unauthenticated", 403: "forbidden", 404: "not_found", 409: "conflict" };
 
 /** Turns the server's error body (validation issues, rule violations or a plain message) into an ApiError. */

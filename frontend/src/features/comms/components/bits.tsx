@@ -63,7 +63,7 @@ export function ConversationAvatar({ c, size = 32 }: { c: Pick<Conversation, "ki
     const disabled = other?.status === "left";
     return (
       <span className="relative shrink-0">
-        <Avatar name={other?.name ?? "?"} hue={other?.avatarHue} size={size} className={cn(disabled && "grayscale opacity-60")} />
+        <Avatar name={other?.name ?? "?"} empId={other?.empId} hue={other?.avatarHue} size={size} className={cn(disabled && "grayscale opacity-60")} />
         {!disabled && <PresenceDot state={p?.state} className="absolute -bottom-0.5 -right-0.5" />}
       </span>
     );

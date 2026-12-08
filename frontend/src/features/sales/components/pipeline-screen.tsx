@@ -214,7 +214,7 @@ function DealCard({ d }: { d: DealRow }) {
         <span className="font-mono">{d.number}</span>
         <Tip content={owner?.name ?? d.ownerEmpId}>
           <span>
-            <Avatar name={owner?.name ?? d.ownerEmpId} hue={owner?.avatarHue} size={20} />
+            <Avatar name={owner?.name ?? d.ownerEmpId} empId={d.ownerEmpId} hue={owner?.avatarHue} size={20} />
           </span>
         </Tip>
       </div>

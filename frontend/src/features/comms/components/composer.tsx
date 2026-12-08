@@ -214,7 +214,7 @@ export function Composer({
                 }}
                 className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px]", i === mention.index && "bg-muted")}
               >
-                <Avatar name={e.name} hue={e.avatarHue} size={22} />
+                <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={22} />
                 <span className="flex-1 truncate">{e.name}</span>
                 <span className="font-mono text-[11px] text-muted-foreground">{e.empId}</span>
               </button>

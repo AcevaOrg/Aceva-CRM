@@ -38,7 +38,7 @@ describe('M3 staff directory (Basic information: everyone)', () => {
   it('shows basic information of everyone to every employee, and nothing else', async () => {
     const list = (await t.as(DEV2).get('/api/v1/employees').expect(200)).body as Array<Record<string, unknown>>;
     expect(list).toHaveLength(13); // the 12 demo people and the test-only HR officer
-    expect(Object.keys(list[0]).sort()).toEqual(['departmentId', 'designation', 'empId', 'hasPhoto', 'name', 'officeId', 'officialEmail']);
+    expect(Object.keys(list[0]).sort()).toEqual(['departmentId', 'designation', 'empId', 'hasPhoto', 'name', 'officeId', 'officialEmail', 'photoVersion']);
     expect(JSON.stringify(list)).not.toMatch(/salary|cnic|joiningDate|level/i);
   });
 
@@ -196,6 +196,35 @@ describe('M3 who may change what (enforced on the server, not only in forms)', (
   it('status changes only through the leaving workflow', async () => {
     await t.as(HR).patch(`/api/v1/employees/${DEV1}/job`).send({ status: 'on_notice', reason: 'trying to skip the workflow' }).expect(400);
   });
+
+  it('the Director (in whatever department) keeps their own details up to date, but never their own pay, level or reporting line', async () => {
+    const me = t.as(DIRECTOR);
+    const before = await profile(DIRECTOR, DIRECTOR);
+    expect(before.access.edit).toMatchObject({ basic: true, job: true, personal: 'all', pay: false });
+
+    await me.patch(`/api/v1/employees/${DIRECTOR}/basic`).send({ designation: 'Director of Operations' }).expect(200);
+    await me.patch(`/api/v1/employees/${DIRECTOR}/personal`).send({ phone: '+92 321 5554443', cnic: '42101-3333333-3' }).expect(200);
+    await me.patch(`/api/v1/employees/${DIRECTOR}/job`).send({ weeklyCapacityHours: 45, reason: 'My own hours' }).expect(200);
+    // The job form sends the current level and manager back unchanged: that is not a change.
+    await me.patch(`/api/v1/employees/${DIRECTOR}/job`).send({ level: before.job.level, reportsToEmpId: before.job.reportsTo ?? undefined, weeklyCapacityHours: 40, reason: 'Back to 40' }).expect(200);
+    const after = await profile(DIRECTOR, DIRECTOR);
+    expect(after.basic.designation).toBe('Director of Operations');
+    expect(after.personal.phone).toBe('+92 321 5554443');
+    expect(after.job).toMatchObject({ weeklyCapacityHours: 40, level: before.job.level, reportsTo: before.job.reportsTo });
+
+    await me.patch(`/api/v1/employees/${DIRECTOR}/job`).send({ level: before.job.level + 1, reason: 'Move my own level' }).expect(403);
+    await me.patch(`/api/v1/employees/${DIRECTOR}/job`).send({ reportsToEmpId: CTO, reason: 'Move my own line' }).expect(403);
+    expect(await denied('own_level_and_line_not_allowed')).toBeGreaterThanOrEqual(2);
+    await t.stepUp(DIRECTOR);
+    await me.patch(`/api/v1/employees/${DIRECTOR}/pay`).send({ baseSalary: 999999, reason: 'Raise for myself' }).expect(403);
+    expect((await profile(DIRECTOR, DIRECTOR)).job).toMatchObject({ level: before.job.level, reportsTo: before.job.reportsTo });
+
+    // ...and HR still may not do the same on their own profile.
+    await t.as(HR).patch(`/api/v1/employees/${HR}/personal`).send({ cnic: '42101-4444444-4' }).expect(403);
+    await t.as(HR).patch(`/api/v1/employees/${HR}/job`).send({ weeklyCapacityHours: 10, reason: 'My own hours' }).expect(403);
+
+    await me.patch(`/api/v1/employees/${DIRECTOR}/basic`).send({ designation: before.basic.designation }).expect(200); // as it was
+  });
 });
 
 describe('M3 every change keeps the old value (who, when, old, new)', () => {
@@ -252,10 +281,11 @@ describe('M3 every change keeps the old value (who, when, old, new)', () => {
 describe('M3 who is offered the Job form', () => {
   const canEditJob = async (viewer: string, target: string) => (await profile(viewer, target)).access.edit.job as boolean;
 
-  it('the Director and HR get it for people below them; the CEO / Founder / Owner never (view only); nobody for themselves, upward or sideways', async () => {
+  it('the Director and HR get it for people below them; the CEO / Founder / Owner never (view only); only the Director for themselves; nobody upward or sideways', async () => {
     for (const who of [DIRECTOR, HR]) expect(await canEditJob(who, DEV1), who).toBe(true);
     for (const target of [DIRECTOR, CTO, DEV1]) expect(await canEditJob(OWNER, target), target).toBe(false);
-    for (const who of [DIRECTOR, HR, OWNER]) expect(await canEditJob(who, who), who).toBe(false); // never their own
+    expect(await canEditJob(DIRECTOR, DIRECTOR)).toBe(true); // their own job fields (never their own level or line)
+    for (const who of [HR, OWNER]) expect(await canEditJob(who, who), who).toBe(false); // never their own
     expect(await canEditJob(HR, DIRECTOR)).toBe(false); // upward
     expect(await canEditJob(DIRECTOR, OWNER)).toBe(false); // upward
     for (const who of [DEV2, SALES1, CTO, FINANCE, DEV1]) expect(await canEditJob(who, DEV1), who).toBe(false); // peers, the manager, the person themself

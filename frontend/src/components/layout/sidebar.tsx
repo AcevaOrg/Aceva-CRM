@@ -116,7 +116,7 @@ function SidebarBody({ full, onNavigate }: { full: boolean; onNavigate?: () => v
           onClick={onNavigate}
           className={cn("flex items-center gap-2.5 rounded-lg p-2 transition hover:bg-sidebar-accent", !full && "justify-center")}
         >
-          <Avatar name={e.name} hue={e.avatarHue} size={32} />
+          <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={32} />
           {full && (
             <span className="grid min-w-0 leading-tight">
               <span className="truncate text-[13px] font-medium text-white">{e.name}</span>

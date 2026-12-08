@@ -33,7 +33,7 @@ export function EmpChip({
 
   const body = (
     <span className={cn("inline-flex min-w-0 items-center gap-2 align-middle", className)}>
-      <Avatar name={name} hue={e?.avatarHue} size={avatarSize} />
+      <Avatar name={name} empId={empId} hue={e?.avatarHue} size={avatarSize} />
       <span className="grid min-w-0 leading-tight">
         <span className={cn("truncate font-medium", size === "sm" ? "text-[12.5px]" : "text-[13px]")}>{name}</span>
         {(showId || subtitle) && (
@@ -62,7 +62,7 @@ export function EmpChip({
       </HoverCardTrigger>
       <HoverCardContent align="start" className="w-64">
         <div className="flex items-start gap-3">
-          <Avatar name={e.name} hue={e.avatarHue} size={40} />
+          <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={40} />
           <div className="min-w-0">
             <p className="truncate font-semibold">{e.name}</p>
             <p className="truncate text-[12.5px] text-muted-foreground">{e.designation}</p>
@@ -94,7 +94,7 @@ export function AvatarStack({ empIds, max = 4, size = 24 }: { empIds: string[]; 
         const e = lookup.employee(id);
         return (
           <span key={id} className={cn(i > 0 && "-ml-1.5")} title={e?.name ?? id}>
-            <Avatar name={e?.name ?? id} hue={e?.avatarHue} size={size} ring />
+            <Avatar name={e?.name ?? id} empId={id} hue={e?.avatarHue} size={size} ring />
           </span>
         );
       })}

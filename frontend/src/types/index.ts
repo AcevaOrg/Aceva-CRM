@@ -70,6 +70,8 @@ export interface Employee {
   weeklyCapacityHours: number;
   avatarHue: number;
   lastWorkingDay?: string;
+  /** Live: changes with every new profile photo; absent without one (the avatar then shows the initials). */
+  photoVersion?: string;
 }
 
 export interface Department {
