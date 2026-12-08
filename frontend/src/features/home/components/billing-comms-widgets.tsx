@@ -1,6 +1,7 @@
 "use client";
 /** Home widgets from Billing (M13) and Communication (M14). */
 import Link from "next/link";
+import { minutesLabel } from "@/lib/format";
 import { toast } from "sonner";
 import { CalendarClock, Check, CreditCard, Megaphone, Pin } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -127,7 +128,7 @@ export function MeetingsWidget() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{m.title}</span>
                   <span className="block truncate text-[12px] text-muted-foreground">
-                    {formatDateShort(m.start)} · {m.durationMin} min · {m.location}
+                    {formatDateShort(m.start)} · {minutesLabel(m.durationMin)} · {m.location}
                   </span>
                 </span>
                 <AvatarStack empIds={m.participants.map((p) => p.empId)} max={3} size={22} />

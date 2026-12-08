@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { minutesLabel } from "@/lib/format";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Ban, CalendarClock, CalendarPlus, Clock, ListTodo, MapPin, Paperclip, Save, User, X } from "lucide-react";
@@ -289,7 +290,7 @@ function MeetingBody({ id }: { id: string }) {
                 <CalendarClock className="size-4 text-muted-foreground" /> {formatWeekdayLong(m.start)}
               </p>
               <p className="flex items-center gap-2">
-                <Clock className="size-4 text-muted-foreground" /> {timeRange(m)} · {m.durationMin} min
+                <Clock className="size-4 text-muted-foreground" /> {timeRange(m)} · {minutesLabel(m.durationMin)}
               </p>
               <p className="flex items-center gap-2">
                 <MapPin className="size-4 text-muted-foreground" /> {m.location}

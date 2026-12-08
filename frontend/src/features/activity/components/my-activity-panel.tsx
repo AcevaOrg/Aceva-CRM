@@ -11,7 +11,7 @@ import { CardsSkeleton, EmptyState, QueryState } from "@/components/shared/state
 import { useLoginHistory } from "@/features/auth/hooks";
 import { isLive } from "@/lib/api/http";
 import { formatDateTime, formatTime, isoDay } from "@/lib/dates";
-import { minutesToHours } from "@/lib/format";
+import { minutesLabel } from "@/lib/format";
 import { useMyActivity } from "../hooks";
 import { groupEvents, groupScreens } from "../group";
 import { TimesList } from "./activity-bits";
@@ -83,8 +83,8 @@ export function MyActivityPanel() {
         return (
           <div className="grid grid-cols-1 gap-6">
             <div className="grid gap-4 sm:grid-cols-3">
-              <StatCard label="Active today" value={minutesToHours((d.today?.activeMinutes ?? 0) + activeBeats)} icon={<Activity />} accent="var(--signal)" hint="mouse or keyboard used" />
-              <StatCard label="Idle today" value={minutesToHours((d.today?.idleMinutes ?? 0) + (beats.length - activeBeats))} icon={<Moon />} accent="var(--warning)" hint="5 min or more without input" />
+              <StatCard label="Active today" value={minutesLabel((d.today?.activeMinutes ?? 0) + activeBeats)} icon={<Activity />} accent="var(--signal)" hint="mouse or keyboard used" />
+              <StatCard label="Idle today" value={minutesLabel((d.today?.idleMinutes ?? 0) + (beats.length - activeBeats))} icon={<Moon />} accent="var(--warning)" hint="5 min or more without input" />
               <StatCard label="Screens opened this session" value={d.liveScreens.length} icon={<MonitorSmartphone />} accent="var(--zone-control)" hint="recorded live as you click" />
             </div>
 

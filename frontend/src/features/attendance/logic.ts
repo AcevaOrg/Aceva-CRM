@@ -2,6 +2,7 @@
  * Pure attendance and leave rules (plan §11). Mirrored on the server; unit-test these.
  */
 import type { CheckInWindow } from "@aceva/contracts";
+import { minutesLabel } from "@/lib/format";
 import { addDays, startOfDay } from "date-fns";
 import { formatClock, formatTime, formatWeekdayLong, isoDay, isWorkingDay } from "@/lib/dates";
 import { ROLE_LABEL } from "@/lib/auth/permissions";
@@ -222,10 +223,10 @@ export function checkInMessage(
     case "working":
       return {
         title: "You're checked in",
-        detail: `Since ${s.checkIn ? formatTime(s.checkIn) : "—"}${s.lateMinutes ? `, ${s.lateMinutes} min late` : ", on time"}.${h && s.minute < h.end ? ` Check out before ${endLabel(h)}: at that time the day closes automatically.` : " Remember to check out."}`,
+        detail: `Since ${s.checkIn ? formatTime(s.checkIn) : "—"}${s.lateMinutes ? `, ${minutesLabel(s.lateMinutes)} late` : ", on time"}.${h && s.minute < h.end ? ` Check out before ${endLabel(h)}: at that time the day closes automatically.` : " Remember to check out."}`,
       };
     case "done":
-      return { title: "Your day is complete", detail: `${s.checkIn ? formatTime(s.checkIn) : "—"} to ${s.checkOut ? formatTime(s.checkOut) : "—"}.${s.lateMinutes ? ` Marked late by ${s.lateMinutes} min.` : ""}` };
+      return { title: "Your day is complete", detail: `${s.checkIn ? formatTime(s.checkIn) : "—"} to ${s.checkOut ? formatTime(s.checkOut) : "—"}.${s.lateMinutes ? ` Marked late by ${minutesLabel(s.lateMinutes)}.` : ""}` };
   }
 }
 

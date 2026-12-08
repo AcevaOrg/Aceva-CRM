@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/shared/states";
 import { useLookup } from "@/hooks/use-directory";
 import { useUrlState } from "@/hooks/use-url-state";
 import { formatTime, isoDay } from "@/lib/dates";
-import { minutesToHours } from "@/lib/format";
+import { minutesLabel } from "@/lib/format";
 import { useDailySummaries } from "../hooks";
 
 interface Row {
@@ -110,8 +110,8 @@ export function ReportsPanel() {
               ...(range === "week" ? [{ key: "days", header: "Days", align: "right" as const, cell: (r: Row) => <span className="tabular">{r.days}</span>, sortValue: (r: Row) => r.days }] : []),
               { key: "first", header: range === "day" ? "First login" : "Earliest login", cell: (r) => <span className="font-mono tabular">{r.firstLogin ? formatTime(r.firstLogin) : "—"}</span>, sortValue: (r) => r.firstLogin ?? "" },
               { key: "last", header: range === "day" ? "Last logout" : "Latest logout", cell: (r) => <span className="font-mono tabular">{r.lastLogout ? formatTime(r.lastLogout) : "Signed in"}</span>, sortValue: (r) => r.lastLogout ?? "", hideOnMobile: true },
-              { key: "active", header: "Active", align: "right", cell: (r) => <span className="font-mono tabular">{minutesToHours(r.active)}</span>, sortValue: (r) => r.active },
-              { key: "idle", header: "Idle", align: "right", cell: (r) => <span className="font-mono tabular text-muted-foreground">{minutesToHours(r.idle)}</span>, sortValue: (r) => r.idle },
+              { key: "active", header: "Active", align: "right", cell: (r) => <span className="font-mono tabular">{minutesLabel(r.active)}</span>, sortValue: (r) => r.active },
+              { key: "idle", header: "Idle", align: "right", cell: (r) => <span className="font-mono tabular text-muted-foreground">{minutesLabel(r.idle)}</span>, sortValue: (r) => r.idle },
               { key: "actions", header: "Actions", align: "right", cell: (r) => <span className="font-mono tabular">{r.actions}</span>, sortValue: (r) => r.actions },
             ]}
           />
