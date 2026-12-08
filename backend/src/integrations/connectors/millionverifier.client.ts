@@ -9,13 +9,18 @@ const CHECK_SECONDS = 20;
 
 export type CheckResult = Exclude<SalesEmailCheck, 'unchecked'>;
 
+/**
+ * MillionVerifier's results, kept as they are (help.millionverifier.com, "Email verification results"): ok (the address
+ * exists) is "good"; invalid (does not exist) and disposable (a temporary-address provider) are "bad"; catch_all (the
+ * server accepts all mail) and unknown (could not be determined now) are "risky" and are not charged. Aceva never turns
+ * a risky result into invalid: the salesperson sees the result and decides. Its "error" result is no answer at all.
+ */
 const RESULTS: Record<string, CheckResult> = {
   ok: 'valid',
   catch_all: 'catch_all',
   unknown: 'unknown',
   invalid: 'invalid',
-  // A throwaway address cannot be put into an outreach sequence either.
-  disposable: 'invalid',
+  disposable: 'disposable',
 };
 
 export interface MillionVerifierCheck {

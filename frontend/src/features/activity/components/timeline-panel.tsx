@@ -13,7 +13,7 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatHour, formatTime, formatWeekdayLong, isoDay } from "@/lib/dates";
-import { minutesToHours } from "@/lib/format";
+import { minutesLabel } from "@/lib/format";
 import { useTimeline } from "../hooks";
 import type { EventGroup } from "../group";
 import { LONG_IDLE_MINUTES, timelineRows, type TimelineRow } from "../timeline-view";
@@ -137,7 +137,7 @@ function TimelineCard({ events, summary }: { events: ActivityEvent[] | null; sum
 
 function timelineRow(row: TimelineRow): ActivityRow {
   if (row.kind === "event") return eventRow(row.group);
-  const length = minutesToHours(row.minutes);
+  const length = minutesLabel(row.minutes);
   return {
     id: row.id,
     time: formatTime(row.from),
@@ -160,8 +160,8 @@ export function SummaryBlock({ s }: { s: DailySummary }) {
           ["First login", s.firstLogin ? formatTime(s.firstLogin) : "—"],
           ["Last logout", s.lastLogout ? formatTime(s.lastLogout) : "Not yet"],
           ["Actions", String(s.actions)],
-          ["Active", minutesToHours(s.activeMinutes)],
-          ["Idle", minutesToHours(s.idleMinutes)],
+          ["Active", minutesLabel(s.activeMinutes)],
+          ["Idle", minutesLabel(s.idleMinutes)],
           ["Tasks touched", String(s.tasksTouched)],
         ].map(([k, v]) => (
           <div key={k}>
@@ -174,7 +174,7 @@ export function SummaryBlock({ s }: { s: DailySummary }) {
       {gap > 30 && (
         <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/12 px-3 py-2 text-[12.5px]">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[oklch(0.6_0.14_70)]" />
-          Checked in at {formatTime(s.checkIn!)} but first logged in at {formatTime(s.firstLogin!)}: a gap of {minutesToHours(gap)}.
+          Checked in at {formatTime(s.checkIn!)} but first logged in at {formatTime(s.firstLogin!)}: a gap of {minutesLabel(gap)}.
         </p>
       )}
     </div>
@@ -209,8 +209,8 @@ function UsageBar({ u, most, duration }: { u: Usage; most: number; duration: (m:
 /** Where the Aceva tab spent the day: time in the background, and about how long each screen, website and program was in front. */
 export function BrowserDayBlock({ b }: { b: BrowserDay }) {
   // A short absence rounds to 0 minutes: say "under 1 min" rather than "0m" next to "away 1 time".
-  const away = (m: number) => (m === 0 && b.awayCount > 0 ? "under 1 min" : minutesToHours(m));
-  const duration = (m: number) => (m === 0 ? "under 1 min" : minutesToHours(m));
+  const away = (m: number) => (m === 0 && b.awayCount > 0 ? "under 1 min" : minutesLabel(m));
+  const duration = (m: number) => (m === 0 ? "under 1 min" : minutesLabel(m));
   const hasSites = Boolean(b.sites?.length || b.elsewhereMinutes);
   const hasApps = Boolean(b.apps?.length);
 

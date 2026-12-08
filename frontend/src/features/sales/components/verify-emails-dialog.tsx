@@ -39,10 +39,11 @@ export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOp
         </DialogHeader>
         {result ? (
           <div className="grid gap-3">
-            <dl className="grid grid-cols-2 gap-2 text-[13px]">
+            <dl className="grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-3">
               {[
                 ["Valid", result.valid, "text-success"],
                 ["Invalid", result.invalid, "text-danger"],
+                ["Disposable", result.disposable, "text-danger"],
                 ["Catch-all", result.catchAll, "text-[oklch(0.6_0.14_70)]"],
                 ["Unknown", result.unknown, "text-muted-foreground"],
               ].map(([k, v, c]) => (
@@ -56,6 +57,7 @@ export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOp
               {result.skippedRecent} checked recently kept their saved result (no credit used).
               {result.creditsLeft !== null ? ` ${result.creditsLeft.toLocaleString()} credits left.` : ""}
             </p>
+            <p className="text-[12.5px] text-muted-foreground">Catch-all and unknown are risky, not invalid: those leads are kept as they are. Nothing is deleted or moved because of a check.</p>
             {!!result.failed && <p className="text-[12.5px] text-muted-foreground">{result.failed} could not be checked and stay unchecked.</p>}
             {result.stopped && <p className="text-[12.5px] text-danger">{STOPPED[result.stopped]}</p>}
           </div>

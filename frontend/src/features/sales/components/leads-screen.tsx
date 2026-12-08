@@ -17,7 +17,7 @@ import { useViewer } from "@/lib/auth/viewer";
 import { formatRelative } from "@/lib/dates";
 import { canDoSalesWork, ownsSalesWork, type LeadRow } from "../api";
 import { useLeads, useReassignmentIssues } from "../hooks";
-import { CHECK_META, SOURCE_LABEL, STAGE_META } from "../logic";
+import { cantGoInSequence, CHECK_META, matchesCheckFilter, SOURCE_LABEL, STAGE_META, type EmailCheckFilter } from "../logic";
 import type { EmailCheck, LeadSource } from "../types";
 import { AddLeadSheet } from "./add-lead-sheet";
 import { ImportLeadsDialog } from "./import-leads-dialog";
@@ -46,7 +46,7 @@ function LeadsInner() {
   const [importOpen, setImportOpen] = React.useState(false);
   const [verifyOpen, setVerifyOpen] = React.useState(false);
   const [source, setSource] = useUrlState<"" | LeadSource>("source", "");
-  const [check, setCheck] = useUrlState<"" | EmailCheck>("check", "");
+  const [check, setCheck] = useUrlState<EmailCheckFilter>("check", "");
   const [country, setCountry] = useUrlState<string>("country", "");
   const [owner, setOwner] = useUrlState<string>("owner", "");
   const [stage, setStage] = useUrlState<string>("stage", "");
@@ -55,7 +55,7 @@ function LeadsInner() {
   const rows = all.filter(
     (l) =>
       (!source || l.source === source) &&
-      (!check || l.emailCheck === check) &&
+      matchesCheckFilter(l.emailCheck, check) &&
       (!country || l.country === country) &&
       (!owner || l.ownerEmpId === owner) &&
       (!stage || (stage === "none" ? !l.openDeal : l.openDeal?.stage === stage)),
@@ -146,7 +146,7 @@ function LeadsInner() {
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Leads" value={all.length} hint={team ? "in the team" : "owned by you"} icon={<Users />} accent="var(--zone-sales)" />
         <StatCard label="Not checked yet" value={unchecked} hint="need MillionVerifier" icon={<MailQuestion />} onClick={() => setCheck("unchecked")} />
-        <StatCard label="Invalid emails" value={all.filter((l) => l.emailCheck === "invalid").length} hint="can't go in a sequence" icon={<MailCheck />} onClick={() => setCheck("invalid")} />
+        <StatCard label="Invalid emails" value={all.filter((l) => cantGoInSequence(l.emailCheck)).length} hint="can't go in a sequence" icon={<MailCheck />} onClick={() => setCheck("cant_send")} />
         <StatCard label="Do not contact" value={all.filter((l) => l.doNotContact).length} hint="blocked from sequences" icon={<Ban />} />
       </div>
 
@@ -174,8 +174,9 @@ function LeadsInner() {
                   </option>
                 ))}
               </NativeSelect>
-              <NativeSelect aria-label="Email check" value={check} onChange={(e) => setCheck(e.target.value as EmailCheck | "")} className="w-44">
+              <NativeSelect aria-label="Email check" value={check} onChange={(e) => setCheck(e.target.value as EmailCheckFilter)} className="w-44">
                 <option value="">Any email check</option>
+                <option value="cant_send">Invalid or disposable</option>
                 {(Object.keys(CHECK_META) as EmailCheck[]).map((c) => (
                   <option key={c} value={c}>
                     {CHECK_META[c].label}

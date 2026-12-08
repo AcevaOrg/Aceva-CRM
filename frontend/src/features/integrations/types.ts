@@ -5,13 +5,23 @@
  * The shapes the screens use. Live mode maps the server's views (packages/contracts/src/integrations.ts) onto them.
  */
 
-export type ToolId = "apollo" | "millionverifier" | "mailboxes" | "salesforce";
+/**
+ * Option B: the first Apollo account is "apollo"; each added one (one per sales team) is "apollo-<label>", where the label
+ * is 2 to 20 lower-case letters, digits and single hyphens. The server checks the name; screens use isApolloTool().
+ */
+export type ToolId = "apollo" | `apollo-${string}` | "millionverifier" | "mailboxes" | "salesforce";
 /** off: saved but not turned on. paused: turned on, then paused. */
 export type ConnectionStatus = "not_connected" | "off" | "paused" | "working" | "failing";
 
 export interface ToolConnection {
   tool: ToolId;
   status: ConnectionStatus;
+  /** What the server calls it: "Apollo", "Apollo (Team Sara)", "MillionVerifier". */
+  label?: string;
+  /** Apollo accounts: the sales team the account belongs to. */
+  displayName?: string;
+  /** Only an added Apollo account can be removed as a whole (the first one and the other tools are disconnected instead). */
+  removable?: boolean;
   /** Only the last 4 characters are ever sent to the browser (plan §21). Mailbox passwords show nothing. */
   keyLast4?: string;
   keySetAt?: string;
@@ -141,6 +151,14 @@ export interface ToolDetail {
 export interface ConnectionPatch {
   syncEveryMin?: 15 | 30;
   status?: "on" | "paused" | "off";
+  /** Apollo accounts only: the team name shown on its card. */
+  displayName?: string;
+}
+
+/** Option B: a new Apollo account starts with no key and turned off (step-up on the server). */
+export interface AddApolloAccountInput {
+  label: string;
+  displayName: string;
 }
 
 export interface AddMailboxInput {
@@ -156,6 +174,7 @@ export interface IntegrationsApi {
   get(tool: ToolId): Promise<ToolDetail>;
   saveKey(tool: ToolId, key: string): Promise<{ keyLast4: string }>;
   removeConnection(tool: ToolId): Promise<void>;
+  addApolloAccount(input: AddApolloAccountInput): Promise<ToolConnection>;
   test(tool: ToolId): Promise<TestResult>;
   linkUser(tool: ToolId, externalUserId: string, empId: string | null): Promise<void>;
   update(tool: ToolId, patch: ConnectionPatch): Promise<void>;

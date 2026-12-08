@@ -52,6 +52,14 @@ export const envSchema = z.object({
     .refine((v) => Buffer.from(v, 'base64').length === 32, 'DATA_ENCRYPTION_KEY must be 32 bytes, base64 encoded'),
   /** Prefix for every Redis key (tests use their own, so they never touch real data). */
   REDIS_KEY_PREFIX: z.string().min(1).default('aceva:'),
+  /**
+   * Redis on | off. Defaults to on. "off" is for a developer computer without a Redis server, and is refused in production:
+   * no connection is ever attempted (so no retries and no connection warnings), sessions are checked in PostgreSQL only,
+   * and the realtime relay is OFF, not faked: live sockets (Module 14 messages, presence, live sign-out of sockets) are
+   * refused with "realtime_unavailable" and publishing reports that nothing was sent. Screens still work by loading from
+   * the API. REDIS_URL must still be a valid address.
+   */
+  REDIS: z.enum(['on', 'off']).default('on'),
 
   /** Names the key above, so it can be rotated later. */
   DATA_ENCRYPTION_KEY_ID: z.string().min(1).default('v1'),
@@ -137,6 +145,9 @@ export const envSchema = z.object({
   if (env.NODE_ENV === 'production' && env.COOKIE_SECURE === false) {
     ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'The session cookie must be Secure in production' });
   }
+  if (env.NODE_ENV === 'production' && env.REDIS === 'off') {
+    ctx.addIssue({ code: 'custom', path: ['REDIS'], message: 'Redis cannot be switched off in production' });
+  }
   if (env.NODE_ENV === 'production' && !env.SALES_DNC_HMAC_KEY) {
     ctx.addIssue({ code: 'custom', path: ['SALES_DNC_HMAC_KEY'], message: 'The do-not-contact list needs its key in production' });
   }
@@ -170,6 +181,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
 /** Whether authenticator codes are asked for. Only the value "off" switches them off. */
 export function twoFactorOn(env: Pick<Env, 'TWO_FACTOR'>): boolean {
   return env.TWO_FACTOR !== 'off';
+}
+
+/** Whether the API uses Redis. Only the value "off" switches it off (never allowed in production, see envSchema). */
+export function redisOn(env: Pick<Env, 'REDIS'>): boolean {
+  return env.REDIS !== 'off';
 }
 
 /** Whether /api/docs is served: never in production unless API_DOCS=on was set on purpose. */

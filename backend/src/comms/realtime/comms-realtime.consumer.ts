@@ -12,7 +12,8 @@ const RESEND_WITHIN_MS = 5 * 60_000;
  * sends it again when it reads the outbox event (within about ten seconds): new messages (`comms.message.created`) and
  * edits, deletions, removals, reactions and pins (`comms.message.changed`). Signals that did go out are recognised by
  * their event id and skipped. Each server renders the CURRENT state from the database, so a late signal never shows
- * anything stale. Redis still down: the event is retried later.
+ * anything stale. Redis still down: the event is retried later. Redis switched off (REDIS=off, development only): nothing
+ * is sent and the event is not retried, because there is no relay and no live socket to deliver to.
  */
 @Injectable()
 export class CommsRealtimeOutboxConsumer implements OnModuleInit {

@@ -1,6 +1,7 @@
 /**
  * Pure rules for Module 16 (plan §21): tool descriptions, bounce rate, credit runway, alerts.
  */
+import { isApolloTool } from "@aceva/contracts";
 import type { IntegrationAlert, MailboxStat, ToolConnection, ToolId, UnmatchedItem } from "./types";
 
 export interface ToolMeta {
@@ -17,7 +18,9 @@ export interface ToolMeta {
   advice?: string;
 }
 
-export const TOOL_META: Record<ToolId, ToolMeta> = {
+type BaseTool = "apollo" | "millionverifier" | "mailboxes" | "salesforce";
+
+const BASE_META: Record<BaseTool, ToolMeta> = {
   apollo: {
     id: "apollo",
     name: "Apollo.io",
@@ -65,7 +68,36 @@ export const TOOL_META: Record<ToolId, ToolMeta> = {
   },
 };
 
-export const TOOL_ORDER: ToolId[] = ["apollo", "millionverifier", "mailboxes", "salesforce"];
+/** The fixed tools; every "apollo-<label>" account is an Apollo connection too (Option B). */
+export const BASE_TOOLS: ToolId[] = ["apollo", "millionverifier", "mailboxes", "salesforce"];
+
+/** A tool name the screens know: one of the fixed tools or an added Apollo account with a valid name. */
+export function isKnownTool(tool: string): tool is ToolId {
+  return (BASE_TOOLS as string[]).includes(tool) || isApolloTool(tool);
+}
+
+const familyOf = (tool: ToolId): BaseTool => (isApolloTool(tool) ? "apollo" : (tool as BaseTool));
+
+/** The kind of tool, without the account: every Apollo account is "Apollo.io" (the sales team's view). */
+export function toolFamily(tool: ToolId): ToolMeta {
+  return BASE_META[familyOf(tool)];
+}
+
+/** One connection's description; an Apollo account is named by its team: "Apollo.io (Team Sara)". */
+export function toolMeta(tool: ToolId, displayName?: string): ToolMeta {
+  const base = toolFamily(tool);
+  if (!isApolloTool(tool)) return base;
+  const team = displayName?.trim() || (tool === "apollo" ? "" : tool.slice("apollo-".length));
+  return { ...base, id: tool, name: team ? `${base.name} (${team})` : base.name };
+}
+
+const RANK: Record<BaseTool, number> = { apollo: 0, millionverifier: 2, mailboxes: 3, salesforce: 4 };
+const rankOf = (tool: ToolId) => (tool === "apollo" ? 0 : isApolloTool(tool) ? 1 : RANK[tool as BaseTool]);
+
+/** Card order: the first Apollo account, the added ones by name, then MillionVerifier, the mailboxes and Salesforce. */
+export function sortConnections<T extends { tool: ToolId }>(list: T[]): T[] {
+  return [...list].sort((a, b) => rankOf(a.tool) - rankOf(b.tool) || a.tool.localeCompare(b.tool));
+}
 
 /** What one synced item records. */
 export const ACTIVITY_KIND_TEXT: Record<UnmatchedItem["kind"], string> = {
@@ -105,7 +137,7 @@ export function buildAlerts(connections: ToolConnection[], mailboxes: MailboxSta
   const alerts: IntegrationAlert[] = [];
   for (const c of connections) {
     if (c.status === "failing" && c.failingSince && Date.now() - new Date(c.failingSince).getTime() > 60 * 60_000)
-      alerts.push({ id: `fail_${c.tool}`, tool: c.tool, kind: "failing", severity: "danger", title: `${TOOL_META[c.tool].name} has been failing for over an hour`, detail: c.lastError ?? "Check the key and the tool's status page." });
+      alerts.push({ id: `fail_${c.tool}`, tool: c.tool, kind: "failing", severity: "danger", title: `${toolMeta(c.tool, c.displayName).name} has been failing for over an hour`, detail: c.lastError ?? "Check the key and the tool's status page." });
     if (c.tool === "millionverifier" && c.creditsLeft !== undefined && c.creditAlertAt !== undefined && c.creditsLeft <= c.creditAlertAt * 1.5)
       alerts.push({
         id: "mv_credits",

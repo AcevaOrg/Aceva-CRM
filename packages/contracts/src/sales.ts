@@ -51,7 +51,12 @@ export const SALES_LEAD_SOURCES = ['apollo', 'fiverr', 'linkedin', 'referral', '
 export const salesLeadSourceSchema = z.enum(SALES_LEAD_SOURCES);
 export type SalesLeadSource = z.infer<typeof salesLeadSourceSchema>;
 
-export const SALES_EMAIL_CHECKS = ['unchecked', 'valid', 'invalid', 'catch_all', 'unknown'] as const;
+/**
+ * A lead's MillionVerifier result, kept as the tool gave it. MillionVerifier's own grouping: valid is "good"; invalid and
+ * disposable (a temporary-address provider) are "bad"; catch_all and unknown are "risky" (not charged a credit, and never
+ * treated as invalid by Aceva: the salesperson decides).
+ */
+export const SALES_EMAIL_CHECKS = ['unchecked', 'valid', 'invalid', 'disposable', 'catch_all', 'unknown'] as const;
 export const salesEmailCheckSchema = z.enum(SALES_EMAIL_CHECKS);
 export type SalesEmailCheck = z.infer<typeof salesEmailCheckSchema>;
 

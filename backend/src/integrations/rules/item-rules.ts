@@ -1,4 +1,5 @@
 import type { IntegrationItemKind, IntegrationTool } from '@aceva/contracts';
+import { isMailTool } from './tool-names';
 
 /** Module 16: who an item belongs to, and when two tools saw the same email. Pure: no database, no network. */
 
@@ -44,19 +45,18 @@ export const SAME_EMAIL_WINDOW_MS: Partial<Record<IntegrationItemKind, number>> 
   bounce: 72 * 60 * MINUTE,
 };
 
-const MAIL_TOOLS: readonly IntegrationTool[] = ['apollo', 'mailboxes'];
-
 /**
- * "Nothing is counted twice": an email sent through Apollo from an outreach mailbox is seen by both. Of the other tool's
- * items not yet matched, the nearest one in time with the same kind, the same sending mailbox and the same other side is
+ * "Nothing is counted twice": an email sent through Apollo from an outreach mailbox is seen by both, and an email can be
+ * seen through two Apollo accounts. Every Apollo account and the mailboxes are one group; of the items of the group's
+ * other connections not yet matched, the nearest one in time with the same kind, the same sending mailbox and the same other side is
  * the same email. (A mailbox bounce notice names no recipient, so for a bounce one side may be unknown.)
  */
 export function pickSameEmail(item: SameEmailFacts, candidates: readonly DuplicateCandidate[]): string | null {
   const window = SAME_EMAIL_WINDOW_MS[item.kind];
-  if (window === undefined || !MAIL_TOOLS.includes(item.tool) || !item.mailboxAddress) return null;
+  if (window === undefined || !isMailTool(item.tool) || !item.mailboxAddress) return null;
   let best: { id: string; gap: number } | null = null;
   for (const c of candidates) {
-    if (c.tool === item.tool || !MAIL_TOOLS.includes(c.tool) || c.kind !== item.kind || c.mailboxAddress !== item.mailboxAddress) continue;
+    if (c.tool === item.tool || !isMailTool(c.tool) || c.kind !== item.kind || c.mailboxAddress !== item.mailboxAddress) continue;
     const bothKnown = item.contactEmail !== null && c.contactEmail !== null;
     if (bothKnown && item.contactEmail !== c.contactEmail) continue;
     if (!bothKnown && item.kind !== 'bounce') continue;

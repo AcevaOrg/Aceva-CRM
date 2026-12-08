@@ -395,7 +395,7 @@ const mockLeadsApi = {
       const recent = (l: Lead) => !!l.checkedAt && Date.now() - new Date(l.checkedAt).getTime() < 90 * 86_400_000;
       const todo = mine.filter((l) => !recent(l));
       const creditsLeft = todo.length ? consumeMillionVerifierCredits(todo.length) : millionVerifierCredits();
-      const res: VerifyResult = { checked: todo.length, valid: 0, invalid: 0, catchAll: 0, unknown: 0, skippedRecent: mine.length - todo.length, creditsLeft };
+      const res: VerifyResult = { checked: todo.length, valid: 0, invalid: 0, disposable: 0, catchAll: 0, unknown: 0, skippedRecent: mine.length - todo.length, creditsLeft };
       const now = new Date().toISOString();
       for (const l of todo) {
         const r = checkResultFor(l.email!);
@@ -403,6 +403,7 @@ const mockLeadsApi = {
         l.checkedAt = now;
         if (r === "valid") res.valid++;
         else if (r === "invalid") res.invalid++;
+        else if (r === "disposable") res.disposable++;
         else if (r === "catch_all") res.catchAll++;
         else res.unknown++;
         const s = summaryFor(l.ownerEmpId);

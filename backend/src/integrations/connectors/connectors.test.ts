@@ -67,10 +67,10 @@ describe('Apollo client (read only)', () => {
 });
 
 describe('MillionVerifier client', () => {
-  it('maps the results and the credits left', async () => {
+  it('maps the results and the credits left (each result kept as MillionVerifier gave it; risky is never made invalid)', async () => {
     const tools = new FakeTools();
     const client = new MillionVerifierClient(tools.fetch);
-    for (const [word, expected] of [['ok', 'valid'], ['catch_all', 'catch_all'], ['unknown', 'unknown'], ['invalid', 'invalid'], ['disposable', 'invalid']]) {
+    for (const [word, expected] of [['ok', 'valid'], ['catch_all', 'catch_all'], ['unknown', 'unknown'], ['invalid', 'invalid'], ['disposable', 'disposable']]) {
       tools.millionVerifier.results.set(`${word}@acme.test`, word);
       expect((await client.check(tools.millionVerifier.key, `${word}@acme.test`)).result).toBe(expected);
     }

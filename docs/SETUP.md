@@ -60,6 +60,12 @@ Install the three services with your operating system's normal installer or pack
 2. **Redis 7** (or a Redis-compatible server), listening on this computer only. With a password, use
    `REDIS_URL=redis://:your-password@127.0.0.1:6379`; without one, `REDIS_URL=redis://127.0.0.1:6379`.
    Redis has no official Windows build: on Windows run it in WSL, or use a Redis-compatible Windows build.
+   **Without Redis** (development only): set `REDIS=off` for the API. It then never connects to Redis (no retries, no
+   connection warnings, one notice at start-up), and sessions are checked in PostgreSQL only, so signing in works. What
+   stops: the live connection (Module 14 messages, typing, presence and live sign-out of open sockets are refused with
+   `realtime_unavailable`; screens still load from the API when you open or reload them), and `/health/details` shows
+   Redis as down. `REDIS_URL` must still be set to a valid address. The API refuses `REDIS=off` in production, and the
+   automated tests that need Redis (`npm test`, the browser tests) still need a real one.
 3. **Mailpit**: download it from its releases page and start `mailpit`. Its defaults (SMTP on port 1025, inbox at
    http://127.0.0.1:8025) match `backend/.env.example`.
 4. Then follow steps 3 to 5 of Option A (migrate, seed, demo logins, run).

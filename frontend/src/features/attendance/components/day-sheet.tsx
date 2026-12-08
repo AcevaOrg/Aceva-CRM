@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { minutesLabel } from "@/lib/format";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -96,8 +97,8 @@ export function DaySheet({ day, onClose }: { day: AttendanceDay | null; onClose:
                 items={[
                   ["Check-in", day.checkIn ? <span className="font-mono tabular">{formatTime(day.checkIn)}</span> : "—"],
                   ["Check-out", day.checkOut ? <span className="font-mono tabular">{formatTime(day.checkOut)}{day.status === "missed_checkout" ? " (closed automatically)" : ""}</span> : "—"],
-                  ["Late by", day.lateMinutes ? `${day.lateMinutes} min` : "—"],
-                  ["First login (activity)", day.firstLogin ? <span className="font-mono tabular">{formatTime(day.firstLogin)}{gap !== null ? ` · ${gap >= 0 ? "+" : ""}${gap} min` : ""}</span> : "—"],
+                  ["Late by", day.lateMinutes ? minutesLabel(day.lateMinutes) : "—"],
+                  ["First login (activity)", day.firstLogin ? <span className="font-mono tabular">{formatTime(day.firstLogin)}{gap !== null ? ` · ${gap >= 0 ? "+" : ""}${minutesLabel(gap)}` : ""}</span> : "—"],
                 ]}
               />
               {existing && (

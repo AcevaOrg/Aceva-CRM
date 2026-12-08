@@ -107,7 +107,7 @@ export class VerifyService {
       noEmail: plan.noEmail,
       notAllowed: plan.notAllowed,
       failed: 0,
-      results: { valid: 0, invalid: 0, catch_all: 0, unknown: 0 },
+      results: { valid: 0, invalid: 0, disposable: 0, catch_all: 0, unknown: 0 },
       creditsUsed: 0,
       creditsLeft: creditsBefore,
       leads: [],

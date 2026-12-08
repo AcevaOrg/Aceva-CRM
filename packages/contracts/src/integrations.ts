@@ -10,13 +10,77 @@ import { daySchema, decisionReasonSchema } from './shared';
 // A saved key or password is never sent back: only the last 4 characters of an API key, and nothing of a password.
 // ---------------------------------------------------------------------------
 
-/** The tools that can be connected. Salesforce is listed on the screen but is not connectable (plan: Module 15 does its job). */
+/**
+ * The connections that always exist (one row each). Salesforce is listed on the screen but is not connectable (plan:
+ * Module 15 does its job). More Apollo accounts can be added next to the first one (see APOLLO_TOOL_RULE).
+ */
 export const INTEGRATION_TOOLS = ['apollo', 'millionverifier', 'mailboxes'] as const;
-export const integrationToolSchema = z.enum(INTEGRATION_TOOLS);
-export type IntegrationTool = z.infer<typeof integrationToolSchema>;
 
-/** Tools whose users are linked to an Emp-ID. */
-export const INTEGRATION_LINKED_TOOLS = ['apollo', 'mailboxes'] as const satisfies readonly IntegrationTool[];
+/**
+ * Apollo accounts (Option B, one per sales team). The first account keeps the name "apollo", so its key and history need
+ * no change. Every other account is "apollo-" plus a label of 2 to 20 lowercase letters, digits and single hyphens that
+ * starts and ends with a letter or digit, for example apollo-sara, apollo-team2 or apollo-sales-01.
+ * The same rule is in the database (migration 20261216090000_m16_apollo_accounts) and is used by the API and the screens.
+ */
+export const APOLLO_TOOL = 'apollo';
+export const APOLLO_TOOL_PREFIX = 'apollo-';
+export const APOLLO_LABEL_MIN = 2;
+export const APOLLO_LABEL_MAX = 20;
+/** An extra account's label (the part after "apollo-"). */
+export const APOLLO_LABEL_RULE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** At most this many Apollo accounts, the first one included. */
+export const APOLLO_ACCOUNTS_MAX = 20;
+
+export type ApolloTool = typeof APOLLO_TOOL | `${typeof APOLLO_TOOL_PREFIX}${string}`;
+export type IntegrationTool = ApolloTool | 'millionverifier' | 'mailboxes';
+
+/** True for a valid extra-account label (without the "apollo-" prefix). */
+export function isApolloLabel(label: string): boolean {
+  return label.length >= APOLLO_LABEL_MIN && label.length <= APOLLO_LABEL_MAX && APOLLO_LABEL_RULE.test(label);
+}
+
+/** "Is this an Apollo connection?": apollo, or apollo- plus a valid label. */
+export function isApolloTool(tool: string): tool is ApolloTool {
+  return tool === APOLLO_TOOL || (tool.startsWith(APOLLO_TOOL_PREFIX) && isApolloLabel(tool.slice(APOLLO_TOOL_PREFIX.length)));
+}
+
+/** Any connection name the system accepts. */
+export function isIntegrationTool(tool: string): tool is IntegrationTool {
+  return tool === 'millionverifier' || tool === 'mailboxes' || isApolloTool(tool);
+}
+
+export const integrationToolSchema = z.custom<IntegrationTool>((v) => typeof v === 'string' && isIntegrationTool(v), 'Unknown integration');
+
+/** Tools whose users are linked to an Emp-ID: every Apollo account, and the mailboxes. */
+export function isLinkedTool(tool: string): boolean {
+  return tool === 'mailboxes' || isApolloTool(tool);
+}
+
+/** The label typed for a new Apollo account. Upper case is not changed silently: the name must be typed as it is kept. */
+export const apolloLabelSchema = z
+  .string()
+  .trim()
+  .min(APOLLO_LABEL_MIN, `Use ${APOLLO_LABEL_MIN} to ${APOLLO_LABEL_MAX} characters`)
+  .max(APOLLO_LABEL_MAX, `Use ${APOLLO_LABEL_MIN} to ${APOLLO_LABEL_MAX} characters`)
+  .regex(APOLLO_LABEL_RULE, 'Use lowercase letters, digits and single hyphens, starting and ending with a letter or digit');
+
+/** An Apollo account's team name ("Team Sara"): one line of plain text. */
+export const apolloTeamNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'Enter a team name')
+  .max(60, 'Use at most 60 characters')
+  .regex(/^[^\r\n\0<>]+$/, 'A team name is one line of plain text');
+
+/** POST /integrations/apollo-accounts (step-up): a new, empty Apollo account. It starts with no key and turned off. */
+export const createApolloAccountSchema = z
+  .object({
+    label: apolloLabelSchema,
+    /** Shown on the screens and in alerts, for example "Team Sara". */
+    displayName: apolloTeamNameSchema,
+  })
+  .strict();
+export type CreateApolloAccountRequest = z.infer<typeof createApolloAccountSchema>;
 
 /**
  * not_connected: no key (or no mailbox) saved. off: saved, never turned on. paused: turned on, then paused.
@@ -79,14 +143,15 @@ const apiKeySchema = z
 export const saveIntegrationKeySchema = z.object({ apiKey: apiKeySchema }).strict();
 export type SaveIntegrationKeyRequest = z.infer<typeof saveIntegrationKeySchema>;
 
-/** PATCH /integrations/:tool. status 'off' needs step-up. */
+/** PATCH /integrations/:tool. status 'off' needs step-up. displayName: Apollo accounts only. */
 export const updateIntegrationSchema = z
   .object({
     syncEveryMin: z.union([z.literal(15), z.literal(30)]).optional(),
     status: z.enum(['on', 'paused', 'off']).optional(),
+    displayName: apolloTeamNameSchema.optional(),
   })
   .strict()
-  .refine((v) => v.syncEveryMin !== undefined || v.status !== undefined, 'Change at least one thing');
+  .refine((v) => v.syncEveryMin !== undefined || v.status !== undefined || v.displayName !== undefined, 'Change at least one thing');
 export type UpdateIntegrationRequest = z.infer<typeof updateIntegrationSchema>;
 
 /** PUT /integrations/:tool/users/:externalUserId. null closes the link (history stays). */
@@ -164,6 +229,12 @@ export type ResolveToolActivityFlagRequest = z.infer<typeof resolveToolActivityF
 
 export interface IntegrationConnectionView {
   tool: IntegrationTool;
+  /** The name on the screens and in alerts: "Apollo", "Apollo (Team Sara)", "MillionVerifier", "Outreach mailboxes". */
+  label: string;
+  /** An Apollo account's team name (null for the first account until one is given, and for the other tools). */
+  displayName: string | null;
+  /** An added Apollo account, which can be removed as a whole. The fixed connections only lose their key. */
+  removable: boolean;
   status: IntegrationStatus;
   /** The last 4 characters of the API key; null when none is saved (and always null for mailboxes). */
   keyLast4: string | null;
@@ -313,7 +384,11 @@ export interface UnmatchedItemView {
   at: string;
 }
 
-/** GET /sales/tool-status: so nobody reads old numbers as today's ("Apollo: last updated 2 hours ago"). */
+/**
+ * GET /sales/tool-status: so nobody reads old numbers as today's ("Apollo: last updated 2 hours ago"). Apollo is one
+ * combined status over every Apollo account: connected when any is on, failing when any that is on is failing, and the
+ * oldest last successful sync of the accounts that are on (the figures are only as fresh as the stalest account).
+ */
 export interface SalesToolStatusView {
   apollo: { connected: boolean; failing: boolean; lastSuccessAt: string | null };
   mailboxes: { connected: boolean; failing: boolean; lastSuccessAt: string | null };

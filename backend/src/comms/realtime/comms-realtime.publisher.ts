@@ -49,8 +49,12 @@ export class CommsRealtimePublisher {
     await this.bus.publish(COMMS_TOPIC, { kind: 'conversation', conversationId } satisfies CommsSignal);
   }
 
-  /** The outbox safety net: re-send a change's signal unless it is known to have gone out. */
-  async resendIfNotRelayed(eventId: string, signal: CommsSignal): Promise<'skipped' | 'sent' | 'failed'> {
+  /**
+   * The outbox safety net: re-send a change's signal unless it is known to have gone out. 'off' when Redis is switched off
+   * (REDIS=off): there is no relay to send to and no live socket to reach (they are refused), so retrying cannot help.
+   */
+  async resendIfNotRelayed(eventId: string, signal: CommsSignal): Promise<'skipped' | 'sent' | 'failed' | 'off'> {
+    if (!this.redis.enabled) return 'off';
     try {
       if (await this.redis.client.exists(this.relayedKey(eventId))) return 'skipped';
     } catch {

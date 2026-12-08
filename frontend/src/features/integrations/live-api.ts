@@ -4,7 +4,7 @@
  * tool user may be linked to, and which changes need "confirm again". No key or password ever comes back.
  */
 import type {
-  IntegrationConnectionView, IntegrationOverviewView, IntegrationRunView, IntegrationTestResultView, IntegrationToolDetailView,
+  CreateApolloAccountRequest, IntegrationConnectionView, IntegrationOverviewView, IntegrationRunView, IntegrationTestResultView, IntegrationToolDetailView,
   MailboxesView, MailboxView, SalesToolStatusView, ToolActivityFlagView, ToolActivityView, ToolUserView, UnmatchedItemView,
 } from "@aceva/contracts";
 import { http } from "@/lib/api/http";
@@ -19,6 +19,9 @@ export function mapConnection(v: IntegrationConnectionView): ToolConnection {
   return {
     tool: v.tool,
     status: v.status,
+    label: v.label,
+    displayName: opt(v.displayName),
+    removable: v.removable,
     keyLast4: opt(v.keyLast4),
     keySetAt: opt(v.keySetAt),
     keyRotationDueAt: opt(v.keyRotationDueAt),
@@ -139,6 +142,12 @@ export const liveIntegrationsApi: IntegrationsApi = {
   /** DELETE /integrations/:tool (step-up) */
   async removeConnection(tool) {
     await http.delete(`/integrations/${tool}`);
+  },
+
+  /** POST /integrations/apollo-accounts (step-up): Option B, another Apollo account. It starts with no key and turned off. */
+  async addApolloAccount(input) {
+    const body: CreateApolloAccountRequest = { label: input.label.trim(), displayName: input.displayName.trim() };
+    return mapConnection(await http.post<IntegrationConnectionView>("/integrations/apollo-accounts", body));
   },
 
   /** POST /integrations/:tool/test */

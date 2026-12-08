@@ -110,6 +110,63 @@ All automated tests use saved sample answers and a pretend mail server. No real 
   `integrations` module settings.
 - Not done: browser (Playwright) tests for these screens, and a click-through in a real browser.
 
+## Option B: more than one Apollo account (December 2026)
+
+Some sales teams have their own Apollo account. Each one is a separate connection with its own key, users, links, sync,
+usage, items, runs and alerts. The plan is in `Implementation plan multiple Apollo accounts in Aceva CRM (Option B).pdf`.
+MillionVerifier stays one company-wide connection.
+
+| Rule | How it works |
+|---|---|
+| Names | The first account keeps the name `apollo`. An added one is `apollo-<label>`, where the label is 2 to 20 lowercase letters, digits and single hyphens (no hyphen at the start or end, no double hyphen). One rule (`isApolloTool` in `@aceva/contracts`) is used by the API, the screens and the tests, and the database checks the same rule. Each account also has a team name ("Team Sara") shown on its card and in alerts. |
+| Who adds and removes | The CTO and the Director (`integrations.manage`), with "confirm again" (step-up). The CEO / Owner sees every account and changes nothing. No new permission was added. |
+| Adding | Integrations, "Add Apollo account": the label and the team name. It starts with no key and turned off, and nothing is read until its key is saved, tested and turned on (the same steps as the first account). At most 20 Apollo accounts. A name already used, including a removed account's name, is refused. |
+| Keys | Each key is encrypted on its own (AES-256-GCM) and only its last 4 characters come back. Each key has its own age: the 3-monthly reminder names the team ("The Apollo (Team Sara) master key is due to be changed"). |
+| Users and links | Each account lists its own Apollo users, even when two accounts use the same Apollo user id. Only active Sales staff can be linked. One Apollo seat per person across every Apollo account: linking someone who already holds a seat in another account is refused (`409 already_linked`, naming that account). |
+| Sync | Each account is synced, retried and alerted on its own. A wrong key or an Apollo outage in one account does not stop the others or mark them as failing. |
+| Counted once | The same email seen through two Apollo accounts, or through an account and a mailbox, counts once (the first one received). A contact from any account becomes the lead of the linked salesperson who owns it in Apollo; an email address someone already has as a lead is skipped, and ownership never moves. |
+| Sales screens | Salespeople see one Apollo status: on when any account is on, failing when any account that is on is failing, and the oldest last update of them. |
+| Removing | Only an added account can be removed (the first one is disconnected as before). Its key is erased, it is turned off, its open user links are closed, its alerts are resolved and it disappears from every list. Synced items, runs, closed links and the audit log are kept, so counted work does not change. Its name is never used again. |
+
+### MillionVerifier results
+
+Results are kept as MillionVerifier gives them: valid, invalid, **disposable** (new; it used to be saved as invalid),
+catch-all and unknown. MillionVerifier itself calls catch-all and unknown "risky", not bad, and does not charge for
+them. Aceva never deletes, rejects or moves a lead because of a check. The single-email check through Aceva stays as
+it was: one credit each, up to 100 leads per run, never again within 90 days, and never repeated automatically.
+
+### Setup and rollback
+
+1. **Database:** one new migration, `20261216090000_m16_apollo_accounts`. It widens the tool-name checks to allow
+   `apollo-<label>`, adds `display_name`, `removed_at` and `removed_by` to `integration_connections`, and adds the
+   `disposable` value to `sales_email_check`. The existing `apollo` row and all its data are unchanged. Apply it with
+   `npm run db:migrate` **only after checking which database `backend/.env` points at**, and back the database up first.
+2. Nothing else: no new environment variables, packages or permissions.
+3. **Rolling the code back:** the previous code only reads the fixed rows (`apollo`, `millionverifier`, `mailboxes`)
+   and ignores added accounts, so their history stays in place. One thing to know first: the previous screens do not
+   know the `disposable` result. Before rolling back, either keep the new code or run, by hand and after a backup,
+   `UPDATE sales_leads SET email_check = 'invalid' WHERE email_check = 'disposable'` (that was the previous meaning).
+   PostgreSQL cannot remove an enum value, so the migration itself is not reversed.
+
+### How to check by hand (Option B)
+
+1. CEO / Owner (ACV-0001): Integrations has no "Add Apollo account" button. Salesperson (ACV-0009): no Integrations page.
+2. CTO (ACV-0004): "Add Apollo account", label `sara-` is refused (ends with a hyphen), `sara` with team "Team Sara" asks to
+   confirm again and opens the new account at its key step. The card "Apollo.io (Team Sara)" shows "Not connected".
+3. Adding `sara` again is refused.
+4. Save a made-up key on the new account: the test fails for that account only; the first Apollo card is unchanged.
+5. With real accounts: connect both, link a salesperson in one account and try to link the same person in the other
+   (refused). Sync both and compare the counts with each Apollo account's own screen.
+6. CTO: open the added account, "Remove account", confirm again. It disappears, the first account is unchanged, and
+   adding `sara` again is refused.
+
+### Not done in this change
+
+- Manual Apollo prospect search, enrichment and "approve and import" (plan section 6): left for a separate change, as
+  agreed.
+- Renaming a team is possible through the API (`PATCH /integrations/:tool {displayName}`) but has no screen yet.
+- No real Apollo or MillionVerifier account was used. All tests use saved sample answers.
+
 ## Verification
 
 As of 27 November 2026, after the security review fixes, on the local test database only:
