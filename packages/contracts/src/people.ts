@@ -161,6 +161,11 @@ export interface DirectoryEntry {
   officeId: string;
   officialEmail: string | null;
   hasPhoto: boolean;
+  /**
+   * Changes with every new photo (null without one). Screens add it to the photo's address
+   * (GET /employees/:empId/photo?v=...), so everyone sees a new photo at once and never an old cached copy.
+   */
+  photoVersion: string | null;
 }
 
 export interface EmployeeJobView {

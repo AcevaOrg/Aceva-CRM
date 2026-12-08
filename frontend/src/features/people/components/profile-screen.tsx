@@ -154,7 +154,7 @@ export function ProfileScreen({ empId }: { empId: string }) {
       <Card className="relative mb-6 overflow-hidden">
         <span className="absolute inset-x-0 top-0 h-1" style={{ background: dept?.color ?? "var(--muted)" }} aria-hidden />
         <div className="flex flex-wrap items-start gap-5 p-5 sm:p-6">
-          <Avatar name={e.name} hue={e.avatarHue} size={76} />
+          <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={76} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-semibold tracking-tight">{e.name}</h2>

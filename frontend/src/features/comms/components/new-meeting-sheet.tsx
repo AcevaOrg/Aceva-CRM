@@ -157,7 +157,7 @@ export function NewMeetingSheet({ open, onOpenChange }: { open: boolean; onOpenC
                     <li key={e.empId} className={cn("flex items-center gap-3 border-b border-border px-3 py-1.5 last:border-0", on && "bg-accent/60")}>
                       <Checkbox checked={on} onCheckedChange={() => togglePerson(e.empId)} aria-label={`Invite ${e.name}`} />
                       <button type="button" onClick={() => togglePerson(e.empId)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
-                        <Avatar name={e.name} hue={e.avatarHue} size={24} />
+                        <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={24} />
                         <span className="min-w-0 flex-1 truncate text-[13px]">{e.name}</span>
                         <span className="hidden truncate text-[11.5px] text-muted-foreground sm:block">{e.designation}</span>
                       </button>

@@ -196,8 +196,10 @@ export function JobSection({ view }: { view: ProfileView }) {
   const e = view.employee;
   const update = useUpdateJob();
   const askReason = useReason();
-  // Levels and reporting lines follow the fixed structure and only the Director (org.manage) changes them (spec §2.1).
-  const canMoveLevel = useCan("org.manage");
+  // Levels and reporting lines follow the fixed structure and only the Director (org.manage) changes them (spec §2.1),
+  // never their own: on their own profile the Director keeps the other job fields up to date.
+  const canMoveLevel = useCan("org.manage") && !view.access.isSelf;
+  const lockedHint = view.access.isSelf ? "Nobody changes their own" : "Only the Director changes";
   const viewer = useViewer();
   const levelOptions = [...new Set([e.level, ...hireLevels(viewer?.employee.level ?? 5, e.departmentId)])].sort((a, b) => a - b) as Level[];
   const [editing, setEditing] = React.useState(false);
@@ -237,7 +239,7 @@ export function JobSection({ view }: { view: ProfileView }) {
           })}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Level" htmlFor="j-level" hint={canMoveLevel ? "The role follows the level and the department." : "Only the Director changes levels."}>
+            <Field label="Level" htmlFor="j-level" hint={canMoveLevel ? "The role follows the level and the department." : `${lockedHint} level.`}>
               {canMoveLevel ? (
                 <NativeSelect id="j-level" {...form.register("level", { valueAsNumber: true, onChange: () => form.setValue("reportsTo", "", { shouldDirty: true }) })}>
                   {levelOptions.map((l) => <option key={l} value={l}>Level {l} · {LEVEL_LABEL[l]}</option>)}
@@ -248,7 +250,7 @@ export function JobSection({ view }: { view: ProfileView }) {
                 </div>
               )}
             </Field>
-            <Field label="Reports to" htmlFor="j-boss" hint={canMoveLevel ? REPORTS_TO_HINT[level] : "Only the Director changes reporting lines."}>
+            <Field label="Reports to" htmlFor="j-boss" hint={canMoveLevel ? REPORTS_TO_HINT[level] : `${lockedHint} reporting line.`}>
               {canMoveLevel ? (
                 <EmployeeSelect
                   id="j-boss"

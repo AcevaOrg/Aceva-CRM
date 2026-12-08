@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { photoVersionOf } from '../src/people/photo-version';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
@@ -137,7 +138,13 @@ describe('M3 profile photo', () => {
     await t.as(DEV1).post(`/api/v1/employees/${DEV1}/photo`).attach('file', PNG, 'me.png').expect(201);
     const res = await t.as(DEV2).get(`/api/v1/employees/${DEV1}/photo`).expect(200);
     expect(res.headers['content-type']).toContain('image/png');
-    expect(((await t.as(DEV2).get('/api/v1/employees').expect(200)).body as Array<{ empId: string; hasPhoto: boolean }>).find((e) => e.empId === DEV1)!.hasPhoto).toBe(true);
+    const entry = ((await t.as(DEV2).get('/api/v1/employees').expect(200)).body as Array<{ empId: string; hasPhoto: boolean; photoVersion: string | null }>).find((e) => e.empId === DEV1)!;
+    expect(entry.hasPhoto).toBe(true);
+    expect(entry.photoVersion).toMatch(/^[0-9a-f]{12}$/);
+    // The address with the current version may be cached for a day; without it (or with an old one) only 5 minutes.
+    expect((await t.as(DEV2).get(`/api/v1/employees/${DEV1}/photo?v=${entry.photoVersion}`).expect(200)).headers['cache-control']).toBe('private, max-age=86400, immutable');
+    expect((await t.as(DEV2).get(`/api/v1/employees/${DEV1}/photo?v=000000000000`).expect(200)).headers['cache-control']).toBe('private, max-age=300');
+    expect(((await t.as(DEV2).get('/api/v1/employees').expect(200)).body as Array<{ empId: string; photoVersion: string | null }>).find((e) => e.empId === DEV2)!.photoVersion).toBeNull();
     await t.anonymous().get(`/api/v1/employees/${DEV1}/photo`).expect(401);
     await t.as(DEV2).get(`/api/v1/employees/${DEV2}/photo`).expect(404); // none set
   });
@@ -148,6 +155,10 @@ describe('M3 profile photo', () => {
     const before = (await prisma.employee.findUniqueOrThrow({ where: { empId: DEV1 } })).photoKey!;
     await t.as(HR).post(`/api/v1/employees/${DEV1}/photo`).attach('file', PNG, 'new.png').expect(201);
     const after = (await prisma.employee.findUniqueOrThrow({ where: { empId: DEV1 } })).photoKey!;
+    // A new photo gets a new version, so every screen asks for the new picture at once.
+    const versions = ((await t.as(DEV2).get('/api/v1/employees').expect(200)).body as Array<{ empId: string; photoVersion: string | null }>).find((e) => e.empId === DEV1)!.photoVersion;
+    expect(versions).not.toBe(photoVersionOf(before));
+    expect(versions).toBe(photoVersionOf(after));
     expect(after).not.toBe(before);
     expect(existsSync(join(t.storageRoot, before))).toBe(false); // the old photo is replaced
     expect(existsSync(join(t.storageRoot, after))).toBe(true);

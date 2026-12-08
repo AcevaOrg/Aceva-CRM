@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { detectFileType, safeFileName } from '../storage/file-type';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
 import { PeopleService } from './people.service';
+import { photoVersionOf } from './photo-version';
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
@@ -126,11 +127,11 @@ export class DocumentsService {
   }
 
   /** The photo is Basic information: any logged-in employee may see it. */
-  async photo(empId: string): Promise<{ buffer: Buffer; mimeType: string }> {
+  async photo(empId: string): Promise<{ buffer: Buffer; mimeType: string; version: string }> {
     const row = await this.prisma.employee.findUnique({ where: { empId }, select: { photoKey: true } });
     if (!row?.photoKey) throw new NotFoundException('No photo');
     const buffer = await this.storage.get(row.photoKey);
-    return { buffer, mimeType: row.photoKey.endsWith('.png') ? 'image/png' : 'image/jpeg' };
+    return { buffer, mimeType: row.photoKey.endsWith('.png') ? 'image/png' : 'image/jpeg', version: photoVersionOf(row.photoKey)! };
   }
 
   private checkFile(file: UploadedFile | undefined, maxBytes: number) {

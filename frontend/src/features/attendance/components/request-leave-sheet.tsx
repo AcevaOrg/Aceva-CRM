@@ -193,7 +193,7 @@ export function RequestLeaveSheet({ open, onOpenChange }: { open: boolean; onOpe
                       <React.Fragment key={s.label}>
                         {i > 0 && <ArrowRight className="size-3.5" />}
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-2 py-0.5 text-foreground">
-                          {e && <Avatar name={e.name} hue={e.avatarHue} size={16} />}
+                          {e && <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={16} />}
                           {e?.name ?? s.empId} <span className="text-muted-foreground">({s.label})</span>
                         </span>
                       </React.Fragment>

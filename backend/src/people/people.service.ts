@@ -22,6 +22,7 @@ import { StepUpService } from '../auth/step-up.service';
 import { Prisma } from '../generated/prisma/client';
 import { OrgService } from '../org/org.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { photoVersionOf } from './photo-version';
 import { computeProfileAccess } from './profile-access';
 
 type Db = PrismaService | Prisma.TransactionClient;
@@ -123,6 +124,7 @@ export class PeopleService {
       officeId: r.office.code,
       officialEmail: r.officialEmail,
       hasPhoto: !!r.photoKey,
+      photoVersion: photoVersionOf(r.photoKey),
     }));
   }
 
@@ -253,7 +255,7 @@ export class PeopleService {
 
   // ===================================================================== changing
 
-  /** Name, designation, department, office, official email: Director or HR. */
+  /** Name, designation, department, office, official email: Director or HR (the Director also on their own profile). */
   async updateBasic(actor: Actor, empId: string, dto: UpdateBasicRequest, client: RequestInfo): Promise<ProfileResponse> {
     const target = await this.requireTarget(empId);
     const access = await this.accessFor(actor, target);
@@ -301,7 +303,7 @@ export class PeopleService {
       for (const h of history) {
         await tx.employmentHistory.create({ data: { employeeId: target.id, eventType: h.eventType, effectiveOn: new Date(), details: { from: h.from, to: h.to }, reason: dto.reason ?? null, createdBy: actor.id } });
       }
-      await this.audit.record({ actorId: actor.id, action: 'employee.profile.updated', targetType: 'employee', targetId: empId, reason: dto.reason ?? null, details: { section: 'basic', fields: changes.map((c) => c.field) }, ...client }, tx);
+      await this.audit.record({ actorId: actor.id, action: 'employee.profile.updated', targetType: 'employee', targetId: empId, reason: dto.reason ?? null, details: { section: 'basic', fields: changes.map((c) => c.field), self: access.isSelf }, ...client }, tx);
     });
     // A department move changes the department channels this person is in: live connections follow at once.
     if (dto.departmentId !== undefined && dto.departmentId !== target.department.code) await this.accessChanges.changed([empId]);
@@ -326,6 +328,8 @@ export class PeopleService {
     if (target.status === 'left') throw new BadRequestException({ statusCode: 400, code: 'employee_left', message: 'This employee has left the company' });
 
     if (wantsFields && !access.edit.job) return this.deny(actor, 'profile_edit_not_allowed', empId, client);
+    // The Director may keep their own job fields up to date, but nobody moves their own level or reporting line.
+    if (wantsStructure && access.isSelf) return this.deny(actor, 'own_level_and_line_not_allowed', empId, client);
     if (wantsStructure && !(await this.permissions.can(actor.id, 'org.manage'))) {
       return this.deny(actor, 'only_director_changes_levels_and_lines', empId, client);
     }
@@ -356,7 +360,7 @@ export class PeopleService {
         if (changes.length === 0) return;
         await tx.employee.update({ where: { id: target.id }, data });
         await this.writeHistory(tx, target.id, actor.id, changes, dto.reason);
-        await this.audit.record({ actorId: actor.id, action: 'employee.profile.updated', targetType: 'employee', targetId: empId, reason: dto.reason, details: { section: 'job', fields: changes.map((c) => c.field) }, ...client }, tx);
+        await this.audit.record({ actorId: actor.id, action: 'employee.profile.updated', targetType: 'employee', targetId: empId, reason: dto.reason, details: { section: 'job', fields: changes.map((c) => c.field), self: access.isSelf }, ...client }, tx);
       });
     }
     return this.profile(actor, empId);
@@ -502,6 +506,7 @@ export class PeopleService {
       officeId: target.office.code,
       officialEmail: target.officialEmail,
       hasPhoto: !!target.photoKey,
+      photoVersion: photoVersionOf(target.photoKey),
     };
   }
 

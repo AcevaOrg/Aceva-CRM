@@ -1,9 +1,9 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type { Actor } from '../access/access.types';
-import { Authenticated, ClientInfo, CurrentActor, RequestInfo } from '../access/decorators';
+import { Authenticated, ClientInfo, CountsAsActivityWhen, CurrentActor, RequestInfo } from '../access/decorators';
 import { DocumentsService, MAX_DOCUMENT_BYTES, type UploadedFile as UploadedFileData } from './documents.service';
 
 @ApiTags('employees')
@@ -71,10 +71,14 @@ export class DocumentsController {
 
   @Get('photo')
   @Authenticated()
-  @ApiOperation({ summary: 'The profile photo (basic information, visible to every logged-in employee)' })
-  async photo(@Param('empId') empId: string, @Res({ passthrough: true }) res: Response) {
+  // Avatars load photos on their own, on every list, chat and chart: loading one never keeps a session alive.
+  @CountsAsActivityWhen(() => false)
+  @ApiOperation({ summary: 'The profile photo (basic information, visible to every logged-in employee); ?v= is the photoVersion of the staff list' })
+  async photo(@Param('empId') empId: string, @Query('v') v: string | undefined, @Res({ passthrough: true }) res: Response) {
     const photo = await this.documents.photo(empId);
-    res.set({ 'Content-Type': photo.mimeType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=300' });
+    // An address with the current version names exactly this photo (a new photo gets a new version), so it may be kept a day.
+    const cache = v === photo.version ? 'private, max-age=86400, immutable' : 'private, max-age=300';
+    res.set({ 'Content-Type': photo.mimeType, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': cache });
     return new StreamableFile(photo.buffer);
   }
 }

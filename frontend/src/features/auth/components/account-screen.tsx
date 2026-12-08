@@ -66,7 +66,7 @@ function Overview() {
       <Card>
         <CardContent className="pt-5">
           <div className="flex flex-wrap items-center gap-4">
-            <Avatar name={e.name} hue={e.avatarHue} size={64} />
+            <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={64} />
             <div className="min-w-0">
               <p className="text-xl font-semibold tracking-tight">{e.name}</p>
               <p className="text-[13px] text-muted-foreground">{e.designation}</p>

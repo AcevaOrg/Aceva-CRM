@@ -104,7 +104,7 @@ export function CommandPalette() {
             .filter((e) => e.status !== "left")
             .map((e) => (
               <Command.Item key={e.empId} value={`${e.name} ${e.empId} ${e.designation}`} onSelect={() => go(`/people/${e.empId}`)} className={itemCls}>
-                <Avatar name={e.name} hue={e.avatarHue} size={22} />
+                <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={22} />
                 <span className="flex-1 truncate">{e.name}</span>
                 <span className="font-mono text-[11.5px] text-muted-foreground">{e.empId}</span>
               </Command.Item>

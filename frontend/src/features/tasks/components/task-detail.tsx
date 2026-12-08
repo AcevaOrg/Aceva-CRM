@@ -415,7 +415,7 @@ function Comments({ taskId, comments, onOpenFile, canWrite = true }: { taskId: s
           const e = lookup.employee(c.author);
           return (
             <div key={c.id} className="flex gap-3">
-              <Avatar name={e?.name ?? c.author} hue={e?.avatarHue} size={30} />
+              <Avatar name={e?.name ?? c.author} empId={c.author} hue={e?.avatarHue} size={30} />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px]">
                   <span className="font-semibold">{e?.name ?? c.author}</span> <span className="text-[11.5px] text-muted-foreground">{formatRelative(c.at)}</span>
@@ -449,7 +449,7 @@ function Comments({ taskId, comments, onOpenFile, canWrite = true }: { taskId: s
               setFile(null);
             }}
           >
-            {viewer && <Avatar name={viewer.employee.name} hue={viewer.employee.avatarHue} size={30} />}
+            {viewer && <Avatar name={viewer.employee.name} empId={viewer.employee.empId} hue={viewer.employee.avatarHue} size={30} />}
             <div className="grid flex-1 gap-2">
               <Textarea rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment. Use @Firstname or @ACV-0007 to mention someone." />
               <div className="flex items-center justify-between gap-2">

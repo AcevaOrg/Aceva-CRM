@@ -277,7 +277,7 @@ export function DetailsPanel({
                 <li key={id} className="flex items-center gap-1">
                   <Link href={`/people/${id}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 hover:bg-muted">
                     <span className="relative">
-                      <Avatar name={e?.name ?? id} hue={e?.avatarHue} size={26} className={cn(left && "grayscale opacity-60")} />
+                      <Avatar name={e?.name ?? id} empId={id} hue={e?.avatarHue} size={26} className={cn(left && "grayscale opacity-60")} />
                       {!left && <PresenceDot state={p?.state} className="absolute -bottom-0.5 -right-0.5 size-2" />}
                     </span>
                     <span className="min-w-0 flex-1">

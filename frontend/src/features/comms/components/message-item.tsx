@@ -176,7 +176,7 @@ export function MessageItem({
           <span className="invisible block pt-1 text-right text-[10.5px] text-muted-foreground tabular group-hover:visible">{formatTime(m.at)}</span>
         ) : (
           <Link href={`/people/${m.author}`} tabIndex={-1} aria-hidden>
-            <Avatar name={author?.name ?? m.author} hue={author?.avatarHue} size={36} />
+            <Avatar name={author?.name ?? m.author} empId={m.author} hue={author?.avatarHue} size={36} />
           </Link>
         )}
       </div>
