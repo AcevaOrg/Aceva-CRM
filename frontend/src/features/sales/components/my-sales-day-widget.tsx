@@ -14,7 +14,8 @@ import { ProgressRing } from "@/components/shared/metrics";
 import { useLookup } from "@/hooks/use-directory";
 import { useSession } from "@/lib/auth/session";
 import { useLiveFollowUps, useMySalesDay } from "../hooks";
-import { isLive } from "@/lib/api/http";
+import { DEMO_ONLY_PARTS, isLive } from "@/lib/api/http";
+import { ApolloFreshness } from "@/features/integrations/components/synced-activity";
 import { LiveWidgetTargets } from "./performance-live";
 import { emailsSentTotal, followUpsTotal, leadsAddedTotal } from "../logic";
 
@@ -26,8 +27,8 @@ export function MySalesDayWidget({ className }: { className?: string }) {
   if (q.isPending) return <Skeleton className="h-64 rounded-xl" />;
   if (q.isError || !q.data) return null;
   const { summary: s, targets: t, followUpsDue: demoFollowUps, newReplies, apolloLastSyncAt } = q.data;
-  // Live (m15): the follow-ups come from the server.
-  const followUpsDue = live.data ?? demoFollowUps;
+  // Live (m15): the follow-ups come from the server (never the demo list, even while they load).
+  const followUpsDue = isLive("m15") ? (live.data ?? []) : demoFollowUps;
   const missed = followUpsDue.filter((f) => f.missed).length;
   const mine = q.data.empId === me;
   const href = mine ? "/sales" : `/sales?person=${q.data.empId}`;
@@ -36,7 +37,7 @@ export function MySalesDayWidget({ className }: { className?: string }) {
       <CardHeader>
         <div>
           <CardTitle>{mine ? "My sales day" : `Sales day · ${lookup.employee(q.data.empId)?.name ?? q.data.empId}`}</CardTitle>
-          <FreshnessStamp source="Apollo" at={apolloLastSyncAt} />
+          {isLive("m16") ? <ApolloFreshness /> : <FreshnessStamp source="Apollo" at={apolloLastSyncAt} />}
         </div>
         <Button asChild size="sm" variant="ghost">
           <Link href={href}>
@@ -65,9 +66,14 @@ export function MySalesDayWidget({ className }: { className?: string }) {
           </Link>
           <Link href={href} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 transition hover:bg-muted">
             <Reply className="size-4 text-success" />
-            <span>
-              <span className="font-semibold tabular">{newReplies.length}</span> new replies
-            </span>
+            {/* Live: real replies are listed in the synced activity on My sales day (no demo count here). */}
+            {DEMO_ONLY_PARTS ? (
+              <span>
+                <span className="font-semibold tabular">{newReplies.length}</span> new replies
+              </span>
+            ) : (
+              <span>Replies in synced activity</span>
+            )}
           </Link>
         </div>
       </CardContent>

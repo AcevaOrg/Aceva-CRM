@@ -14,6 +14,7 @@ import { TimeField } from "@/components/ui/time-field";
 import { MakerCheckerNote } from "@/components/shared/approval-relay";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { StatCard } from "@/components/shared/metrics";
+import { NotConnectedYet } from "@/components/shared/demo-only-gate";
 import { ErrorState } from "@/components/shared/states";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatDateTime, formatRelative, formatTime } from "@/lib/dates";
@@ -25,7 +26,7 @@ import { ChipsEditor, NumberInput, SettingsSection } from "./settings-kit";
 import { SettingRow } from "./settings-sections-work";
 import { LiveApprovalLimitsSection } from "./settings-finance-live";
 import { LiveSalesSettingsSection } from "./settings-sales-live";
-import { isLive } from "@/lib/api/http";
+import { DEMO_ONLY_PARTS, isLive } from "@/lib/api/http";
 
 /* ---------------- Approval limits ★ ---------------- */
 
@@ -444,6 +445,11 @@ export const SalesToolsLink = () => (
 /* ---------------- Backups ---------------- */
 
 export function BackupsSection() {
+  // The backup status lives in the browser only (no server side yet).
+  return DEMO_ONLY_PARTS ? <DemoBackupsSection /> : <NotConnectedYet title="Backups" compact />;
+}
+
+function DemoBackupsSection() {
   const q = useBackupStatus();
   const run = useRunBackup();
   const viewer = useViewer();

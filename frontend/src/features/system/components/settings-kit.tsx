@@ -10,7 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { useReason, useStepUp } from "@/components/shared/dialogs";
 import { EmpChip } from "@/components/shared/emp-chip";
+import { NotConnectedYet } from "@/components/shared/demo-only-gate";
 import { ErrorState } from "@/components/shared/states";
+import { DEMO_ONLY_PARTS } from "@/lib/api/http";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDateTime, formatRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -60,7 +62,17 @@ export function useSectionSaver(section: SettingsSectionKey) {
  * Loads a section, keeps a draft, and renders the frame with Save / Reset.
  * children receive (draft, setDraft, canEdit).
  */
-export function SettingsSection<T extends SettingsValues>({
+export function SettingsSection<T extends SettingsValues>(props: {
+  section: SettingsSectionKey;
+  children: (draft: T, set: (patch: Partial<T>) => void, canEdit: boolean) => React.ReactNode;
+  hideSave?: boolean;
+}) {
+  // These values live in the browser only (no server side yet): once people sign in for real, say so instead.
+  if (!DEMO_ONLY_PARTS) return <NotConnectedYet title={sectionMeta(props.section).label} compact />;
+  return <DemoSettingsSection<T> {...props} />;
+}
+
+function DemoSettingsSection<T extends SettingsValues>({
   section,
   children,
   hideSave,

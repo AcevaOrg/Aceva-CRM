@@ -6,6 +6,7 @@ import { flatten, inBooks, lineBase, m2, monthKeyOf, num } from "@/features/ledg
 import { accountsTable, bookLines, entriesTable, isLocked, partiesTable, projectsList, saveEntry } from "@/features/ledger/store";
 import { agingByDoc, AGING_BUCKETS, dayEnd, dayStart, projectProfit } from "@/features/statements/logic";
 import { buildContext, rateAt } from "@/features/statements/api";
+import { isLive } from "@/lib/api/http";
 import { ApiError, mock, notFound } from "@/lib/api/mock";
 import type { Permission } from "@/lib/auth/permissions";
 import { getViewer } from "@/lib/auth/viewer";
@@ -14,6 +15,7 @@ import { formatMonthShort } from "@/lib/dates";
 import { uid } from "@/lib/utils";
 import { table } from "@/mocks/db";
 import type { Currency } from "@/types";
+import { liveFinanceKpis, liveRevenueExpense } from "./live-finance";
 import { goodEntries, parseImport, pctChange } from "./logic";
 import type { DrillKind, DrillLine, FinanceKpis, ImportRow, InsightsData, InsightsParams, LedgerRow, MonthlySeries, SavedView } from "./types";
 
@@ -314,11 +316,12 @@ export const analysisApi = {
     }),
 
   /** GET /insights/kpis (Home dashboard) */
-  kpis: (currency: Currency = "PKR") => mock(() => (guard("insights.view"), computeKpis(currency)), { delay: 150 }),
+  /** Live ledger (m9): from the server's trial balance and receivables aging (PKR); the demo books otherwise. */
+  kpis: (currency: Currency = "PKR") => (isLive("m9") ? liveFinanceKpis() : mock(() => (guard("insights.view"), computeKpis(currency)), { delay: 150 })),
 
   /** GET /insights/revenue-expense (Home dashboard): last 6 months */
   revenueExpense: () =>
-    mock(() => {
+    isLive("m9") ? liveRevenueExpense() : mock(() => {
       guard("insights.view");
       const now = new Date();
       return computeSeries(new Date(now.getFullYear(), now.getMonth() - 5, 1).getTime(), now.getTime(), "PKR");

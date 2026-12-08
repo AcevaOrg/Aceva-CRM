@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, ListSkeleton } from "@/components/shared/states
 import { useUrlState } from "@/hooks/use-url-state";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDateShort, formatHour, formatWeekday } from "@/lib/dates";
+import { formatMinutes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useMeetings } from "../hooks";
 import { dayLabel } from "../logic";
@@ -127,7 +128,7 @@ function MeetingCard({ m, past }: { m: Meeting; past?: boolean }) {
     >
       <div className="grid w-20 shrink-0 text-center">
         <span className="text-[15px] font-semibold tabular">{timeRange(m).split("–")[0]}</span>
-        <span className="text-[11.5px] text-muted-foreground tabular">{m.durationMin} min</span>
+        <span className="text-[11.5px] text-muted-foreground tabular">{formatMinutes(m.durationMin)}</span>
       </div>
       <div className="min-w-0 flex-1">
         <p className={cn("truncate text-[14px] font-semibold", m.cancelled && "line-through")}>{m.title}</p>

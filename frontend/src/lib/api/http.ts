@@ -25,6 +25,14 @@ export function apiOrigin(): string {
 /** Is this module talking to the real API (true) or the in-browser mock data (false)? */
 export const isLive = (module: string) => API_MODE === "live" || LIVE_MODULES.includes(module.toLowerCase());
 
+/**
+ * Some parts have no server side in this code yet and keep their data in the browser: Statements (M10), the finance
+ * spreadsheet and Insights (M11), the audit log, backups and several settings (M12), and pieces of My sales day. They
+ * are shown only in the full demo. Once people sign in for real (M2 live) they are hidden or say they are not connected,
+ * so no invented data ever appears next to real data. Remove each part from this rule when its live version arrives.
+ */
+export const DEMO_ONLY_PARTS = !isLive("m2");
+
 type Params = Record<string, string | number | boolean | undefined | null>;
 
 function url(path: string, params?: Params) {

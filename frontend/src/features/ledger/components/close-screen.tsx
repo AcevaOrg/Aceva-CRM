@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { DEMO_ONLY_PARTS } from "@/lib/api/http";
 import { toast } from "sonner";
 import { Check, CircleDashed, Lock, LockOpen, Repeat, RotateCcw, ShieldCheck, StickyNote, X } from "lucide-react";
 import { PageHeader, SectionTitle } from "@/components/layout/page-header";
@@ -350,9 +351,13 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
                   )}
                 </TD>
                 <TD className="text-right">
-                  <Link className="text-[12.5px] font-medium text-primary hover:underline" href={`/finance/statements?type=balance-sheet&from=${p.month}-01&to=${p.month}-${String(last).padStart(2, "0")}`}>
-                    Snapshot
-                  </Link>
+                  {DEMO_ONLY_PARTS ? (
+                    <Link className="text-[12.5px] font-medium text-primary hover:underline" href={`/finance/statements?type=balance-sheet&from=${p.month}-01&to=${p.month}-${String(last).padStart(2, "0")}`}>
+                      Snapshot
+                    </Link>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
                 </TD>
                 {canReopen && (
                   <TD className="text-right">

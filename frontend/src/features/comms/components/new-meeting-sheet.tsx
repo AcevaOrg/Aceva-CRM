@@ -20,7 +20,7 @@ import { useLookup } from "@/hooks/use-directory";
 import { ApiError } from "@/lib/api/mock";
 import { useViewer } from "@/lib/auth/viewer";
 import { isoDay } from "@/lib/dates";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatMinutes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCreateMeeting } from "../hooks";
 import { checkFile } from "../logic";
@@ -32,7 +32,7 @@ const LIVE = isLive("m14");
 /** The server accepts a meeting of 5 to 480 minutes (packages/contracts: meetingDuration). */
 const MEETING_MIN = 5;
 const MEETING_MAX = 480;
-const LENGTHS = [15, 30, 45, 60, 90, 120].map((d) => ({ value: String(d), label: d < 60 ? `${d} min` : `${Math.floor(d / 60)} h${d % 60 ? ` ${d % 60} min` : ""}` }));
+const LENGTHS = [15, 30, 45, 60, 90, 120].map((d) => ({ value: String(d), label: formatMinutes(d) }));
 
 const schema = z
   .object({

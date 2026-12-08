@@ -14,6 +14,7 @@ import { EmptyState, QueryState } from "@/components/shared/states";
 import type { BadgeTone } from "@/components/ui/badge";
 import { formatClock, formatMonth, formatTime, isoDay, monthKey } from "@/lib/dates";
 import { isWorkingDay } from "@/lib/dates";
+import { formatMinutes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useWorkHours } from "../check-in-state";
 import { useHolidayList, useTeamMonth, useTeamToday } from "../hooks";
@@ -36,11 +37,11 @@ function LoginGap({ r }: { r: TeamTodayRow }) {
   if (gap === null) return <span className="text-[11.5px] text-muted-foreground">No login yet</span>;
   const flag = gap > 30;
   return (
-    <Tip content="Minutes between check-in and the first login to the system (from activity tracking).">
+    <Tip content="Time between check-in and the first login to the system (from activity tracking).">
       <span tabIndex={0} className={cn("inline-flex items-center gap-1 text-[11.5px] outline-none", flag ? "font-medium text-[oklch(0.58_0.14_65)]" : "text-muted-foreground")}>
         {flag && <TriangleAlert className="size-3" />}
         Login {formatTime(r.firstLogin!)} · {gap >= 0 ? "+" : ""}
-        {gap} min
+        {formatMinutes(gap)}
       </span>
     </Tip>
   );
@@ -79,7 +80,7 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
                     <LoginGap r={r} />
                   </div>
                   <div className="grid shrink-0 justify-items-end gap-1">
-                    <StatusBadge {...TODAY_STATE[r.state]} label={r.state === "leave" && r.leaveTypeName ? `${r.leaveTypeName} leave` : r.state === "late" && r.lateMinutes ? `Late ${r.lateMinutes} min` : TODAY_STATE[r.state].label} />
+                    <StatusBadge {...TODAY_STATE[r.state]} label={r.state === "leave" && r.leaveTypeName ? `${r.leaveTypeName} leave` : r.state === "late" && r.lateMinutes ? `Late ${formatMinutes(r.lateMinutes)}` : TODAY_STATE[r.state].label} />
                     {r.checkIn && <span className="font-mono text-[11.5px] text-muted-foreground tabular">{formatTime(r.checkIn)}{r.checkOut ? `–${formatTime(r.checkOut)}` : ""}</span>}
                   </div>
                 </li>
@@ -135,7 +136,7 @@ export function TeamAttendance() {
               header: "Avg login gap",
               align: "right",
               hideOnMobile: true,
-              cell: (r) => (r.avgLoginGapMin === null ? "—" : <span className={cn("tabular", r.avgLoginGapMin > 15 && "font-semibold text-[oklch(0.58_0.14_65)]")}>{r.avgLoginGapMin} min</span>),
+              cell: (r) => (r.avgLoginGapMin === null ? "—" : <span className={cn("tabular", r.avgLoginGapMin > 15 && "font-semibold text-[oklch(0.58_0.14_65)]")}>{formatMinutes(r.avgLoginGapMin)}</span>),
               sortValue: (r) => r.avgLoginGapMin ?? 0,
             },
           ]}

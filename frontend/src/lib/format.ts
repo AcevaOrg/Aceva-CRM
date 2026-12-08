@@ -72,3 +72,15 @@ export function minutesToHours(min: number) {
   if (!h) return `${m}m`;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
+
+/**
+ * A length of time given in minutes, as people read it: "45 min", "1 h", "1 h 15 min" (60 minutes or more is shown in
+ * hours). Fractions round to the nearest minute; a negative length keeps its sign ("-1 h 5 min").
+ */
+export function formatMinutes(min: number) {
+  const total = Math.round(Math.abs(min));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  const text = !h ? `${m} min` : m ? `${h} h ${m} min` : `${h} h`;
+  return min < 0 && total ? `-${text}` : text;
+}

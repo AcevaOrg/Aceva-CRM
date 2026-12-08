@@ -1,5 +1,8 @@
 "use client";
-/** Home widgets from Insights (M11): company finance KPIs and revenue vs expenses. */
+/**
+ * Home widgets: company finance KPIs and revenue vs expenses. With the ledger live they come from the real books
+ * (features/analysis/live-finance.ts). The Insights page itself is demo-only, so in live mode they link to the ledger.
+ */
 import { useRouter } from "next/navigation";
 import { ChartColumn, Landmark, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { CardsSkeleton } from "@/components/shared/states";
@@ -7,6 +10,7 @@ import { EChart } from "@/components/shared/echart";
 import { StatCard } from "@/components/shared/metrics";
 import { Money } from "@/components/shared/money";
 import { useFinanceKpis, useRevenueExpenseSeries } from "@/features/analysis/hooks";
+import { DEMO_ONLY_PARTS } from "@/lib/api/http";
 import { formatMoneyCompact } from "@/lib/format";
 import { useCan } from "@/lib/auth/viewer";
 import { Widget, WidgetSkeleton } from "./widget";
@@ -19,10 +23,11 @@ export function FinanceKpiRow() {
   if (q.isPending) return <CardsSkeleton count={5} className="xl:grid-cols-5" />;
   const k = q.data;
   if (!k) return null;
-  const go = () => router.push("/finance/insights");
+  const go = () => router.push(DEMO_ONLY_PARTS ? "/finance/insights" : "/finance/ledger");
+  const goCash = () => router.push(DEMO_ONLY_PARTS ? "/finance/insights" : "/finance/banking");
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      <StatCard label="Cash in bank" value={<Money value={k.cash} compact />} delta={k.cashDelta ?? undefined} icon={<Landmark />} accent="var(--zone-finance)" onClick={go} />
+      <StatCard label="Cash in bank" value={<Money value={k.cash} compact />} delta={k.cashDelta ?? undefined} icon={<Landmark />} accent="var(--zone-finance)" onClick={goCash} />
       <StatCard label="Revenue this month" value={<Money value={k.revenue} compact />} delta={k.revenueDelta ?? undefined} icon={<TrendingUp />} accent="var(--success)" onClick={go} />
       <StatCard label="Expenses this month" value={<Money value={k.expenses} compact />} delta={k.expensesDelta ?? undefined} deltaGoodWhen="down" icon={<TrendingDown />} accent="var(--warning)" onClick={go} />
       <StatCard label="Profit this month" value={<Money value={k.profit} compact />} delta={k.profitDelta ?? undefined} icon={<Wallet />} accent="var(--primary)" onClick={go} />
@@ -44,7 +49,13 @@ export function RevenueExpenseWidget() {
   if (!allowed) return null;
   const s = q.data;
   return (
-    <Widget title="Revenue vs expenses" icon={<ChartColumn />} href="/finance/insights" linkLabel="Insights" seal="highly">
+    <Widget
+      title="Revenue vs expenses"
+      icon={<ChartColumn />}
+      href={DEMO_ONLY_PARTS ? "/finance/insights" : "/finance/ledger"}
+      linkLabel={DEMO_ONLY_PARTS ? "Insights" : "Ledger"}
+      seal="highly"
+    >
       {q.isPending || !s ? (
         <WidgetSkeleton rows={5} />
       ) : (

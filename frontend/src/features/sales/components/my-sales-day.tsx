@@ -19,10 +19,10 @@ import { useViewer } from "@/lib/auth/viewer";
 import { formatRelative, formatWeekdayLong } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { canWorkOn } from "../api";
-import { useLiveFollowUps, useMySalesDay, useSalesPeople } from "../hooks";
-import { isLive } from "@/lib/api/http";
-import { emailsSentTotal, followUpsTotal, leadsAddedTotal, selfReportedTotal, STAGE_META, targetsMet } from "../logic";
-import type { FollowUp, MySalesDay as Day } from "../types";
+import { useDeals, useLiveFollowUps, useMySalesDay, useSalesPeople } from "../hooks";
+import { DEMO_ONLY_PARTS, isLive } from "@/lib/api/http";
+import { emailsSentTotal, followUpsTotal, leadsAddedTotal, pipelineSummary, selfReportedTotal, STAGE_META, targetsMet } from "../logic";
+import type { FollowUp, MySalesDay as Day, PipelineStageSummary } from "../types";
 import { DailyLogSheet } from "./daily-log-sheet";
 import { LiveDailyLogSheet, LiveTodayCards } from "./performance-live";
 import { FollowUpDialog } from "./follow-up-dialog";
@@ -205,10 +205,12 @@ function DayBody({ day, canLog, canWork, onLog }: { day: Day; canLog: boolean; c
               <CardTitle>New replies</CardTitle>
               <p className="text-[12.5px] text-muted-foreground">Pulled from Apollo in the last 24 hours.</p>
             </div>
-            <Badge tone="success">{day.newReplies.length}</Badge>
+            {DEMO_ONLY_PARTS && <Badge tone="success">{day.newReplies.length}</Badge>}
           </CardHeader>
           <CardContent>
-            {day.newReplies.length ? (
+            {!DEMO_ONLY_PARTS ? (
+              <EmptyState compact icon={<Reply />} title="Replies are in the synced activity" description="Replies received in Apollo are listed with the other activity synced from your tools on this page." />
+            ) : day.newReplies.length ? (
               <ul className="grid gap-2">
                 {day.newReplies.map((r) => (
                   <li key={r.id}>
@@ -234,7 +236,7 @@ function DayBody({ day, canLog, canWork, onLog }: { day: Day; canLog: boolean; c
         </Card>
       </div>
 
-      <MiniPipeline day={day} />
+      {DEMO_ONLY_PARTS ? <MiniPipeline pipeline={day.pipeline} /> : <LiveMiniPipeline empId={day.empId} />}
     </div>
   );
 }
@@ -284,8 +286,14 @@ function FollowUps({ items, canWork }: { items: FollowUp[]; canWork: boolean }) 
   );
 }
 
-function MiniPipeline({ day }: { day: Day }) {
-  const open = day.pipeline.filter((p) => !["won", "lost"].includes(p.stage));
+/** Live (m15): the person's open deals from the server, in the same card. */
+function LiveMiniPipeline({ empId }: { empId: string }) {
+  const deals = useDeals();
+  return <MiniPipeline pipeline={pipelineSummary((deals.data ?? []).filter((d) => d.ownerEmpId === empId)).stages} />;
+}
+
+function MiniPipeline({ pipeline }: { pipeline: PipelineStageSummary[] }) {
+  const open = pipeline.filter((p) => !["won", "lost"].includes(p.stage));
   const max = Math.max(1, ...open.map((p) => p.count));
   const total = open.reduce((s, p) => s + p.valuePkr, 0);
   return (

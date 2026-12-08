@@ -16,6 +16,7 @@ import { useViewer } from "@/lib/auth/viewer";
 import { DetailList } from "@/components/shared/pickers";
 import { TimeField } from "@/components/ui/time-field";
 import { formatDate, formatTime, formatWeekdayLong, isoDay, toClockValue } from "@/lib/dates";
+import { formatMinutes } from "@/lib/format";
 import { useCorrections, useRequestCorrection } from "../hooks";
 import { isLive } from "@/lib/api/http";
 import { useWorkHours } from "../check-in-state";
@@ -96,8 +97,8 @@ export function DaySheet({ day, onClose }: { day: AttendanceDay | null; onClose:
                 items={[
                   ["Check-in", day.checkIn ? <span className="font-mono tabular">{formatTime(day.checkIn)}</span> : "—"],
                   ["Check-out", day.checkOut ? <span className="font-mono tabular">{formatTime(day.checkOut)}{day.status === "missed_checkout" ? " (closed automatically)" : ""}</span> : "—"],
-                  ["Late by", day.lateMinutes ? `${day.lateMinutes} min` : "—"],
-                  ["First login (activity)", day.firstLogin ? <span className="font-mono tabular">{formatTime(day.firstLogin)}{gap !== null ? ` · ${gap >= 0 ? "+" : ""}${gap} min` : ""}</span> : "—"],
+                  ["Late by", day.lateMinutes ? formatMinutes(day.lateMinutes) : "—"],
+                  ["First login (activity)", day.firstLogin ? <span className="font-mono tabular">{formatTime(day.firstLogin)}{gap !== null ? ` · ${gap >= 0 ? "+" : ""}${formatMinutes(gap)}` : ""}</span> : "—"],
                 ]}
               />
               {existing && (

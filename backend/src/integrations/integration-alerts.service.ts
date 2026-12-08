@@ -6,6 +6,7 @@ import {
   type IntegrationSettings,
   type IntegrationTool,
 } from '@aceva/contracts';
+import { durationWords } from '../activity/rules/activity-browser';
 import { Clock } from '../common/clock';
 import { pkDate } from '../common/pakistan-time';
 import type { Prisma } from '../generated/prisma/client';
@@ -126,7 +127,7 @@ export class IntegrationAlertsService {
           tool,
           kind: 'failing',
           severity: 'danger',
-          title: `${TOOL_LABEL[tool]} has been failing for over ${failingAlertMinutes} minutes`,
+          title: `${TOOL_LABEL[tool]} has been failing for over ${durationWords(failingAlertMinutes * 60)}`,
           detail: `${c.lastError ?? 'Check the key and the tool.'} Last successful sync: ${c.lastSuccessAt ? c.lastSuccessAt.toISOString() : 'never'}.`,
           audience: 'cto',
         });

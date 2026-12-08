@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
+import { DemoOnlyGate } from "@/components/shared/demo-only-gate";
 import { StatementsScreen } from "@/features/statements/components/statements-screen";
 
 export const metadata: Metadata = { title: "Financial statements" };
 
 export default function StatementsPage() {
-  return <StatementsScreen />;
+  return (
+    <DemoOnlyGate title="Financial statements">
+      <StatementsScreen />
+    </DemoOnlyGate>
+  );
 }

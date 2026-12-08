@@ -10,6 +10,7 @@ import { Money } from "@/components/shared/money";
 import { useBillingOverview } from "@/features/billing/hooks";
 import { useAcknowledge, useAnnouncements, useUpcomingMeetings } from "@/features/comms/hooks";
 import { formatDateShort, formatRelative, formatTime, formatWeekday } from "@/lib/dates";
+import { formatMinutes } from "@/lib/format";
 import { Widget, WidgetEmpty, WidgetSkeleton } from "./widget";
 
 export function BillingWidget() {
@@ -127,7 +128,7 @@ export function MeetingsWidget() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{m.title}</span>
                   <span className="block truncate text-[12px] text-muted-foreground">
-                    {formatDateShort(m.start)} · {m.durationMin} min · {m.location}
+                    {formatDateShort(m.start)} · {formatMinutes(m.durationMin)} · {m.location}
                   </span>
                 </span>
                 <AvatarStack empIds={m.participants.map((p) => p.empId)} max={3} size={22} />
