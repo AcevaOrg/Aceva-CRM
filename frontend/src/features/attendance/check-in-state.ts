@@ -11,7 +11,7 @@ import { useNow } from "@/hooks/use-now";
 import { isLive } from "@/lib/api/http";
 import { useSession } from "@/lib/auth/session";
 import { formatTime, isoDay } from "@/lib/dates";
-import { formatMinutes, minutesToHours } from "@/lib/format";
+import { minutesLabel, minutesToHours } from "@/lib/format";
 import { HOLIDAYS } from "@/mocks/seed/calendar";
 import { canCheckInNow, checkInMessage, checkInPhase, checkInWindow, DEFAULT_HOURS, hoursOf, lateMinutes, onTimeUntilLabel, type CheckInMessage, type CheckInPhase, type WorkHours } from "./logic";
 import { useLiveCheck, useLiveToday } from "./today";
@@ -160,7 +160,7 @@ export function useCheckInState(tickMs = 1000) {
       try {
         const res = await liveCheck.checkIn.mutateAsync();
         const until = res.schedule ? onTimeUntilLabel(hoursOf(res.schedule)) : "the grace period";
-        toast.success(`Checked in at ${formatTime(res.checkIn!)}`, { description: res.lateMinutes ? `${formatMinutes(res.lateMinutes)} after ${until}. It is marked late.` : "You're on time." });
+        toast.success(`Checked in at ${formatTime(res.checkIn!)}`, { description: res.lateMinutes ? `${minutesLabel(res.lateMinutes)} after ${until}. It is marked late.` : "You're on time." });
       } catch (e) {
         toast.error((e as Error).message);
         void refetch();
@@ -170,7 +170,7 @@ export function useCheckInState(tickMs = 1000) {
     if (!state || !canCheckInNow(state.phase)) return void toast.error(state?.message.detail ?? "Check-in is not open.");
     mockCheckIn();
     const late = lateMinutes(new Date());
-    toast.success(`Checked in at ${formatTime(new Date())}`, { description: late && hoursNow ? `${formatMinutes(late)} after ${onTimeUntilLabel(hoursNow)}. It is marked late.` : "You're on time." });
+    toast.success(`Checked in at ${formatTime(new Date())}`, { description: late && hoursNow ? `${minutesLabel(late)} after ${onTimeUntilLabel(hoursNow)}. It is marked late.` : "You're on time." });
   };
   const doCheckOut = async () => {
     const worked = `Time at work today: ${minutesToHours(state?.workedMinutes ?? 0)}.`;

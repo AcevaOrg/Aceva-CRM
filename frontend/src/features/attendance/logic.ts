@@ -2,9 +2,9 @@
  * Pure attendance and leave rules (plan §11). Mirrored on the server; unit-test these.
  */
 import type { CheckInWindow } from "@aceva/contracts";
+import { minutesLabel } from "@/lib/format";
 import { addDays, startOfDay } from "date-fns";
 import { formatClock, formatTime, formatWeekdayLong, isoDay, isWorkingDay } from "@/lib/dates";
-import { formatMinutes } from "@/lib/format";
 import { ROLE_LABEL } from "@/lib/auth/permissions";
 import type { BadgeTone } from "@/components/ui/badge";
 import type { ApprovalStep, Employee } from "@/types";
@@ -198,14 +198,14 @@ export function checkInMessage(
       const wait = h ? Math.max(1, Math.ceil(h.start - s.minute)) : 0;
       return {
         title: h ? `Check-in opens at ${startLabel(h)}` : "Check-in is not open yet",
-        detail: h ? `${formatMinutes(wait)} to go. You can check in once working hours start.` : "You can check in once working hours start.",
+        detail: h ? `${minutesLabel(wait)} to go. You can check in once working hours start.` : "You can check in once working hours start.",
       };
     }
     case "on_time": {
       if (!h) return { title: "You can check in now", detail: "Press Check in to start your day." };
       const until = h.start + h.graceMinutes;
       const left = Math.max(1, Math.ceil(until + 1 - s.minute));
-      return { title: "Check in now to be on time", detail: `On time until ${onTimeUntilLabel(h)} (${formatMinutes(left)} left).` };
+      return { title: "Check in now to be on time", detail: `On time until ${onTimeUntilLabel(h)} (${minutesLabel(left)} left).` };
     }
     case "late":
       return {
@@ -223,10 +223,10 @@ export function checkInMessage(
     case "working":
       return {
         title: "You're checked in",
-        detail: `Since ${s.checkIn ? formatTime(s.checkIn) : "—"}${s.lateMinutes ? `, ${formatMinutes(s.lateMinutes)} late` : ", on time"}.${h && s.minute < h.end ? ` Check out before ${endLabel(h)}: at that time the day closes automatically.` : " Remember to check out."}`,
+        detail: `Since ${s.checkIn ? formatTime(s.checkIn) : "—"}${s.lateMinutes ? `, ${minutesLabel(s.lateMinutes)} late` : ", on time"}.${h && s.minute < h.end ? ` Check out before ${endLabel(h)}: at that time the day closes automatically.` : " Remember to check out."}`,
       };
     case "done":
-      return { title: "Your day is complete", detail: `${s.checkIn ? formatTime(s.checkIn) : "—"} to ${s.checkOut ? formatTime(s.checkOut) : "—"}.${s.lateMinutes ? ` Marked late by ${formatMinutes(s.lateMinutes)}.` : ""}` };
+      return { title: "Your day is complete", detail: `${s.checkIn ? formatTime(s.checkIn) : "—"} to ${s.checkOut ? formatTime(s.checkOut) : "—"}.${s.lateMinutes ? ` Marked late by ${minutesLabel(s.lateMinutes)}.` : ""}` };
   }
 }
 

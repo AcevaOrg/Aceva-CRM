@@ -21,7 +21,7 @@ import { useReason } from "@/components/shared/dialogs";
 import { ErrorState } from "@/components/shared/states";
 import { useCan } from "@/lib/auth/viewer";
 import { formatClock, formatDate } from "@/lib/dates";
-import { formatMinutes } from "@/lib/format";
+import { minutesLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { WorkScheduleResponse } from "@aceva/contracts";
 import { liveAttendanceSettingsApi as api, pkToday } from "@/features/attendance/live-api";
@@ -103,7 +103,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
           <Row label="In force today" hint="Past days keep the schedule they had; a change starts on a day you choose.">
             {current ? (
               <p className="text-[13px]">
-                {current.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(current)} · {formatMinutes(current.graceMinutes)} grace (on time until{" "}
+                {current.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(current)} · {minutesLabel(current.graceMinutes)} grace (on time until{" "}
                 <span className="font-medium tabular">{formatClock(current.graceEnd)}</span>) · since {formatDate(current.effectiveFrom)}
                 {current.officeOnlyCheckIn && <Badge tone="warning" className="ml-2">Office-only check-in</Badge>}
               </p>
@@ -116,7 +116,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               <ul className="text-[13px]">
                 {q.data.upcoming.map((s) => (
                   <li key={s.id}>
-                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(s)} · {formatMinutes(s.graceMinutes)} grace
+                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(s)} · {minutesLabel(s.graceMinutes)} grace
                   </li>
                 ))}
               </ul>

@@ -66,21 +66,19 @@ export function normalizeEmpId(input: string) {
   return digits ? `ACV-${digits.padStart(4, "0")}` : "";
 }
 
+/** Minutes as text that switches to hours after 59: 45 → "45 min", 60 → "1 h", 100 → "1 h 40 min". Keeps a minus sign. */
+export function minutesLabel(min: number) {
+  const sign = min < 0 ? "-" : "";
+  const total = Math.round(Math.abs(min));
+  if (total < 60) return `${sign}${total} min`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${sign}${h} h${m ? ` ${m} min` : ""}`;
+}
+
 export function minutesToHours(min: number) {
   const h = Math.floor(min / 60);
   const m = Math.round(min % 60);
   if (!h) return `${m}m`;
   return m ? `${h}h ${m}m` : `${h}h`;
-}
-
-/**
- * A length of time given in minutes, as people read it: "45 min", "1 h", "1 h 15 min" (60 minutes or more is shown in
- * hours). Fractions round to the nearest minute; a negative length keeps its sign ("-1 h 5 min").
- */
-export function formatMinutes(min: number) {
-  const total = Math.round(Math.abs(min));
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  const text = !h ? `${m} min` : m ? `${h} h ${m} min` : `${h} h`;
-  return min < 0 && total ? `-${text}` : text;
 }
