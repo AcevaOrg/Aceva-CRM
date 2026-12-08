@@ -1,6 +1,6 @@
 import { Client } from 'pg';
 import { describe, expect, it } from 'vitest';
-import { UTC_SESSION_OPTIONS, utcPoolConfig } from './connection';
+import { API_POOL, UTC_SESSION_OPTIONS, apiPoolConfig, utcPoolConfig } from './connection';
 
 /** What pg will send to the server when it connects (no connection is opened here). */
 function startupOptions(connectionString: string): string | undefined {
@@ -26,6 +26,12 @@ describe('database connection settings', () => {
     expect(config.options).toBeUndefined();
     expect(startupOptions(own)).toBe('-c search_path=app -c TimeZone=Asia/Karachi -c TimeZone=UTC');
     expect(new URL(config.connectionString as string).searchParams.get('application_name')).toBe('aceva');
+  });
+
+  it('the API pool opens at most the configured number of connections, and keeps no more open than that', () => {
+    expect(apiPoolConfig(url)).toMatchObject({ max: API_POOL.max, min: API_POOL.min, keepAlive: true, options: '-c TimeZone=UTC' });
+    expect(apiPoolConfig(url, 3)).toMatchObject({ max: 3, min: 2 });
+    expect(apiPoolConfig(url, 1)).toMatchObject({ max: 1, min: 1 });
   });
 
   it('keeps passwords with special characters intact', () => {

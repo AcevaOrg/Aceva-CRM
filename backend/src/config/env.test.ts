@@ -7,6 +7,13 @@ describe('environment validation', () => {
     expect(env.PORT).toBe(4000);
     expect(env.NODE_ENV).toBe('development');
     expect(env.CORS_ORIGIN).toBe('http://localhost:3000');
+    expect(env.DATABASE_POOL_MAX).toBe(10);
+  });
+
+  it('the database pool size can be made smaller (a second copy on a shared database), and must be a whole number from 1 to 50', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db', REDIS_URL: 'redis://127.0.0.1:6379', DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') };
+    expect(loadEnv({ ...base, DATABASE_POOL_MAX: '3' }).DATABASE_POOL_MAX).toBe(3);
+    for (const bad of ['0', '51', '2.5', 'many']) expect(() => loadEnv({ ...base, DATABASE_POOL_MAX: bad }), bad).toThrow(/DATABASE_POOL_MAX/);
   });
 
   it('fails clearly when DATABASE_URL is missing', () => {
