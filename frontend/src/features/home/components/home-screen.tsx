@@ -7,9 +7,9 @@ import { PartyPopper } from "lucide-react";
 import { useNow } from "@/hooks/use-now";
 import { PageHeader } from "@/components/layout/page-header";
 import { LevelMark } from "@/components/shared/level-mark";
+import { useHolidayList } from "@/features/attendance/hooks";
 import { useViewer, type Viewer } from "@/lib/auth/viewer";
 import { formatWeekdayLong, greeting, isoDay } from "@/lib/dates";
-import { HOLIDAYS } from "@/mocks/seed/calendar";
 import { HomeLayout } from "./home-layouts";
 
 /** One home layout per role in the structure: CEO / Founder / Owner, Director, CTO, Sales, Finance, Development. */
@@ -45,9 +45,10 @@ export function HomeScreen() {
   const viewer = useViewer();
   const nowMs = useNow(60_000);
   const now = nowMs ? new Date(nowMs) : null;
+  const holidays = useHolidayList();
   if (!viewer) return null;
   const variant = homeVariant(viewer);
-  const holiday = now ? HOLIDAYS.find((h) => h.date === isoDay(now)) : undefined;
+  const holiday = now ? holidays.find((h) => h.date === isoDay(now)) : undefined;
   const e = viewer.employee;
 
   return (

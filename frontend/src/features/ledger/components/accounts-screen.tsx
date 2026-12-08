@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { DEMO_ONLY_PARTS } from "@/lib/api/http";
 import { toast } from "sonner";
 import { ChevronDown, ListTree, Plus, Search, StickyNote } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -107,9 +108,11 @@ function Accounts() {
         <Button variant="ghost" size="sm" onClick={() => setOpen({})}>
           Expand all
         </Button>
-        <Link href="/finance/statements?type=trial-balance" className="ml-auto text-[13px] font-medium text-primary hover:underline">
-          Open the trial balance
-        </Link>
+        {DEMO_ONLY_PARTS && (
+          <Link href="/finance/statements?type=trial-balance" className="ml-auto text-[13px] font-medium text-primary hover:underline">
+            Open the trial balance
+          </Link>
+        )}
       </div>
 
       {q.isPending ? (

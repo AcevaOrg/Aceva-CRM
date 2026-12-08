@@ -198,14 +198,14 @@ export function checkInMessage(
       const wait = h ? Math.max(1, Math.ceil(h.start - s.minute)) : 0;
       return {
         title: h ? `Check-in opens at ${startLabel(h)}` : "Check-in is not open yet",
-        detail: h ? `${wait >= 60 ? `${Math.floor(wait / 60)} h ${wait % 60} min` : `${wait} min`} to go. You can check in once working hours start.` : "You can check in once working hours start.",
+        detail: h ? `${minutesLabel(wait)} to go. You can check in once working hours start.` : "You can check in once working hours start.",
       };
     }
     case "on_time": {
       if (!h) return { title: "You can check in now", detail: "Press Check in to start your day." };
       const until = h.start + h.graceMinutes;
       const left = Math.max(1, Math.ceil(until + 1 - s.minute));
-      return { title: "Check in now to be on time", detail: `On time until ${onTimeUntilLabel(h)} (${left} min left).` };
+      return { title: "Check in now to be on time", detail: `On time until ${onTimeUntilLabel(h)} (${minutesLabel(left)} left).` };
     }
     case "late":
       return {

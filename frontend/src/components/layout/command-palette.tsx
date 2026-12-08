@@ -15,7 +15,7 @@ import { useCheckInState } from "@/features/attendance/check-in-state";
 import { canCheckInNow } from "@/features/attendance/logic";
 import type { Permission } from "@/lib/auth/permissions";
 import { useViewer } from "@/lib/auth/viewer";
-import { allNavItems, PHASE2_ENABLED } from "@/lib/nav";
+import { allNavItems, navItemOn, PHASE2_ENABLED } from "@/lib/nav";
 import { useUi } from "@/lib/ui-store";
 import { ZONE_COLOR } from "./page-header";
 
@@ -67,7 +67,7 @@ export function CommandPalette() {
   ];
   const actions = candidates.filter((a): a is Action => !!a && (!a.permission || viewer.can(a.permission)));
 
-  const pages = allNavItems().filter((i) => (!i.phase2 || PHASE2_ENABLED) && (!i.permission || viewer.can(i.permission)));
+  const pages = allNavItems().filter((i) => navItemOn(i) && (!i.permission || viewer.can(i.permission)));
 
   return (
     <Command.Dialog

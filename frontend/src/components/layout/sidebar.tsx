@@ -8,14 +8,14 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { LevelMark } from "@/components/shared/level-mark";
 import { useApprovalsCount } from "@/features/approvals/hooks";
 import { useViewer, type Viewer } from "@/lib/auth/viewer";
-import { FOOTER_NAV, matchNav, NAV, PHASE2_ENABLED, type NavItem } from "@/lib/nav";
+import { FOOTER_NAV, matchNav, NAV, navItemOn, type NavItem } from "@/lib/nav";
 import { useUi } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 import { AcevaLogo } from "./logo";
 import { ZONE_COLOR } from "./page-header";
 
 function visible(item: NavItem, viewer: Viewer) {
-  if (item.phase2 && !PHASE2_ENABLED) return false;
+  if (!navItemOn(item)) return false;
   return !item.permission || viewer.can(item.permission);
 }
 

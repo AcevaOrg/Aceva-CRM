@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { Zone } from "@/types";
 import type { Permission } from "@/lib/auth/permissions";
+import { DEMO_ONLY_PARTS } from "@/lib/api/http";
 
 export interface NavItem {
   label: string;
@@ -21,6 +22,8 @@ export interface NavItem {
   /** Plan module number, for developers (not shown in the UI). */
   module: string;
   phase2?: boolean;
+  /** Runs on demo data only, so it is hidden once people sign in for real (DEMO_ONLY_PARTS). */
+  demoOnly?: boolean;
   /** Extra words for the command palette. */
   keywords?: string[];
   /** Match only this exact path (for section roots like /sales). */
@@ -84,9 +87,9 @@ export const NAV: NavSection[] = [
       { label: "Bills and expenses", href: "/finance/bills", icon: Receipt, zone: "finance", module: "M9", permission: "finance.view" },
       { label: "Banking", href: "/finance/banking", icon: Landmark, zone: "finance", module: "M9", permission: "finance.view", keywords: ["reconcile", "transfer", "bank"] },
       { label: "Month close", href: "/finance/close", icon: Lock, zone: "finance", module: "M9", permission: "finance.close" },
-      { label: "Statements", href: "/finance/statements", icon: FileText, zone: "finance", module: "M10", permission: "statements.view", keywords: ["balance sheet", "income", "cash flow", "equity"] },
-      { label: "Spreadsheet", href: "/finance/sheet", icon: Sheet, zone: "finance", module: "M11", permission: "sheet.view", keywords: ["grid", "excel"] },
-      { label: "Insights", href: "/finance/insights", icon: ChartColumn, zone: "finance", module: "M11", permission: "insights.view", keywords: ["graphs", "charts"] },
+      { label: "Statements", href: "/finance/statements", icon: FileText, zone: "finance", module: "M10", permission: "statements.view", demoOnly: true, keywords: ["balance sheet", "income", "cash flow", "equity"] },
+      { label: "Spreadsheet", href: "/finance/sheet", icon: Sheet, zone: "finance", module: "M11", permission: "sheet.view", demoOnly: true, keywords: ["grid", "excel"] },
+      { label: "Insights", href: "/finance/insights", icon: ChartColumn, zone: "finance", module: "M11", permission: "insights.view", demoOnly: true, keywords: ["graphs", "charts"] },
       { label: "Billing", href: "/billing", icon: CreditCard, zone: "finance", module: "M13", permission: "billing.view", keywords: ["invoice", "payment", "customer"] },
       { label: "Subscriptions", href: "/billing/subscriptions", icon: Repeat, zone: "finance", module: "M13", permission: "subscriptions.view", keywords: ["renewal", "apollo", "domain"] },
     ],
@@ -108,7 +111,7 @@ export const NAV: NavSection[] = [
     items: [
       { label: "Org and access", href: "/org", icon: Network, zone: "control", module: "M1", permission: "org.view", keywords: ["org chart", "roles", "permissions", "hierarchy"] },
       { label: "Activity", href: "/activity", icon: Activity, zone: "control", module: "M4", permission: "activity.view_own", keywords: ["tracking", "online", "timeline", "alerts"] },
-      { label: "Audit log", href: "/audit", icon: ScrollText, zone: "control", module: "M12", permission: "audit.view" },
+      { label: "Audit log", href: "/audit", icon: ScrollText, zone: "control", module: "M12", permission: "audit.view", demoOnly: true },
       { label: "Integrations", href: "/integrations", icon: Plug, zone: "control", module: "M16", permission: "integrations.view", phase2: true, keywords: ["apollo", "millionverifier", "mailbox", "sync"] },
       { label: "Settings", href: "/settings", icon: Settings, zone: "control", module: "M12", permission: "settings.view" },
     ],
@@ -121,6 +124,11 @@ export const FOOTER_NAV: NavItem[] = [
 ];
 
 export const PHASE2_ENABLED = process.env.NEXT_PUBLIC_ENABLE_PHASE2 !== "false";
+
+/** Whether this build shows the item at all (phase 2 items and demo-only reports can be switched off). */
+export function navItemOn(item: NavItem) {
+  return (!item.phase2 || PHASE2_ENABLED) && (!item.demoOnly || DEMO_ONLY_PARTS);
+}
 
 export function allNavItems() {
   return [...NAV.flatMap((s) => s.items), ...FOOTER_NAV];

@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/shared/chips";
 import { usePayrollRuns } from "@/features/payroll/hooks";
 import { STAGES } from "@/features/payroll/logic";
 import { useBackupStatus } from "@/features/system/hooks";
+import { DEMO_ONLY_PARTS } from "@/lib/api/http";
 import { formatDateTime, formatMonthKey, formatRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { Widget, WidgetEmpty, WidgetSkeleton } from "./widget";
@@ -53,7 +54,19 @@ export function PayrollStageWidget() {
   );
 }
 
+/** The backup status lives in the browser only (no server side yet): once people sign in for real the card says so. */
 export function BackupWidget() {
+  if (!DEMO_ONLY_PARTS) {
+    return (
+      <Widget title="Backups" icon={<DatabaseBackup />}>
+        <WidgetEmpty>Backup status is not connected to the server yet, so no sample figures are shown.</WidgetEmpty>
+      </Widget>
+    );
+  }
+  return <DemoBackupWidget />;
+}
+
+function DemoBackupWidget() {
   const q = useBackupStatus();
   const b = q.data;
   return (
