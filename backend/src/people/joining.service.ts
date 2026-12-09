@@ -205,11 +205,12 @@ export class JoiningService {
     if (!level) throw new BadRequestException('Unknown level');
 
     // The role follows the level: the level's default role (L3 cto, L4 sales, L5 employee), except that a Level 4
-    // hire in the Finance department gets the finance role (the Finance duty is given separately by the Director).
+    // hire in the Finance department gets the finance role. The finance permissions come from the Finance duty, which
+    // the Director's authorization of the hire gives along with it (see materialize).
     const role =
       dto.level === 4 && department.code === 'dep-fin'
-        ? await tx.role.findUniqueOrThrow({ where: { key: 'finance' }, select: { id: true } })
-        : await tx.role.findFirstOrThrow({ where: { isDefault: true, level: { number: dto.level } }, select: { id: true } });
+        ? await tx.role.findUniqueOrThrow({ where: { key: 'finance' }, select: { id: true, key: true } })
+        : await tx.role.findFirstOrThrow({ where: { isDefault: true, level: { number: dto.level } }, select: { id: true, key: true } });
     const problems = checkLevelRules(
       { id: 'new', empId: 'new', levelNumber: dto.level, roleId: role.id, status: 'active' },
       { id: manager.id, empId: manager.empId, levelNumber: manager.level.number, roleId: manager.roleId, status: manager.status },
@@ -250,6 +251,15 @@ export class JoiningService {
         select: { id: true, empId: true, fullName: true, officialEmail: true },
       });
       await this.hierarchy.addLeaf(tx, employee.id, manager.id);
+
+      // A person hired into Finance can do the finance work from the first day: the Finance duty (ledger entries, month
+      // close, payroll preparation, billing, statements) comes with the hire, given by the Director who authorizes it.
+      // Approvals stay with the Director (maker-checker). Anyone who cannot give duties gives none this way.
+      if (role.key === 'finance' && (await this.permissions.can(actor.id, 'duty.assign', tx))) {
+        const financeDuty = await tx.duty.findUniqueOrThrow({ where: { key: 'finance' }, select: { id: true } });
+        await tx.employeeDuty.create({ data: { employeeId: employee.id, dutyId: financeDuty.id, reason: 'Hired into Finance', createdBy: actor.id } });
+        await this.audit.record({ actorId: actor.id, action: 'duty.assigned', targetType: 'employee', targetId: employee.empId, reason: 'Hired into Finance', details: { duty: 'finance', automatic: true }, ...client }, tx);
+      }
 
       if (dto.personal) {
         const p = dto.personal;

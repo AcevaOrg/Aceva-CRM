@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { PermissionService } from '../src/access/permission.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
@@ -248,7 +249,20 @@ describe('M3 joining: the record, the tree and the Emp-IDs', () => {
     expect([row.level.number, row.role.key]).toEqual([4, 'sales']);
     const finance = await hire(newHire({ level: 4, departmentId: 'dep-fin', reportsToEmpId: DIRECTOR, designation: 'Accountant' }));
     const financeRow = await prisma.employee.findUniqueOrThrow({ where: { empId: finance.empId }, include: { role: true, level: true } });
-    expect([financeRow.level.number, financeRow.role.key]).toEqual([4, 'finance']); // the Finance duty is given separately
+    expect([financeRow.level.number, financeRow.role.key]).toEqual([4, 'finance']);
+    // The Finance duty comes with the hire (the Director authorizes it), so the person can do the finance work at once:
+    // prepare entries, close a month, prepare payroll, bill. Approving stays with the Director (maker-checker).
+    const director = await prisma.employee.findUniqueOrThrow({ where: { empId: DIRECTOR }, select: { id: true } });
+    const duties = await prisma.employeeDuty.findMany({ where: { employeeId: financeRow.id, endedAt: null }, include: { duty: true } });
+    expect(duties.map((d) => d.duty.key)).toEqual(['finance']);
+    expect(duties[0]).toMatchObject({ reason: 'Hired into Finance', createdBy: director.id });
+    const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'duty.assigned', targetId: finance.empId } });
+    expect(audit.details).toEqual({ duty: 'finance', automatic: true });
+    const can = (permission: string) => t.app.get(PermissionService).can(financeRow.id, permission);
+    for (const permission of ['finance.view', 'finance.entry_create', 'finance.close', 'payroll.prepare', 'billing.manage', 'statements.view']) expect(await can(permission), permission).toBe(true);
+    for (const permission of ['finance.entry_approve', 'finance.close_approve', 'finance.reopen', 'payroll.approve', 'duty.assign']) expect(await can(permission), permission).toBe(false);
+    // ...and nobody else gets a duty from a hire: a Sales hire has none.
+    expect(await prisma.employeeDuty.count({ where: { employeeId: row.id } })).toBe(0);
     const intern = await hire(newHire({ type: 'intern' }));
     expect((await t.as(DIRECTOR).get(`/api/v1/employees/${intern.empId}`).expect(200)).body.job.weeklyCapacityHours).toBe(20);
   });
