@@ -91,6 +91,18 @@ Nothing here is a sign of use: reports never keep a session alive, and they are 
 
 To remove the helper: `powershell -ExecutionPolicy Bypass -File browser-extension\windows-helper\uninstall.ps1`.
 
+To check a computer without changing anything: `powershell -ExecutionPolicy Bypass -File browser-extension\windows-helper\doctor.ps1`
+(prints OK or PROBLEM for the registration, the program, the browser's extension and whether the helper is running now).
+
+**64-bit and 32-bit Windows.** The same files work on both (Windows 10 or later, which Chrome 110 needs anyway).
+- `build.ps1` makes the helper as "any CPU" (`-Platform anycpu`, the default): one file that Windows runs as a 64-bit program on
+  a 64-bit Windows and as a 32-bit program on a 32-bit Windows. `-Platform x86` or `x64` exist only for testing. A 32-bit build
+  still names 64-bit programs (it asks Windows for the program's file, not for its modules).
+- `install.ps1` and `uninstall.ps1` may be run from a 64-bit or a 32-bit PowerShell window. They find a running helper through
+  Windows' process list (a 32-bit window cannot read where a 64-bit program lives with `Get-Process`), and with `-AllUsers` they
+  install to the real `C:\Program Files` and write the registration into both registry views of a 64-bit Windows.
+- Chrome and Edge may be 64-bit or 32-bit builds; one registration serves both. Windows on ARM is not tested.
+
 **Window titles on or off.** Titles are on by default. To report program names only, install with `-WithoutWindowTitles`
 (`install.ps1 -WithoutWindowTitles`): the helper then reads no title at all. Run `install.ps1` again without the switch to turn
 titles back on. (It is one file, `no-window-titles`, next to the helper in `%LOCALAPPDATA%\Aceva\CompanionHelper`.)
@@ -284,7 +296,7 @@ piece of work.
   The bar itself has not been seen in a real browser. That a newly added companion connects to a page already open has been
   checked in a real browser (Chromium, with a stand-in page), and in `browser-extension/background.test.mjs`.
 - `browser-extension/`: `manifest.json`, `background.js`, `content.js`, `lib.js` (+ `lib.test.mjs`), `popup.html`, `popup.js`, `icons/`
-- `browser-extension/windows-helper/`: `AcevaCompanionHost.cs`, `build.ps1`, `install.ps1`, `uninstall.ps1`, `host.test.mjs`
+- `browser-extension/windows-helper/`: `AcevaCompanionHost.cs`, `build.ps1`, `install.ps1`, `uninstall.ps1`, `doctor.ps1`, `host.test.mjs`
 - Contracts: `packages/contracts/src/activity.ts` (`siteHostSchema`, `appNameSchema`, the `site` and `app` kinds, `BrowserDayView.sites/apps`, `OnlineSessionView.site/app`)
 - Backend: `activity/rules/activity-browser.ts`, `activity/activity.service.ts` (own limit of 20 a minute each for sites and programs)
 - Website: `lib/companion.ts`, `hooks/use-browser-signals.ts`, `lib/telemetry.ts`, the Online, Timeline and My activity panels, `features/auth/policy.ts`

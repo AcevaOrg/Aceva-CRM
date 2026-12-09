@@ -5,6 +5,9 @@
 #   - tells Chrome and Edge that the Aceva browser companion (and only it) may start it
 # It does not run anything at start-up: the browser starts the helper only while a signed-in Aceva tab is open.
 #
+# 64-bit and 32-bit Windows: the same script and the same program work on both (the program is built as "any CPU"). It may be
+# run from a 64-bit or a 32-bit PowerShell window, and Chrome and Edge may be 64-bit or 32-bit builds.
+#
 # Window titles: by default the helper also reports the TITLE of the program's window (hiding links, emails and long numbers;
 # never for browsers and password managers). Use -WithoutWindowTitles to report program names only.
 #
@@ -27,7 +30,10 @@ $hostName = 'com.aceva.companion'
 
 if (-not $RegistryRoot) { $RegistryRoot = if ($AllUsers) { 'HKLM:\SOFTWARE' } else { 'HKCU:\Software' } }
 if (-not $InstallDir) {
-  $base = if ($AllUsers) { $env:ProgramFiles } else { $env:LOCALAPPDATA }
+  # ProgramW6432 is the real "Program Files" even from a 32-bit PowerShell window (there ProgramFiles says "Program Files (x86)");
+  # on a 32-bit Windows it is empty and ProgramFiles is the right one. So every window installs to the same place.
+  $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+  $base = if ($AllUsers) { $programFiles } else { $env:LOCALAPPDATA }
   $InstallDir = Join-Path $base 'Aceva\CompanionHelper'
 }
 
@@ -44,8 +50,12 @@ if ($AllUsers -and $RegistryRoot -like 'HKLM:*') {
   }
 }
 
-# A running copy holds its file open, which would stop an update.
-Get-Process -Name 'AcevaCompanionHost' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallDir\*" } | Stop-Process -Force
+# A running copy holds its file open, which would stop an update. It is found through Windows' process list (CIM), because a
+# 32-bit PowerShell window cannot read the location of a running 64-bit program with Get-Process.
+$installPrefix = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\') + '\'
+Get-CimInstance Win32_Process -Filter "Name='AcevaCompanionHost.exe'" -ErrorAction SilentlyContinue |
+  Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installPrefix, [System.StringComparison]::OrdinalIgnoreCase) } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
 & (Join-Path $PSScriptRoot 'build.ps1') -Output $InstallDir
 
@@ -70,11 +80,30 @@ $registryKeys = @{
   Edge     = 'Microsoft\Edge\NativeMessagingHosts'
   Chromium = 'Chromium\NativeMessagingHosts'
 }
+# For every account the registration goes under HKEY_LOCAL_MACHINE, which a 64-bit Windows keeps in two views (64-bit and 32-bit
+# programs see different copies). Chrome and Edge are looked up in one or the other depending on their own build, so write both,
+# whichever PowerShell window runs this. For one account (HKEY_CURRENT_USER) there is only one copy.
+$bothViews = $AllUsers -and -not $PSBoundParameters.ContainsKey('RegistryRoot')
+$views = if ([Environment]::Is64BitOperatingSystem) { @('Registry64', 'Registry32') } else { @('Default') }
 foreach ($browser in $Browsers) {
-  $key = Join-Path (Join-Path $RegistryRoot $registryKeys[$browser]) $hostName
-  New-Item -Path $key -Force | Out-Null
-  Set-ItemProperty -Path $key -Name '(default)' -Value $manifestPath
-  Write-Host "Registered for $browser ($key)"
+  if ($bothViews) {
+    foreach ($view in $views) {
+      $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', $view)
+      try {
+        $key = $base.CreateSubKey("SOFTWARE\$($registryKeys[$browser])\$hostName")
+        $key.SetValue('', $manifestPath)
+        $key.Close()
+      }
+      finally { $base.Close() }
+    }
+    Write-Host "Registered for $browser (every account, $($views -join ' + ') registry view)"
+  }
+  else {
+    $key = Join-Path (Join-Path $RegistryRoot $registryKeys[$browser]) $hostName
+    New-Item -Path $key -Force | Out-Null
+    Set-ItemProperty -Path $key -Name '(default)' -Value $manifestPath
+    Write-Host "Registered for $browser ($key)"
+  }
 }
 
 Write-Host ''

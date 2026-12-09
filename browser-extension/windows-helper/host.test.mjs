@@ -2,7 +2,7 @@
 //   node --test windows-helper/host.test.mjs        (from the browser-extension folder)
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -141,5 +141,61 @@ test('the helper and the server clean a title in exactly the same way', { skip }
   for (const raw of samples) {
     const fromHelper = report('EXCEL', 'Microsoft Excel', raw).title ?? null;
     assert.equal(fromHelper, contracts.usableWindowTitle('Microsoft Excel', raw), JSON.stringify(raw));
+  }
+});
+
+// ---- 32-bit and 64-bit Windows ----
+
+/** Reads the "can run as 64-bit?" facts from the header of a .NET program file. */
+function bitness(file) {
+  const b = readFileSync(file);
+  const pe = b.readUInt32LE(0x3c);
+  const machine = b.readUInt16LE(pe + 4);
+  const optional = pe + 24;
+  const plus = b.readUInt16LE(optional) === 0x20b; // PE32+ = a 64-bit-only file
+  const clrDirectory = optional + (plus ? 112 : 96) + 14 * 8;
+  const clrRva = b.readUInt32LE(clrDirectory);
+  const sections = b.readUInt16LE(pe + 6);
+  const sectionTable = optional + b.readUInt16LE(pe + 20);
+  let flags = null;
+  for (let i = 0; i < sections; i += 1) {
+    const s = sectionTable + 40 * i;
+    const virtualSize = b.readUInt32LE(s + 8);
+    const virtualAddress = b.readUInt32LE(s + 12);
+    const rawPointer = b.readUInt32LE(s + 20);
+    if (clrRva >= virtualAddress && clrRva < virtualAddress + virtualSize) flags = b.readUInt32LE(rawPointer + (clrRva - virtualAddress) + 16);
+  }
+  return { machine, plus, only32: (flags & 0x2) !== 0, prefers32: (flags & 0x20000) !== 0 };
+}
+
+test('the normal build is "any CPU": the same file runs as 64-bit on 64-bit Windows and as 32-bit on 32-bit Windows', { skip }, () => {
+  const info = bitness(exe);
+  assert.equal(info.plus, false); // not a 64-bit-only file (that would not start on a 32-bit Windows)
+  assert.equal(info.only32, false); // not a 32-bit-only file (that would run as 32-bit even on a 64-bit Windows)
+  assert.equal(info.prefers32, false);
+});
+
+test('a 32-bit build still names 64-bit programs and speaks the protocol (what a 32-bit Windows runs)', { skip }, async () => {
+  const dir32 = mkdtempSync(join(tmpdir(), 'aceva-helper-x86-'));
+  try {
+    execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'build.ps1'), '-Output', dir32, '-Platform', 'x86'], { stdio: 'pipe' });
+    const exe32 = join(dir32, 'AcevaCompanionHost.exe');
+    const info = bitness(exe32);
+    assert.equal(info.only32, true); // really the 32-bit build
+    assert.match(execFileSync(exe32, ['--name-of', String(process.pid)], { encoding: 'utf8' }).trim(), /node/i); // this test run is a 64-bit program
+    assert.equal(execFileSync(exe32, ['--plain', ' Visual   Studio  Code '], { encoding: 'utf8' }).trim(), 'Visual Studio Code');
+    const child = spawn(exe32, ['chrome-extension://abc/'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const first = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('the 32-bit helper sent nothing')), 5000);
+      child.stdout.once('data', (chunk) => {
+        clearTimeout(timer);
+        resolve(chunk);
+      });
+    });
+    assert.ok(first.length > 4); // a length-prefixed hello frame
+    child.stdin.end();
+    await new Promise((resolve) => child.once('exit', resolve));
+  } finally {
+    rmSync(dir32, { recursive: true, force: true });
   }
 });
