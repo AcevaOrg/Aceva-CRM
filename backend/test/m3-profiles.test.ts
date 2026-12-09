@@ -231,11 +231,11 @@ describe('M3 who may change what (enforced on the server, not only in forms)', (
     const before = await profile(OWNER, OWNER);
     expect(before.access.edit).toMatchObject({ basic: true, job: true, personal: 'all', pay: false });
 
-    await me.patch(`/api/v1/employees/${OWNER}/basic`).send({ name: 'Real Owner Name', designation: 'Chief Executive Officer' }).expect(200);
+    await me.patch(`/api/v1/employees/${OWNER}/basic`).send({ name: 'Real Owner Name', designation: 'Chief Executive Officer', officialEmail: 'real.ceo@acevatech.com' }).expect(200);
     await me.patch(`/api/v1/employees/${OWNER}/personal`).send({ phone: '+92 321 1112223', cnic: '42101-5555555-5' }).expect(200);
     await me.patch(`/api/v1/employees/${OWNER}/job`).send({ weeklyCapacityHours: 45, reason: 'My own hours' }).expect(200);
     const after = await profile(OWNER, OWNER);
-    expect(after.basic).toMatchObject({ name: 'Real Owner Name', designation: 'Chief Executive Officer' });
+    expect(after.basic).toMatchObject({ name: 'Real Owner Name', designation: 'Chief Executive Officer', officialEmail: 'real.ceo@acevatech.com' });
     expect(after.personal.phone).toBe('+92 321 1112223');
     expect(after.job.weeklyCapacityHours).toBe(45);
 
@@ -249,7 +249,7 @@ describe('M3 who may change what (enforced on the server, not only in forms)', (
     await t.as(DIRECTOR).patch(`/api/v1/employees/${OWNER}/basic`).send({ designation: 'Hacked' }).expect(403);
 
     // as it was
-    await me.patch(`/api/v1/employees/${OWNER}/basic`).send({ name: before.basic.name, designation: before.basic.designation }).expect(200);
+    await me.patch(`/api/v1/employees/${OWNER}/basic`).send({ name: before.basic.name, designation: before.basic.designation, officialEmail: before.basic.officialEmail }).expect(200);
     await me.patch(`/api/v1/employees/${OWNER}/job`).send({ weeklyCapacityHours: before.job.weeklyCapacityHours, reason: 'As it was' }).expect(200);
   });
 });
