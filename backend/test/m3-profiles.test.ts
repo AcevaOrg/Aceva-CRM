@@ -5,7 +5,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
 
-const OWNER = 'ACV-0001'; // the CEO / Founder / Owner: sees every section, edits nothing
+const OWNER = 'ACV-0001'; // the CEO / Founder / Owner: sees every section, edits only their own profile
 const DIRECTOR = 'ACV-0003';
 const CTO = 'ACV-0004';
 let HR = ''; // test-only HR officer (not in the demo seed), see helpers/people.ts
@@ -225,6 +225,33 @@ describe('M3 who may change what (enforced on the server, not only in forms)', (
 
     await me.patch(`/api/v1/employees/${DIRECTOR}/basic`).send({ designation: before.basic.designation }).expect(200); // as it was
   });
+
+  it('the CEO / Founder / Owner keeps their own details up to date (name too), but never their own pay, level or reporting line', async () => {
+    const me = t.as(OWNER);
+    const before = await profile(OWNER, OWNER);
+    expect(before.access.edit).toMatchObject({ basic: true, job: true, personal: 'all', pay: false });
+
+    await me.patch(`/api/v1/employees/${OWNER}/basic`).send({ name: 'Real Owner Name', designation: 'Chief Executive Officer' }).expect(200);
+    await me.patch(`/api/v1/employees/${OWNER}/personal`).send({ phone: '+92 321 1112223', cnic: '42101-5555555-5' }).expect(200);
+    await me.patch(`/api/v1/employees/${OWNER}/job`).send({ weeklyCapacityHours: 45, reason: 'My own hours' }).expect(200);
+    const after = await profile(OWNER, OWNER);
+    expect(after.basic).toMatchObject({ name: 'Real Owner Name', designation: 'Chief Executive Officer' });
+    expect(after.personal.phone).toBe('+92 321 1112223');
+    expect(after.job.weeklyCapacityHours).toBe(45);
+
+    await me.patch(`/api/v1/employees/${OWNER}/job`).send({ level: 2, reason: 'Move my own level' }).expect(403);
+    await t.stepUp(OWNER);
+    await me.patch(`/api/v1/employees/${OWNER}/pay`).send({ baseSalary: 999999, reason: 'Raise for myself' }).expect(403);
+    expect((await profile(OWNER, OWNER)).job.level).toBe(before.job.level);
+
+    // Still nobody else's profile, and the Director still may not edit the Owner's.
+    await me.patch(`/api/v1/employees/${DEV1}/basic`).send({ designation: 'Hacked' }).expect(403);
+    await t.as(DIRECTOR).patch(`/api/v1/employees/${OWNER}/basic`).send({ designation: 'Hacked' }).expect(403);
+
+    // as it was
+    await me.patch(`/api/v1/employees/${OWNER}/basic`).send({ name: before.basic.name, designation: before.basic.designation }).expect(200);
+    await me.patch(`/api/v1/employees/${OWNER}/job`).send({ weeklyCapacityHours: before.job.weeklyCapacityHours, reason: 'As it was' }).expect(200);
+  });
 });
 
 describe('M3 every change keeps the old value (who, when, old, new)', () => {
@@ -281,11 +308,11 @@ describe('M3 every change keeps the old value (who, when, old, new)', () => {
 describe('M3 who is offered the Job form', () => {
   const canEditJob = async (viewer: string, target: string) => (await profile(viewer, target)).access.edit.job as boolean;
 
-  it('the Director and HR get it for people below them; the CEO / Founder / Owner never (view only); only the Director for themselves; nobody upward or sideways', async () => {
+  it('the Director and HR get it for people below them; the CEO / Founder / Owner for nobody else (view only); only the Director and the Owner for themselves; nobody upward or sideways', async () => {
     for (const who of [DIRECTOR, HR]) expect(await canEditJob(who, DEV1), who).toBe(true);
     for (const target of [DIRECTOR, CTO, DEV1]) expect(await canEditJob(OWNER, target), target).toBe(false);
-    expect(await canEditJob(DIRECTOR, DIRECTOR)).toBe(true); // their own job fields (never their own level or line)
-    for (const who of [HR, OWNER]) expect(await canEditJob(who, who), who).toBe(false); // never their own
+    for (const who of [DIRECTOR, OWNER]) expect(await canEditJob(who, who), who).toBe(true); // their own job fields (never their own level or line)
+    expect(await canEditJob(HR, HR)).toBe(false); // never their own
     expect(await canEditJob(HR, DIRECTOR)).toBe(false); // upward
     expect(await canEditJob(DIRECTOR, OWNER)).toBe(false); // upward
     for (const who of [DEV2, SALES1, CTO, FINANCE, DEV1]) expect(await canEditJob(who, DEV1), who).toBe(false); // peers, the manager, the person themself

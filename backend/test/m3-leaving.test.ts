@@ -61,6 +61,19 @@ describe('M3 leaving: processed immediately when the last working day is already
     expect((await prisma.employee.findUniqueOrThrow({ where: { empId: DEV2 } })).status).toBe('active');
   });
 
+  it('nobody sets or cancels their own last working day, not even the Director or the CEO / Founder / Owner', async () => {
+    const before = await prisma.auditLog.count({ where: { action: 'access.denied', reason: 'own_offboard_not_allowed' } });
+    for (const who of [OWNER, DIRECTOR]) {
+      await offboard(who, who, isoDay(0)).expect(403);
+      await offboard(who, who, isoDay(30)).expect(403);
+      await t.as(who).delete(`/api/v1/employees/${who}/offboard`).send({ reason: 'Cancel my own leaving' }).expect(403);
+      const row = await prisma.employee.findUniqueOrThrow({ where: { empId: who } });
+      expect(row.status, who).toBe('active');
+      expect(row.lastWorkingDay, who).toBeNull();
+    }
+    expect(await prisma.auditLog.count({ where: { action: 'access.denied', reason: 'own_offboard_not_allowed' } })).toBe(before + 6);
+  });
+
   it('disables login, ends all sessions, ends duties and stand-ins, clears head of department, and keeps the record', async () => {
     await prisma.department.update({ where: { code: 'dep-eng' }, data: { head: { connect: { empId: DEV2 } } } });
     const duty = await prisma.duty.findFirstOrThrow({ where: { key: 'hr' } });

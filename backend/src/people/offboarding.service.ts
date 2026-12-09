@@ -40,6 +40,12 @@ export class OffboardingService implements OnModuleInit {
   private async requireAdmin(actor: Actor, empId: string, client: RequestInfo) {
     const target = await this.people.requireTarget(empId);
     const access = await this.people.accessFor(actor, target);
+    // Nobody sets or cancels their own leaving date: the Director and the Owner may edit their own Basic details, but
+    // leaving the company is decided by someone else (and the Owner has nobody above to undo it).
+    if (access.isSelf) {
+      await this.audit.record({ actorId: actor.id, action: 'access.denied', targetType: 'employee', targetId: empId, outcome: 'denied', reason: 'own_offboard_not_allowed', ...client });
+      throw new ForbiddenException({ statusCode: 403, code: 'forbidden', message: 'You cannot set your own last working day' });
+    }
     if (!access.edit.basic) {
       await this.audit.record({ actorId: actor.id, action: 'access.denied', targetType: 'employee', targetId: empId, outcome: 'denied', reason: 'offboard_not_allowed', ...client });
       throw new ForbiddenException({ statusCode: 403, code: 'forbidden', message: 'You do not have access to this' });
