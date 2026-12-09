@@ -255,7 +255,7 @@ export class PeopleService {
 
   // ===================================================================== changing
 
-  /** Name, designation, department, office, official email: Director or HR (the Director also on their own profile). */
+  /** Name, designation, department, office, official email: Director or HR (the Director and the Owner also on their own profile). */
   async updateBasic(actor: Actor, empId: string, dto: UpdateBasicRequest, client: RequestInfo): Promise<ProfileResponse> {
     const target = await this.requireTarget(empId);
     const access = await this.accessFor(actor, target);
@@ -328,7 +328,7 @@ export class PeopleService {
     if (target.status === 'left') throw new BadRequestException({ statusCode: 400, code: 'employee_left', message: 'This employee has left the company' });
 
     if (wantsFields && !access.edit.job) return this.deny(actor, 'profile_edit_not_allowed', empId, client);
-    // The Director may keep their own job fields up to date, but nobody moves their own level or reporting line.
+    // The Director and the Owner may keep their own job fields up to date, but nobody moves their own level or reporting line.
     if (wantsStructure && access.isSelf) return this.deny(actor, 'own_level_and_line_not_allowed', empId, client);
     if (wantsStructure && !(await this.permissions.can(actor.id, 'org.manage'))) {
       return this.deny(actor, 'only_director_changes_levels_and_lines', empId, client);
@@ -493,6 +493,7 @@ export class PeopleService {
       isSelf,
       isAbove: !isSelf && (await this.scope.canAccess(actor.id, target.id, 'below')),
       lowerRank: target.level.number > actor.levelNumber,
+      isOwner: actor.levelNumber === 1,
       can: (p) => access.permissions.has(p),
     });
   }

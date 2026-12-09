@@ -13,7 +13,8 @@ import type { AccountStatus, DocumentKind, ProfileAccess } from "./types";
  * - Pay: the employee (own only), the Director, Finance (prepares payroll) and the CEO / Founder / Owner (view). Never the CTO.
  * - Documents: the employee, the Director (HR duty) and the CEO / Founder / Owner (view)
  * Edits only go downward and only with people.manage / people.manage_pay (the Director): never their own job or pay,
- * never someone above. The CEO / Founder / Owner sees every section and edits only their own contact details and documents.
+ * never someone above. The CEO / Founder / Owner sees every section and, like the Director, keeps their own Basic,
+ * Personal and job fields up to date (never their own pay, level or reporting line).
  * Levels and reporting lines change only with org.manage (the Director).
  */
 export function profileAccess(viewer: Viewer, target: Employee, isAbove: boolean): ProfileAccess {
@@ -24,9 +25,10 @@ export function profileAccess(viewer: Viewer, target: Employee, isAbove: boolean
   const job = self || isAbove || viewer.can("people.manage");
   const manage = viewer.can("people.manage");
   // As on the server: Director or HR act on people below them, never on themselves, except that the Director (in any
-  // department) keeps their own Basic, Personal and job fields up to date. Never their own pay, level or reporting line.
+  // department) and the CEO / Founder / Owner (Level 1) keep their own Basic, Personal and job fields up to date.
+  // Never their own pay, level or reporting line.
   const administers = manage && isAbove && !self;
-  const directorSelf = self && manage && viewer.can("org.manage");
+  const ownSelf = self && ((manage && viewer.can("org.manage")) || viewer.employee.level === 1);
   return {
     isSelf: self,
     see: {
@@ -38,9 +40,9 @@ export function profileAccess(viewer: Viewer, target: Employee, isAbove: boolean
       history: job,
     },
     edit: {
-      basic: administers || directorSelf,
-      job: administers || directorSelf,
-      personal: administers || directorSelf ? "all" : self ? "contact" : "none",
+      basic: administers || ownSelf,
+      job: administers || ownSelf,
+      personal: administers || ownSelf ? "all" : self ? "contact" : "none",
       pay: viewer.can("people.manage_pay") && isAbove && !self,
       documents: self || administers,
     },
