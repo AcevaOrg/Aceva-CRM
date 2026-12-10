@@ -61,7 +61,7 @@ export const STATUS_INFO: Record<EmploymentStatus, { label: string; tone: "succe
 
 /** Where a login account stands (the Accounts screen). */
 export const ACCOUNT_STATUS_INFO: Record<AccountStatus, { label: string; tone: "info" | "success" | "danger" | "outline"; hint: string }> = {
-  new: { label: "Waiting for first sign-in", tone: "info", hint: "The Director created this account and nobody has signed in yet. The person got a temporary password by email." },
+  new: { label: "Waiting for first sign-in", tone: "info", hint: "The Director created this account and nobody has signed in yet. The person got an email with a link to set a password." },
   active: { label: "Active", tone: "success", hint: "The person has signed in." },
   locked: { label: "Locked", tone: "danger", hint: "Locked after too many wrong passwords, or by a manager. Someone with permission has to unlock it." },
   disabled: { label: "Closed", tone: "outline", hint: "The person left the company and the login is closed." },

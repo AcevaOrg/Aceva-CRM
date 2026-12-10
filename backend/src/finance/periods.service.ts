@@ -12,6 +12,7 @@ import { dbDate, firstDayOfMonth, lastDayOfMonth, monthOf, pkDate } from '../com
 import { OutboxService } from '../events/outbox.service';
 import type { FinancePeriod, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { DailyExpensesService } from './daily-expenses.service';
 import { badRequest, conflict, forbidden, notFound } from './finance-errors';
 import { shownStatus } from './finance-views';
 import { JournalService, type LineDraft } from './journal.service';
@@ -24,6 +25,7 @@ const LABELS: Record<CloseChecklistItemView['key'], string> = {
   payroll_posted: 'Payroll posted',
   usd_revalued: 'USD revalued',
   trial_balance: 'Trial balance balanced',
+  daily_expenses: 'Daily expenses recorded',
 };
 
 /**
@@ -44,6 +46,7 @@ export class PeriodsService {
     private readonly clock: Clock,
     private readonly stepUp: StepUpService,
     private readonly permissions: PermissionService,
+    private readonly daily: DailyExpensesService,
   ) {}
 
   // ------------------------------------------------------------------------------------------------ checklist
@@ -52,7 +55,7 @@ export class PeriodsService {
     const from = dbDate(firstDayOfMonth(month));
     const to = dbDate(lastDayOfMonth(month));
     const inMonth = { entryDate: { gte: from, lte: to } };
-    const [notPosted, recon, payroll, revaluation, totals, preview] = await Promise.all([
+    const [notPosted, recon, payroll, revaluation, totals, preview, daily] = await Promise.all([
       this.prisma.journalEntry.count({ where: { ...inMonth, status: { in: ['draft', 'pending_approval'] } } }),
       this.recon.unmatchedInMonth(month),
       this.prisma.journalEntry.count({ where: { ...inMonth, source: 'payroll', status: 'posted' } }),
@@ -60,9 +63,15 @@ export class PeriodsService {
       this.prisma.journalEntry.count({ where: { source: 'revaluation', sourceRef: month, status: 'posted', reversedBy: { none: { status: { not: 'rejected' } } } } }),
       this.ledger.postedTotals(lastDayOfMonth(month)),
       this.usdBalances(month),
+      this.daily.countForMonth(month),
     ]);
     const noUsd = preview.every((r) => r.foreign.isZero() && r.bookBase.isZero());
+    // Only a month that has daily expenses gets this item. It must be done before the close: a closed month takes no entry.
+    const dailyItem: CloseChecklistItemView[] = daily.total
+      ? [{ key: 'daily_expenses', label: LABELS.daily_expenses, done: daily.unrecorded === 0, detail: daily.unrecorded === 0 ? `All ${daily.total} daily expenses are recorded` : `${daily.unrecorded} of ${daily.total} daily expenses are not recorded yet` }]
+      : [];
     return [
+      ...dailyItem,
       { key: 'entries_posted', label: LABELS.entries_posted, done: notPosted === 0, detail: notPosted === 0 ? 'No drafts or entries waiting for approval' : `${notPosted} entr${notPosted === 1 ? 'y is' : 'ies are'} still draft or waiting for approval` },
       {
         key: 'bank_reconciled',

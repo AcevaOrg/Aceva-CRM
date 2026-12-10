@@ -29,7 +29,7 @@ export function useAccounts() {
   return useQuery({ queryKey: [...peopleKeys.accounts, viewer], queryFn: peopleApi.accounts, enabled: !!viewer });
 }
 
-/** Send the welcome email again (with a new temporary password), only before the person's first sign-in. */
+/** Send the welcome email again (with a new link to set a password), only before the person has set one. */
 export function useResendWelcome() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (empId: string) => peopleApi.resendWelcome(empId), onSuccess: () => qc.invalidateQueries({ queryKey: peopleKeys.accounts }) });

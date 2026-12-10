@@ -44,7 +44,7 @@ No login needed. `{ "status": "ok", "database": "up", "time": "...", "version": 
 | `POST /auth/2fa/disable` | logged in | Body `{ password, code }`. Only where 2FA is optional |
 | `GET /auth/2fa` | logged in | `{ required, enabled, enabledAt? }` |
 | `POST /auth/password/change` | logged in, even if unfinished | Body `{ currentPassword?, newPassword }` (min 10 characters, not one of the last 3). Ends every session on every device and starts a fresh one here |
-| `POST /auth/password/forgot` | public | Body `{ empId }`. Always `{ sent: true }`. Emails a one-time link (15 minutes) to the official acevatech.com address, if there is one |
+| `POST /auth/password/forgot` | public | Body `{ empId }`. Always `{ sent: true }`. Emails a one-time link (15 minutes) to the official acevatech.com address, if there is one. Someone who has never chosen a password gets the welcome version of the page, which also shows the tracking policy |
 | `POST /auth/password/reset` | public | Body `{ token, newPassword }`. The link works once; ends every session |
 | `GET /auth/sessions` | logged in | My devices |
 | `DELETE /auth/sessions/:id` | logged in | Log out one of my other devices (someone else's session looks like it does not exist) |
@@ -94,10 +94,10 @@ Every change writes an audit record (who, what, before and after, and the reason
 | `POST /employees/:empId/reveal` | whoever may see that section | Body `{ field: cnic\|account\|salary }`. Returns `{ value }` (salary: `{ value, allowances }`). **Every reveal is permission-checked and audited** (the value is never logged) |
 | `POST /employees` | `people.manage` (HR duty) or `org.manage` (the Director) | Joining workflow. **HR only STARTS a hire** (Level 4 or 5): the answer is `{ status: 'pending_approval', requestId }`; no employee, Emp-ID, login or email exists yet. **The Director creates directly** (Levels 3-5, never at or above their own level): `{ status: 'created', empId, welcomeEmailSent }`. Pay may be included only by the Director. **A Level 4 hire in the Finance department gets the finance role and, when the Director authorizes the hire, the Finance duty with it** (reason "Hired into Finance", audited as `duty.assigned` with `automatic: true`), so the person can prepare finance work from the first day; approvals stay with the Director. The CEO / Founder / Owner hires nobody (403) |
 | `GET /hire-requests?status=` | the Director, HR, the CEO / Founder / Owner (view only) | Requests (no personal or pay details) |
-| `POST /hire-requests/:id/approve` | `people.approve_hire`: **the Director**, for every request except the Director's own; a request the Director made is decided by the **Owner** (only that kind). Never your own (`403 self_approval`); the Director on the Director's own request `403 owner_decides`; the Owner on anyone else's request `403 owner_decides_director_only`; below the Director, never a hire at your own level or above (`403 level_not_allowed`) | Body `{ level?, reportsToEmpId? }` (they may correct the proposal; the reporting rules apply). Now the Emp-ID is generated, the login is created and the welcome email with a temporary password is sent. A request is decided once |
+| `POST /hire-requests/:id/approve` | `people.approve_hire`: **the Director**, for every request except the Director's own; a request the Director made is decided by the **Owner** (only that kind). Never your own (`403 self_approval`); the Director on the Director's own request `403 owner_decides`; the Owner on anyone else's request `403 owner_decides_director_only`; below the Director, never a hire at your own level or above (`403 level_not_allowed`) | Body `{ level?, reportsToEmpId? }` (they may correct the proposal; the reporting rules apply). Now the Emp-ID is generated, the login is created and the welcome email is sent. The email carries a one-time link (7 days) where the person chooses their own password; no password is ever sent. A request is decided once |
 | `POST /hire-requests/:id/reject` | `org.manage` | Body `{ reason }` |
 | `GET /employees/unresolved-reports` | the Director, HR, the CEO / Founder / Owner (view only) | People who still report to someone who left. Nothing moves them automatically; the Director uses `PATCH /employees/:empId/job` with `reportsToEmpId` |
-| `POST /employees/:empId/resend-welcome` | `people.manage`, above the person | New temporary password and email, only before the first login |
+| `POST /employees/:empId/resend-welcome` | `people.manage`, above the person | Sends the welcome email again with a new link (older links stop working), only until the person has chosen a password |
 | `GET /login-accounts` | `people.view_personal`: the Director and the CEO / Founder / Owner (view only), and HR duty | Every employee's login account (also people who left), in Emp-ID order: `{ empId, name, designation, departmentId, level, roleKey, officialEmail, employment, status: new\|active\|locked\|disabled, mustChangePassword, twoFactor: on\|off\|reset_required, lastSignInAt, lockedAt, createdAt, createdBy }`. `new` = created and nobody has signed in yet. **Never a password, a hash or a temporary password.** Accounts are created by the Director through `POST /employees` (above); the CEO / Founder / Owner sees them and creates none (403). Everyone else gets 403 |
 | `GET/POST /employees/:empId/documents`, `GET .../documents/:id/download`, `DELETE .../documents/:id` | self, HR, Director and above (employees add their own CV, CNIC copy, certificates; HR/Director add contracts) | Private storage. PDF, PNG, JPEG, .docx by real content, 10 MB. Download is permission-checked and logged; "delete" archives |
 | `POST/GET /employees/:empId/photo` | upload: self or Director/HR; view: everyone | JPEG or PNG, 2 MB |
@@ -470,7 +470,7 @@ Module 10's `/reports`.
 | `POST /bills/:id/receipt`, `POST /receipts/journal-entries/:id`, `GET /receipts/:id` | attach: entry_create; download: view | A receipt is attached to a bill or to a journal entry. PDF, PNG or JPEG by real content, 10 MB, private storage; downloads audited |
 | `GET /payments`, `GET /payments/:id`, `POST /payments`; `GET/POST /transfers` | reads: view; create: entry_create | No overpayment; the payment currency must match |
 | `GET/POST /bank-statements`, `POST /bank-statements/auto-match`, `POST /bank-statements/lines/:id/match`, `/unmatch`, `/create-entry` | view / entry_create | CSV import (a file is imported once), suggestions, matching |
-| `GET /periods`, `GET /periods/:month` | view | Live checklist: entries posted, bank reconciled, payroll posted, USD revalued, trial balance |
+| `GET /periods`, `GET /periods/:month` | view | Live checklist: daily expenses recorded (only when the month has any), entries posted, bank reconciled, payroll posted, USD revalued, trial balance |
 | `GET /periods/:month/revaluation?rate` | view | USD revaluation preview (default: the saved month-end rate) |
 | `POST /periods/:month/revaluation-preview {rate}`, `POST /periods/:month/revalue` | view + entry_create | Preview with a rate; create the month-end revaluation entry (once per month; it waits for approval) |
 | `POST /periods/:month/close`, then `/approve-close` or `/reject-close` | finance duty (`finance.close`), then **the Director** (`finance.close_approve`, D25), never the person who ran it | The checklist is checked again at approval |
@@ -479,6 +479,22 @@ Module 10's `/reports`.
 | `PUT /settings/finance` `{stepUpAbove, ownerNotifyAbove, financeYearStartMonth, reason}` | **the Director** (`finance.authority_manage`, D26) + a reason and "confirm again" (audited) | The Owner and Finance cannot change it (404). Migration `20261119090500_ledger_director_approves_all` removed the `approval_limits` table |
 | `GET /ledger/reports/{trial-balance, general-ledger, ar-aging, ap-due, profit-by-project, profit-by-client}` | `finance.view` | |
 | `GET /ledger/export?from&to` | `finance.export` + "confirm again" | CSV with a watermark line; formula injection blocked; audited |
+
+### Daily expenses
+
+Everyday costs written down one by one: a title, an amount in PKR, a date and, if there is one, an invoice. They are not in
+the books while the month is running. After the month ends, finance records the whole month as **one journal entry** (one
+debit line per expense, one credit for the total, dated the last day of the month, source `daily_expense`) that waits for
+approval like every other entry, with the invoices attached to it. While that entry stands, the month's expenses cannot
+change. A rejected entry, or one taken back by a posted reversal, unlocks the month so it can be corrected and recorded
+again. A month that has daily expenses cannot be closed until they are recorded (checklist item `daily_expenses`).
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /daily-expenses?month=YYYY-MM` (default: this month) | `finance.view` | `{ month, state, total, items, entryId, entryNumber, rejectedReason, unrecordedMonths }`. `state`: `open` (running month, or nothing to record), `ready` (month over, not recorded), `waiting` (entry waiting for approval), `recorded` (entry posted). `unrecordedMonths` lists finished months that still need recording |
+| `POST /daily-expenses {date, title, amount}`, `PATCH /daily-expenses/:id`, `DELETE /daily-expenses/:id` | `finance.entry_create` | `title` up to 200 characters, a payment card number is refused; `amount` above zero; no future date (`400 date_in_future`). `PATCH` sends all three fields. `DELETE` marks the row removed and keeps it. A recorded month refuses changes (`409 month_recorded`) |
+| `POST /daily-expenses/:id/invoice` (multipart `file`), `GET /daily-expenses/:id/invoice` | upload: `finance.entry_create`; download: `finance.view` | Optional. PDF, PNG or JPEG by real content, 10 MB, private storage; uploading again replaces it; downloads audited |
+| `POST /daily-expenses/months/:month/record {expenseAccountId, paidFromAccountId}` | `finance.entry_create` | Only a month that has ended (`409 month_not_over`) and has expenses (`409 nothing_to_record`). `paidFromAccountId` is a cash or bank account in PKR (`400 invalid_account`). Answers with the month, now `waiting` |
 
 ### Notes on finance records
 

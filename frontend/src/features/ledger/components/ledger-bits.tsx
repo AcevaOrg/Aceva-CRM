@@ -1,7 +1,7 @@
 "use client";
 /** Small Module 9 widgets: status/source badges, approval chip, view-only note, PKR amount with USD note. */
 import type * as React from "react";
-import { ArrowRightLeft, Ban, BookOpen, CircleDollarSign, Eye, FileText, Landmark, Receipt, Repeat, Undo2, Wallet } from "lucide-react";
+import { ArrowRightLeft, Ban, BookOpen, CalendarDays, CircleDollarSign, Eye, FileText, Landmark, Receipt, Repeat, Undo2, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge, statusMap } from "@/components/shared/chips";
 import { LevelMark } from "@/components/shared/level-mark";
@@ -37,6 +37,7 @@ const SOURCE_ICON: Record<EntrySource, typeof BookOpen> = {
   revaluation: Repeat,
   transfer: ArrowRightLeft,
   opening: Landmark,
+  daily_expense: CalendarDays,
 };
 
 export function SourceBadge({ source }: { source: EntrySource }) {

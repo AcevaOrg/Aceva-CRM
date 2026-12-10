@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -16,6 +16,7 @@ import {
   createProjectSchema,
   createRateSchema,
   createTransferSchema,
+  dailyExpenseSchema,
   documentListQuerySchema,
   entityNotesSchema,
   financeSettingsSchema,
@@ -26,6 +27,7 @@ import {
   pageQuerySchema,
   partyListQuerySchema,
   rateQuerySchema,
+  recordDailyExpensesSchema,
   rejectSchema,
   reopenSchema,
   reportRangeQuerySchema,
@@ -40,6 +42,7 @@ import {
 import type { Actor } from '../access/access.types';
 import { ClientInfo, CurrentActor, CurrentSessionId, FinanceScreen, RequirePermission, type RequestInfo } from '../access/decorators';
 import { createZodDto } from '../common/zod-validation.pipe';
+import { DailyExpensesService } from './daily-expenses.service';
 import { FinanceDocumentsService, MAX_RECEIPT_BYTES, type UploadedFileData } from './finance-documents.service';
 import { FinanceExportService } from './finance-export.service';
 import { JournalService } from './journal.service';
@@ -83,6 +86,9 @@ class RangeQueryDto extends createZodDto(reportRangeQuerySchema) {}
 class GeneralLedgerQueryDto extends createZodDto(generalLedgerQuerySchema) {}
 class MonthParamDto extends createZodDto(z.object({ month: monthSchema })) {}
 class EntityNotesDto extends createZodDto(entityNotesSchema) {}
+class DailyExpenseDto extends createZodDto(dailyExpenseSchema) {}
+class DailyExpenseQueryDto extends createZodDto(z.object({ month: monthSchema.optional() })) {}
+class RecordDailyExpensesDto extends createZodDto(recordDailyExpensesSchema) {}
 
 const VIEW = 'finance.view';
 const CREATE = 'finance.entry_create';
@@ -342,6 +348,68 @@ export class ReceiptsController {
   @ApiOperation({ summary: 'Download a receipt (logged)' })
   async download(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @ClientInfo() client: RequestInfo, @Res({ passthrough: true }) res: Response) {
     const file = await this.docs.downloadReceipt(actor, id, client);
+    res.set({ 'Content-Type': file.mimeType, 'Content-Disposition': `attachment; filename="${encodeURIComponent(file.fileName)}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
+    return new StreamableFile(file.buffer);
+  }
+}
+
+/** Everyday costs, written down one by one and added to the books once per month. */
+@ApiTags('finance')
+@FinanceScreen()
+@Controller('daily-expenses')
+export class DailyExpensesController {
+  constructor(private readonly daily: DailyExpensesService) {}
+
+  @Get()
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'The daily expenses of a month (default: this month), its total and whether it is in the books. ?month=YYYY-MM' })
+  month(@Query() query: DailyExpenseQueryDto) {
+    return this.daily.month(query.month);
+  }
+
+  @Post()
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Add a daily expense (title, amount in PKR, date; not after today)' })
+  add(@CurrentActor() actor: Actor, @Body() body: DailyExpenseDto, @ClientInfo() client: RequestInfo) {
+    return this.daily.add(actor, body, client);
+  }
+
+  @Post('months/:month/record')
+  @HttpCode(200)
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Record a finished month in the books: one entry (Dr expense / Cr cash or bank) that waits for approval; the month is then locked' })
+  record(@CurrentActor() actor: Actor, @Param() p: MonthParamDto, @Body() body: RecordDailyExpensesDto, @ClientInfo() client: RequestInfo) {
+    return this.daily.record(actor, p.month, body, client);
+  }
+
+  @Patch(':id')
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Change a daily expense (only while its month is not recorded)' })
+  update(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: DailyExpenseDto, @ClientInfo() client: RequestInfo) {
+    return this.daily.update(actor, id, body, client);
+  }
+
+  @Delete(':id')
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Remove a daily expense (only while its month is not recorded; the record is kept)' })
+  remove(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @ClientInfo() client: RequestInfo) {
+    return this.daily.remove(actor, id, client);
+  }
+
+  @Post(':id/invoice')
+  @RequirePermission(VIEW, CREATE)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RECEIPT_BYTES + 1, files: 1 } }))
+  @ApiOperation({ summary: 'Add or replace the invoice of a daily expense (PDF, PNG or JPEG by content, 10 MB). Stored privately.' })
+  invoice(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: UploadedFileData | undefined, @ClientInfo() client: RequestInfo) {
+    return this.daily.uploadInvoice(actor, id, file, client);
+  }
+
+  @Get(':id/invoice')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Download the invoice of a daily expense (logged)' })
+  async download(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @ClientInfo() client: RequestInfo, @Res({ passthrough: true }) res: Response) {
+    const file = await this.daily.downloadInvoice(actor, id, client);
     res.set({ 'Content-Type': file.mimeType, 'Content-Disposition': `attachment; filename="${encodeURIComponent(file.fileName)}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
     return new StreamableFile(file.buffer);
   }
