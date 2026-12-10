@@ -114,7 +114,7 @@ export function SessionRing({ secondsLeft, limitMin, isIdle }: { secondsLeft: nu
       content={
         <span className="grid gap-0.5">
           <span className="font-semibold">{isIdle ? "Idle" : "Active"} · signs out in {Math.ceil(secondsLeft / 60)} min</span>
-          <span className="opacity-80">After {limitMin} minutes without activity{limitMin === 10 ? " on finance screens" : ""}. 12 hours maximum.</span>
+          <span className="opacity-80">After {limitMin} minutes without activity{limitMin === 10 ? " on finance screens" : ""}. 12 hours maximum, and everyone is signed out at 2 AM.</span>
         </span>
       }
     >

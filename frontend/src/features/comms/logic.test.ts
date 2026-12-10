@@ -58,3 +58,38 @@ describe('checkFile (demo)', () => {
     expect(checkFile('big.pdf', 25 * 1024 * 1024 + 1)).toBe('Files must be 25 MB or smaller.');
   });
 });
+
+describe('conversationListTime', () => {
+  const NOW = new Date(2026, 11, 10, 19, 30);
+
+  it('shows no time for a conversation with no messages yet, never "57 years"', async () => {
+    const { conversationListTime } = await loadLogic('m14');
+    expect(conversationListTime('1970-01-01T00:00:00.000Z', NOW)).toBe('');
+    expect(conversationListTime('not a date', NOW)).toBe('');
+  });
+
+  it('shows the time for today and how long ago otherwise', async () => {
+    const { conversationListTime } = await loadLogic('m14');
+    expect(conversationListTime(new Date(2026, 11, 10, 9, 5).toISOString(), NOW)).toMatch(/^9:05\s?AM$/i);
+    expect(conversationListTime(new Date(2026, 11, 7, 19, 30).toISOString(), NOW)).toBe('3 days');
+  });
+});
+
+describe('isViewableImage', () => {
+  it('opens PNG, JPEG, WebP and GIF pictures in the viewer', async () => {
+    const { isViewableImage } = await loadLogic('m14');
+    expect(isViewableImage('photo.png', 'image/png')).toBe(true);
+    expect(isViewableImage('Photo.JPG', 'image/jpeg')).toBe(true);
+    expect(isViewableImage('scan.jpeg', 'image/jpeg')).toBe(true);
+    expect(isViewableImage('a.webp', 'image/webp')).toBe(true);
+    expect(isViewableImage('a.gif', 'image/gif')).toBe(true);
+  });
+
+  it('downloads everything else, including SVG and files whose type is not an image', async () => {
+    const { isViewableImage } = await loadLogic('m14');
+    expect(isViewableImage('report.pdf', 'application/pdf')).toBe(false);
+    expect(isViewableImage('drawing.svg', 'image/svg+xml')).toBe(false);
+    expect(isViewableImage('fake.png', 'application/octet-stream')).toBe(false);
+    expect(isViewableImage('letter.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe(false);
+  });
+});

@@ -852,6 +852,11 @@ describe('9. timeouts while connected (last: they move the clock past every sess
   });
 
   it('a session past its 12 hours is refused and its sockets closed', async () => {
+    // Start at the next 9:00 AM Pakistan time (04:00 UTC), so the full 12 hours end before the 2:00 AM sign-out.
+    const nine = new Date(tA.clock.now());
+    nine.setUTCHours(4, 0, 0, 0);
+    if (nine.getTime() <= tA.clock.now().getTime()) nine.setUTCDate(nine.getUTCDate() + 1);
+    await advance(nine.getTime() - tA.clock.now().getTime());
     const s = await tA.signIn(DEV2);
     const b = await live(B, s);
     // Keep the session active (real requests) while moving towards the 12-hour end.

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, IDLE_LOGOUT_TOLERANCE_MS, idleLimitMs, idleLogoutIsGenuine } from './session-limits';
+import {
+  FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, IDLE_LOGOUT_TOLERANCE_MS, MAX_SESSION_MS, idleLimitMs, idleLogoutIsGenuine, nextNightlySignOut, sessionHardEnd,
+} from './session-limits';
 
 const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 10, 14, 10, 0, 0);
@@ -41,5 +43,33 @@ describe('an idle logout claimed by the browser', () => {
 
   it('is refused for a last-active time in the future', () => {
     expect(idleLogoutIsGenuine({ nowMs: NOW, lastActiveAtMs: NOW + 5 * MINUTE, financeScreen: false })).toBe(false);
+  });
+});
+
+/** A Pakistan wall-clock time (UTC+5) as a UTC instant. */
+const pk = (day: string, time: string) => new Date(`${day}T${time}:00.000+05:00`).getTime();
+
+describe('the nightly 2:00 AM sign-out (Pakistan time)', () => {
+  it('is the next 2:00 AM after the sign-in', () => {
+    expect(nextNightlySignOut(pk('2026-12-10', '19:30'))).toBe(pk('2026-12-11', '02:00'));
+    expect(nextNightlySignOut(pk('2026-12-11', '00:15'))).toBe(pk('2026-12-11', '02:00'));
+    expect(nextNightlySignOut(pk('2026-12-11', '01:59'))).toBe(pk('2026-12-11', '02:00'));
+  });
+
+  it('a sign-in at or after 2:00 AM runs to the next night', () => {
+    expect(nextNightlySignOut(pk('2026-12-11', '02:00'))).toBe(pk('2026-12-12', '02:00'));
+    expect(nextNightlySignOut(pk('2026-12-11', '02:01'))).toBe(pk('2026-12-12', '02:00'));
+    expect(nextNightlySignOut(pk('2026-12-31', '23:00'))).toBe(pk('2027-01-01', '02:00'));
+  });
+
+  it('ends an evening session at 2:00 AM, before its 12 hours are up', () => {
+    expect(sessionHardEnd(pk('2026-12-10', '19:30'))).toBe(pk('2026-12-11', '02:00'));
+    expect(sessionHardEnd(pk('2026-12-11', '01:00'))).toBe(pk('2026-12-11', '02:00'));
+  });
+
+  it('keeps the 12-hour limit when 2:00 AM is further away', () => {
+    expect(sessionHardEnd(pk('2026-12-10', '09:00'))).toBe(pk('2026-12-10', '09:00') + MAX_SESSION_MS);
+    expect(sessionHardEnd(pk('2026-12-10', '14:00'))).toBe(pk('2026-12-11', '02:00')); // exactly 12 hours: both agree
+    expect(sessionHardEnd(pk('2026-12-11', '03:00'))).toBe(pk('2026-12-11', '15:00'));
   });
 });

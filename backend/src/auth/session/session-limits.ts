@@ -3,6 +3,25 @@ export const IDLE_LIMIT_MS = 30 * 60_000; // normal screens
 export const FINANCE_IDLE_LIMIT_MS = 10 * 60_000; // finance screens
 export const MAX_SESSION_MS = 12 * 3_600_000; // in any case
 
+/** Everyone still signed in is signed out at 2:00 AM Pakistan time, so a session nobody closed never runs overnight. */
+export const NIGHTLY_SIGN_OUT_HOUR_PK = 2;
+/** Pakistan is UTC+5 all year (no daylight saving). */
+const PK_OFFSET_MS = 5 * 3_600_000;
+const DAY_MS = 86_400_000;
+
+/** The first 2:00 AM Pakistan time strictly after `nowMs` (a sign-in at exactly 2:00 AM gets the next night's). */
+export function nextNightlySignOut(nowMs: number): number {
+  const pkNow = nowMs + PK_OFFSET_MS;
+  let cutoff = Math.floor(pkNow / DAY_MS) * DAY_MS + NIGHTLY_SIGN_OUT_HOUR_PK * 3_600_000;
+  if (cutoff <= pkNow) cutoff += DAY_MS;
+  return cutoff - PK_OFFSET_MS;
+}
+
+/** When a session started at `createdAtMs` ends at the latest: after 12 hours, or at the next 2:00 AM if that is sooner. */
+export function sessionHardEnd(createdAtMs: number): number {
+  return Math.min(createdAtMs + MAX_SESSION_MS, nextNightlySignOut(createdAtMs));
+}
+
 /**
  * The browser counts idle time from the last mouse or key press; the server from the last request that counted as
  * activity. A "still here" heartbeat that reports use can move the server's time up to a minute past the last press,

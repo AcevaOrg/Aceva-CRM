@@ -71,9 +71,19 @@ const redisKey = (cookie: string) => redis.key(`sess:${sha256(tokenOf(cookie))}`
 const withCookie = () => request(t.app.getHttpServer());
 const get = (url: string, cookie: string) => withCookie().get(url).set('Cookie', cookie);
 const ended = (cookie: string) => prisma.session.findUniqueOrThrow({ where: { tokenHash: sha256(tokenOf(cookie)) } });
+/** Move the test clock to the next 9:00 AM Pakistan time (04:00 UTC), so a full 12 hours end before the 2:00 AM sign-out. */
+const atNineAmPk = () => {
+  const next = new Date(t.clock.now());
+  next.setUTCHours(4, 0, 0, 0);
+  if (next.getTime() <= t.clock.now().getTime()) next.setUTCDate(next.getUTCDate() + 1);
+  t.clock.set(next);
+};
+/** A Pakistan wall-clock time (UTC+5) as a Date. */
+const pkTime = (day: string, time: string) => new Date(`${day}T${time}:00.000+05:00`);
 
 describe('M2 sessions are stored in Redis and PostgreSQL', () => {
   it('a login creates the session in both stores, with a 12-hour limit', async () => {
+    atNineAmPk();
     const me = await t.signIn(SALES1);
     const cached = JSON.parse((await redis.client.get(redisKey(me.cookie)))!);
     expect(cached).toMatchObject({ empId: SALES1, twoFactorVerified: false });
@@ -144,6 +154,7 @@ describe('M2 session limits: 30 minutes idle, 10 on finance screens, 12 hours in
   });
 
   it('ends every session after 12 hours even when the person is active the whole time', async () => {
+    atNineAmPk();
     const me = await t.signIn(SALES1);
     for (let step = 1; step <= 35; step++) {
       t.clock.advance(minutes(20));
@@ -153,6 +164,56 @@ describe('M2 session limits: 30 minutes idle, 10 on finance screens, 12 hours in
     await get('/api/v1/auth/me', me.cookie).expect(401);
     expect((await ended(me.cookie)).revokedReason).toBe('max_duration');
   }, 60000);
+  it('signs everyone out at 2:00 AM Pakistan time, even when they are still active', async () => {
+    t.clock.set(pkTime('2026-12-10', '19:30'));
+    const me = await t.signIn(SALES1);
+    expect((await ended(me.cookie)).absoluteExpiresAt).toEqual(pkTime('2026-12-11', '02:00'));
+    for (let step = 1; step <= 19; step++) {
+      t.clock.advance(minutes(20)); // 19:50 ... 01:50
+      await get('/api/v1/auth/me', me.cookie).expect(200);
+    }
+    t.clock.set(pkTime('2026-12-11', '02:00'));
+    await get('/api/v1/auth/me', me.cookie).expect(401);
+    expect((await ended(me.cookie)).revokedReason).toBe('max_duration');
+  }, 60000);
+
+  it('the sweeper signs out a session left open overnight at 2:00 AM, without any request', async () => {
+    t.clock.set(pkTime('2026-12-10', '23:45'));
+    const me = await t.signIn(SALES2);
+    for (let step = 1; step <= 6; step++) {
+      t.clock.advance(minutes(20)); // 00:05 ... 01:45: still in use, never idle
+      await get('/api/v1/auth/me', me.cookie).expect(200);
+    }
+    t.clock.set(pkTime('2026-12-11', '02:01'));
+    expect(await sessions.sweepExpired()).toBeGreaterThanOrEqual(1);
+    expect(await ended(me.cookie)).toMatchObject({ revokedReason: 'max_duration' });
+    expect(await redis.client.get(redisKey(me.cookie))).toBeNull();
+  });
+
+  it('a session stored before the 2:00 AM rule (12-hour end only) is still ended at 2:00 AM', async () => {
+    t.clock.set(pkTime('2026-12-10', '19:30'));
+    const me = await t.signIn(SALES1);
+    const oldEnd = pkTime('2026-12-11', '07:30');
+    await prisma.session.update({ where: { tokenHash: sha256(tokenOf(me.cookie)) }, data: { absoluteExpiresAt: oldEnd } });
+    const cached = await redis.client.get(redisKey(me.cookie));
+    if (cached) await redis.client.set(redisKey(me.cookie), JSON.stringify({ ...JSON.parse(cached), absoluteExpiresAt: oldEnd.getTime() }), 'KEEPTTL');
+    for (let step = 1; step <= 19; step++) {
+      t.clock.advance(minutes(20)); // 19:50 ... 01:50
+      await get('/api/v1/auth/me', me.cookie).expect(200);
+    }
+    t.clock.set(pkTime('2026-12-11', '02:00'));
+    await get('/api/v1/auth/me', me.cookie).expect(401);
+    expect((await ended(me.cookie)).revokedReason).toBe('max_duration');
+  }, 60000);
+
+  it('a sign-in after 2:00 AM is not ended that same night', async () => {
+    t.clock.set(pkTime('2026-12-11', '02:30'));
+    const me = await t.signIn(SALES1);
+    const row = await ended(me.cookie); // the 12-hour end from the sign-in (which takes a moment), not the 2:00 AM just passed
+    expect(row.absoluteExpiresAt.getTime() - row.createdAt.getTime()).toBe(12 * 3_600_000);
+    t.clock.set(pkTime('2026-12-11', '02:50'));
+    await get('/api/v1/auth/me', me.cookie).expect(200);
+  });
 
   it('the minute-by-minute sweeper ends sessions nobody is using, and tells Module 4', async () => {
     const me = await t.signIn(SALES2);
@@ -166,6 +227,7 @@ describe('M2 session limits: 30 minutes idle, 10 on finance screens, 12 hours in
   });
 
   it('never offers "remember me" to Finance users; others get a cookie that outlives the browser but not 12 hours', async () => {
+    atNineAmPk();
     const finance = await t.rawLogin({ empId: FINANCE, password: TEST_PASSWORD, rememberMe: true }).expect(200);
     expect((finance.headers['set-cookie'] as unknown as string[])[0]).not.toMatch(/Max-Age|Expires/i);
     expect((await prisma.session.findFirstOrThrow({ where: { employee: { empId: FINANCE } }, orderBy: { createdAt: 'desc' } })).rememberMe).toBe(false);
