@@ -41,7 +41,8 @@ const newHire = () => {
     type: 'full_time',
   };
 };
-const passwordFrom = (mail: string) => mail.match(/Temporary password: (\S+)/)![1];
+/** The one-time token in the welcome email's "set your password" link. */
+const linkTokenFrom = (mail: string) => decodeURIComponent(mail.match(/reset-password\?token=([\w%.-]+)&welcome=1/)![1]);
 type Account = { empId: string; status: string; mustChangePassword: boolean; twoFactor: string; lastSignInAt: string | null; lockedAt: string | null; createdBy: string | null; employment: string; level: number };
 const accountsOf = async (who: string): Promise<Account[]> => (await t.as(who).get('/api/v1/login-accounts').expect(200)).body;
 
@@ -86,7 +87,7 @@ describe('the finance chart of accounts keeps its own route', () => {
 });
 
 describe('a fresh account', () => {
-  it('shows as new, who created it, and that the first sign-in must change the password', async () => {
+  it('shows as new, who created it, and that the person has not chosen a password yet', async () => {
     const body = newHire();
     const created = await t.as(DIRECTOR).post('/api/v1/employees').send(body).expect(201);
     expect(created.body.status).toBe('created');
@@ -101,18 +102,20 @@ describe('a fresh account', () => {
   it('becomes active after the first sign-in', async () => {
     const body = newHire();
     const empId: string = (await t.as(DIRECTOR).post('/api/v1/employees').send(body).expect(201)).body.empId;
-    const temporary = passwordFrom(t.mailer.lastTo(body.officialEmail)!.text);
-    expect((await t.rawLogin({ empId, password: temporary }).expect(200)).body.status).toBe('password_change_required');
-    expect((await accountsOf(OWNER)).find((a) => a.empId === empId)).toMatchObject({ status: 'active', mustChangePassword: true });
+    const token = linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text);
+    await t.anonymous().post('/api/v1/auth/password/reset').send({ token, newPassword: 'My-Own-Password-2026' }).expect(200);
+    expect((await accountsOf(OWNER)).find((a) => a.empId === empId)).toMatchObject({ status: 'new', mustChangePassword: false }); // not signed in yet
+    expect((await t.rawLogin({ empId, password: 'My-Own-Password-2026' }).expect(200)).body.status).toBe('ok');
+    expect((await accountsOf(OWNER)).find((a) => a.empId === empId)).toMatchObject({ status: 'active', mustChangePassword: false });
   });
 
-  it('never shows a password, a hash or the temporary password', async () => {
+  it('never shows a password, a hash or the link in the welcome email', async () => {
     const body = newHire();
     await t.as(DIRECTOR).post('/api/v1/employees').send(body).expect(201);
-    const temporary = passwordFrom(t.mailer.lastTo(body.officialEmail)!.text);
+    const token = linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text);
     const res = await t.as(OWNER).get('/api/v1/login-accounts').expect(200);
     const text = JSON.stringify(res.body);
-    expect(text).not.toContain(temporary);
+    expect(text).not.toContain(token);
     expect(text).not.toMatch(/argon2|passwordHash|password_hash/i);
     for (const account of res.body) expect(Object.keys(account).sort()).toEqual(
       ['createdAt', 'createdBy', 'departmentId', 'designation', 'empId', 'employment', 'lastSignInAt', 'level', 'lockedAt', 'mustChangePassword', 'name', 'officialEmail', 'roleKey', 'status', 'twoFactor'],

@@ -30,7 +30,7 @@ type Filter = "current" | AccountStatus;
 
 /**
  * /accounts: every employee's login account and where it stands. The Director creates the accounts (adding an employee
- * makes the Emp-ID and the login, and emails a temporary password); the CEO / Founder / Owner sees them and changes nothing.
+ * makes the Emp-ID and the login, and emails a link to set a password); the CEO / Founder / Owner sees them and changes nothing.
  */
 export function AccountsScreen() {
   return (
@@ -55,7 +55,7 @@ function Accounts() {
   const resendWelcome = async (a: AccountRow) => {
     try {
       const r = await resend.mutateAsync(a.empId);
-      if (r.welcomeEmailSent) toast.success(`Welcome email sent to ${a.name}`, { description: "It carries a new temporary password. The old one no longer works." });
+      if (r.welcomeEmailSent) toast.success(`Welcome email sent to ${a.name}`, { description: "It carries a new link to set a password. The old link no longer works." });
       else toast.error("The email could not be sent", { description: "Check the mail settings and try again." });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't send the welcome email.");
@@ -68,7 +68,7 @@ function Accounts() {
         title="Employee accounts"
         description={
           canCreate
-            ? "Every employee has one login account. You create an account by adding the employee: the system makes the Emp-ID and emails a temporary password that must be changed at the first sign-in."
+            ? "Every employee has one login account. You create an account by adding the employee: the system makes the Emp-ID and emails a link with which the person sets their own password."
             : "Every employee's login account and where it stands. View only: the Director creates and manages the accounts."
         }
         seal="confidential"

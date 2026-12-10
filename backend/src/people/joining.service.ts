@@ -6,12 +6,13 @@ import type { RequestInfo } from '../access/decorators';
 import { HierarchyService } from '../access/hierarchy.service';
 import { PermissionService } from '../access/permission.service';
 import { checkLevelRules } from '../access/rules/reporting-rules';
-import { AuthService } from '../auth/auth.service';
+import { AuthService, WELCOME_LINK_DAYS } from '../auth/auth.service';
 import { CryptoService } from '../auth/crypto.service';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 import { Prisma } from '../generated/prisma/client';
 import { Mailer } from '../mail/mailer';
+import { welcomeEmail } from '../mail/welcome-email';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Levels HR may START a hire at. The Director authorizes the level and reporting line (and hires at Levels 3 to 5 directly). */
@@ -25,8 +26,8 @@ const day = (d: Date): string => d.toISOString().slice(0, 10);
  *  1. HR fills in the profile. This only STARTS the hire (a request at Level 4 or 5).
  *  2. The Director authorizes the level and reporting line (and may correct them). The Director can also hire directly,
  *     at Levels 3 to 5 (never at or above their own level). The CEO / Founder / Owner sees the requests but hires nobody.
- *  3. On approval the system generates the Emp-ID, creates the login (Module 2) with a temporary password and emails it.
- *  4. The employee must change the temporary password at first login (Module 2 enforces it).
+ *  3. On approval the system generates the Emp-ID, creates the login (Module 2) and emails a one-time link.
+ *  4. The employee opens the link and chooses their own password. No password is ever sent by email.
  * No Emp-ID, login or employee record exists before step 2.
  */
 @Injectable()
@@ -299,8 +300,8 @@ export class JoiningService {
         if (count === 0) throw new ConflictException({ statusCode: 409, code: 'already_decided', message: 'This request was already decided' });
       }
 
-      // The login (Module 2): a random temporary password, shown to nobody, sent by email.
-      const temporary = await this.auth.provisionCredential(employee.id, actor.id, undefined, tx);
+      // The login (Module 2): a random password that nobody ever sees. The person chooses their own from the welcome email.
+      await this.auth.provisionCredential(employee.id, actor.id, undefined, tx);
       await this.audit.record(
         {
           actorId: actor.id,
@@ -312,16 +313,16 @@ export class JoiningService {
         },
         tx,
       );
-      return { employee, temporary };
+      return { employee };
     });
 
-    const welcomeEmailSent = await this.sendWelcome(created.employee, created.temporary, actor, client);
+    const welcomeEmailSent = await this.sendWelcome(created.employee, actor, client);
     return { empId: created.employee.empId, welcomeEmailSent, payPending: !dto.pay };
   }
 
   // ===================================================================== welcome email
 
-  /** The welcome email did not arrive: issue a new temporary password and send it again (only before first login). */
+  /** The welcome email did not arrive: send it again with a new link (only before the person has chosen a password). */
   async resendWelcome(actor: Actor, empId: string, client: RequestInfo): Promise<{ welcomeEmailSent: boolean }> {
     const employee = await this.prisma.employee.findUnique({ where: { empId }, select: { id: true, empId: true, fullName: true, officialEmail: true, status: true, level: { select: { number: true } } } });
     if (!employee) throw new NotFoundException('Employee not found');
@@ -330,20 +331,18 @@ export class JoiningService {
       await this.audit.record({ actorId: actor.id, action: 'access.denied', targetType: 'employee', targetId: empId, outcome: 'denied', reason: 'out_of_scope', ...client });
       throw new ForbiddenException({ statusCode: 403, code: 'forbidden', message: 'You do not have access to this' });
     }
-    const temporary = await this.auth.issueWelcomePassword(employee.id, actor.id);
-    return { welcomeEmailSent: await this.sendWelcome(employee, temporary, actor, client) };
+    // Refuses once the person has chosen a password; otherwise replaces the unseen one and ends any session.
+    await this.auth.issueWelcomePassword(employee.id, actor.id);
+    return { welcomeEmailSent: await this.sendWelcome(employee, actor, client) };
   }
 
-  private async sendWelcome(employee: { empId: string; fullName: string; officialEmail: string | null }, temporary: string, actor: Actor, client: RequestInfo): Promise<boolean> {
+  private async sendWelcome(employee: { id: string; empId: string; fullName: string; officialEmail: string | null }, actor: Actor, client: RequestInfo): Promise<boolean> {
     if (!employee.officialEmail) return false;
     try {
+      const link = await this.auth.createWelcomeLink(employee.id, actor.id);
       await this.mailer.send({
         to: employee.officialEmail,
-        subject: 'Welcome to Aceva',
-        text:
-          `Hello ${employee.fullName},\n\nWelcome to Aceva. Your account is ready.\n\n` +
-          `Emp-ID: ${employee.empId}\nTemporary password: ${temporary}\nSign in at: ${this.env.APP_URL}/login\n\n` +
-          `You must choose your own password the first time you sign in. Please do not share this email.`,
+        ...welcomeEmail({ name: employee.fullName, empId: employee.empId, link, appUrl: this.env.APP_URL, validDays: WELCOME_LINK_DAYS }),
       });
       return true;
     } catch (error) {

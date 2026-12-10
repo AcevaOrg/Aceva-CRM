@@ -120,7 +120,7 @@ const mockPeopleApi = {
       return accountRows();
     }),
 
-  /** POST /employees/:empId/resend-welcome: a new temporary password by email, only before the first sign-in */
+  /** POST /employees/:empId/resend-welcome: a new set-password link by email, only before the person has set a password */
   resendWelcome: (empId: string) =>
     mock(() => {
       const v = getViewer();
@@ -247,7 +247,7 @@ const mockPeopleApi = {
       recordActivity({ action: "sensitive_view", module: "People", target: empId, description: `Viewed ${label} of ${employeeName(empId)} (${empId})` });
     }, { delay: 60 }),
 
-  /** POST /employees (onboarding) → new Emp-ID; a welcome email with a temporary password is sent */
+  /** POST /employees (onboarding) → new Emp-ID; a welcome email with a link to set a password is sent */
   create: (input: OnboardingInput) =>
     mock(() => {
       const v = getViewer();

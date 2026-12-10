@@ -149,7 +149,7 @@ export function FirstLoginWizard() {
   );
 }
 
-function PolicyList({ title, items, good }: { title: string; items: string[]; good?: boolean }) {
+export function PolicyList({ title, items, good }: { title: string; items: string[]; good?: boolean }) {
   return (
     <div className={cn("rounded-xl border p-4", good ? "border-seal-own/30 bg-seal-own/6" : "border-border bg-muted/50")}>
       <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</p>
