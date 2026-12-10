@@ -148,6 +148,8 @@ export interface TwoFactorStatus {
   required: boolean;
   enabled: boolean;
   enabledAt?: string;
+  /** False when the server has two-step login switched off (TWO_FACTOR=off): the screens then leave it out. */
+  available?: boolean;
 }
 
 export const empIdForAuth = empIdSchema;

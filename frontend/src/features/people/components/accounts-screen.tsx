@@ -17,6 +17,7 @@ import { LevelMark } from "@/components/shared/level-mark";
 import { StatCard } from "@/components/shared/metrics";
 import { EmptyState, ErrorState } from "@/components/shared/states";
 import { StatusBadge } from "@/components/shared/chips";
+import { useTwoStepOff } from "@/features/auth/hooks";
 import { useLookup } from "@/hooks/use-directory";
 import { LEVEL_LABEL, ROLE_LABEL } from "@/lib/auth/permissions";
 import { useCan } from "@/lib/auth/viewer";
@@ -46,6 +47,7 @@ function Accounts() {
   const lookup = useLookup();
   const canCreate = useCan("people.manage");
   const resend = useResendWelcome();
+  const twoStepOff = useTwoStepOff();
   const [filter, setFilter] = React.useState<Filter>("current");
 
   const all = query.data ?? [];
@@ -149,7 +151,7 @@ function Accounts() {
               },
               sortValue: (a) => a.status,
             },
-            { key: "2fa", header: "Two-step login", cell: (a) => <span className="text-[12.5px]">{TWO_FACTOR_LABEL[a.twoFactor]}</span>, hideOnMobile: true },
+            ...(twoStepOff ? [] : [{ key: "2fa", header: "Two-step login", cell: (a: AccountRow) => <span className="text-[12.5px]">{TWO_FACTOR_LABEL[a.twoFactor]}</span>, hideOnMobile: true }]),
             {
               key: "last",
               header: "Last sign-in",

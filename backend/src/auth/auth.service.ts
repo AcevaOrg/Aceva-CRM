@@ -377,8 +377,9 @@ export class AuthService {
       this.state.get(actor.id),
       this.prisma.totpSecret.findUnique({ where: { employeeId: actor.id }, select: { confirmedAt: true } }),
     ]);
-    const confirmedAt = twoFactorOn(this.env) ? row?.confirmedAt : undefined;
-    return { required: !!state?.twoFactorRequired, enabled: !!confirmedAt, enabledAt: confirmedAt?.toISOString() };
+    const available = twoFactorOn(this.env);
+    const confirmedAt = available ? row?.confirmedAt : undefined;
+    return { required: !!state?.twoFactorRequired, enabled: !!confirmedAt, enabledAt: confirmedAt?.toISOString(), available };
   }
 
   /**

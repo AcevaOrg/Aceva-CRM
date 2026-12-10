@@ -447,7 +447,7 @@ describe('M2 two-step login (TOTP)', () => {
   it('is optional for other employees: on only if they choose it, and they can switch it off with the password and a code', async () => {
     expect((await t.rawLogin({ empId: DEV2, password: TEST_PASSWORD }).expect(200)).body.status).toBe('ok');
     const me = await t.signIn(DEV2);
-    expect((await me.get('/api/v1/auth/2fa').expect(200)).body).toEqual({ required: false, enabled: false });
+    expect((await me.get('/api/v1/auth/2fa').expect(200)).body).toEqual({ required: false, enabled: false, available: true });
 
     const setup = (await me.post('/api/v1/auth/2fa/setup').send({}).expect(200)).body;
     const { generateSync } = await import('otplib');

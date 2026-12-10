@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { http, isLive } from "@/lib/api/http";
+import { ApiError } from "@/lib/api/mock";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDateTime } from "@/lib/dates";
 import type { Confidentiality } from "@/types";
@@ -38,6 +39,8 @@ interface ReasonReq {
   destructive?: boolean;
   options?: string[];
   placeholder?: string;
+  /** How long the reason must be, when the server asks for more than 3 characters. */
+  minLength?: number;
   resolve: (reason: string | null) => void;
 }
 type ExportFormat = "pdf" | "xlsx" | "csv";
@@ -97,12 +100,11 @@ function StepUpDialog({ req, close }: { req: StepUpReq; close: () => void }) {
   const [code, setCode] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  // Live: the SERVER checks the password and the code (POST /auth/step-up); this screen never decides. The code is
-  // optional here because people who do not use an authenticator app have none; the server says if one is needed.
+  // Live: the SERVER checks the password (POST /auth/step-up); this screen never decides.
   const live = isLive("m2");
-  // Live: no code box for someone the server asks no code from (no authenticator set up, or codes switched off). The
-  // box stays until the server has answered, and if it cannot.
-  const [usesCode, setUsesCode] = React.useState(true);
+  // Live: the password alone, unless the server really asks this person for a code too (two-step login switched on and
+  // set up). If the answer below does not arrive, the server's "code_required" shows the box.
+  const [usesCode, setUsesCode] = React.useState(!live);
   React.useEffect(() => {
     if (!live) return;
     http
@@ -125,6 +127,7 @@ function StepUpDialog({ req, close }: { req: StepUpReq; close: () => void }) {
       try {
         await http.post("/auth/step-up", { password, ...(digits.length === 6 ? { code: digits } : {}) });
       } catch (e) {
+        if (e instanceof ApiError && e.code === "code_required") setUsesCode(true);
         setError(e instanceof Error ? e.message : "Couldn't confirm. Try again.");
         setBusy(false);
         setCode("");
@@ -164,7 +167,7 @@ function StepUpDialog({ req, close }: { req: StepUpReq; close: () => void }) {
             <Input id="stepup-pw" type="password" placeholder="Your current password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           {usesCode && (
-            <Field label="Authenticator code" hint={live ? "Leave empty if you do not use an authenticator app." : "Demo: any 6 digits work."}>
+            <Field label="Authenticator code" hint={live ? undefined : "Demo: any 6 digits work."}>
               <OtpInput value={code} onChange={setCode} />
             </Field>
           )}
@@ -191,6 +194,7 @@ function ReasonDialog({ req, close }: { req: ReasonReq; close: () => void }) {
   const [choice, setChoice] = React.useState(req.options?.[0] ?? "");
   const [text, setText] = React.useState("");
   const needsText = !req.options || choice === "Other";
+  const minLength = req.minLength ?? 3;
   const reason = req.options ? (choice === "Other" ? text.trim() : [choice, text.trim()].filter(Boolean).join(": ")) : text.trim();
   const finish = (r: string | null) => {
     req.resolve(r);
@@ -207,7 +211,7 @@ function ReasonDialog({ req, close }: { req: ReasonReq; close: () => void }) {
           className="grid gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (reason.length >= 3) finish(reason);
+            if (reason.length >= minLength) finish(reason);
           }}
         >
           {req.options && (
@@ -219,14 +223,14 @@ function ReasonDialog({ req, close }: { req: ReasonReq; close: () => void }) {
               </NativeSelect>
             </Field>
           )}
-          <Field label={req.options ? (needsText ? "Details" : "Note (optional)") : "Reason"} hint={needsText ? "At least 3 characters." : undefined}>
+          <Field label={req.options ? (needsText ? "Details" : "Note (optional)") : "Reason"} hint={needsText ? `At least ${minLength} characters.` : undefined}>
             <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={req.placeholder ?? "Write a short reason"} />
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => finish(null)}>
               Cancel
             </Button>
-            <Button type="submit" variant={req.destructive ? "destructive" : "default"} disabled={reason.length < 3}>
+            <Button type="submit" variant={req.destructive ? "destructive" : "default"} disabled={reason.length < minLength}>
               {req.confirmLabel ?? "Confirm"}
             </Button>
           </DialogFooter>

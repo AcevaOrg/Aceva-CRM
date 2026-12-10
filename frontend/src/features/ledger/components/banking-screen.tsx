@@ -3,7 +3,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowRight, ArrowRightLeft, Check, CircleDashed, Eye, EyeOff, Landmark, Link2, Plus, Sparkles, StickyNote, Unlink, Upload, Wallet } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, Check, CircleDashed, Coins, Eye, EyeOff, Landmark, Link2, Plus, Sparkles, StickyNote, Unlink, Upload, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,7 @@ import { monthKeyOf, num } from "../logic";
 import type { Account, BankStatementLine, JournalEntry, LedgerCashLine } from "../types";
 import { AccountNotesSheet } from "./account-notes-sheet";
 import { AccountPicker } from "./account-picker";
+import { ExchangeRates } from "./exchange-rates";
 import { EntryAmount, EntryStatusBadge, FinanceRoleNote } from "./ledger-bits";
 
 type Tab = "accounts" | "transfers" | "reconcile";
@@ -49,9 +50,32 @@ export function BankingScreen() {
 
 function Banking() {
   const [tab, setTab] = useUrlState<Tab>("tab", "accounts");
+  const [rates, setRates] = React.useState(false);
   return (
     <>
-      <PageHeader title="Banking" description="Bank balances, transfers between accounts and the monthly bank reconciliation." seal="highly" />
+      <PageHeader
+        title="Banking"
+        description="Bank balances, transfers between accounts and the monthly bank reconciliation."
+        seal="highly"
+        actions={
+          isLive("m9") && (
+            <Button variant="outline" onClick={() => setRates(true)}>
+              <Coins /> USD rates
+            </Button>
+          )
+        }
+      />
+      {rates && (
+        <Dialog open onOpenChange={(o) => !o && setRates(false)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>USD rates</DialogTitle>
+              <DialogDescription>What 1 USD was worth in PKR on a day. A USD entry uses the rate of its day.</DialogDescription>
+            </DialogHeader>
+            <ExchangeRates />
+          </DialogContent>
+        </Dialog>
+      )}
       <FinanceRoleNote className="mb-4" prepares="records transfers and reconciles the bank" />
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList>

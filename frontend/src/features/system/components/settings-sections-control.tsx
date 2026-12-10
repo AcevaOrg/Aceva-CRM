@@ -14,7 +14,6 @@ import { TimeField } from "@/components/ui/time-field";
 import { MakerCheckerNote } from "@/components/shared/approval-relay";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { StatCard } from "@/components/shared/metrics";
-import { NotConnectedYet } from "@/components/shared/demo-only-gate";
 import { ErrorState } from "@/components/shared/states";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatDateTime, formatRelative, formatTime } from "@/lib/dates";
@@ -24,7 +23,11 @@ import { canRunBackup } from "../api";
 import { useBackupStatus, useRunBackup } from "../hooks";
 import { ChipsEditor, NumberInput, SettingsSection } from "./settings-kit";
 import { SettingRow } from "./settings-sections-work";
-import { LiveApprovalLimitsSection } from "./settings-finance-live";
+import { LiveCurrenciesSection } from "./settings-currencies-live";
+import { LiveApprovalLimitsSection, LiveFinanceYearSection } from "./settings-finance-live";
+import { LiveTaxSlabsSection } from "./settings-tax-live";
+import { LiveAlertRulesSection } from "./settings-alerts-live";
+import { LiveBackupsSection, LiveRetentionSection, LiveSecuritySection } from "./settings-records-live";
 import { LiveSalesSettingsSection } from "./settings-sales-live";
 import { DEMO_ONLY_PARTS, isLive } from "@/lib/api/http";
 
@@ -84,6 +87,10 @@ export function ApprovalLimitsSection() {
 type Currencies = { base: string; secondary: string; revalueAtMonthEnd: boolean; rates: { date: string; rate: number; by: string }[] };
 
 export function CurrenciesSection() {
+  return isLive("m9") ? <LiveCurrenciesSection /> : <MockCurrenciesSection />;
+}
+
+function MockCurrenciesSection() {
   const [rate, setRate] = React.useState("");
   const me = useViewer()?.employee.empId ?? "";
   return (
@@ -139,6 +146,10 @@ type FinanceYear = { startMonth: string; startDay: string; currentLabel: string;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function FinanceYearSection() {
+  return isLive("m9") ? <LiveFinanceYearSection /> : <MockFinanceYearSection />;
+}
+
+function MockFinanceYearSection() {
   return (
     <SettingsSection<FinanceYear> section="finance-year">
       {(d, set, can) => (
@@ -167,6 +178,10 @@ export function FinanceYearSection() {
 /* ---------------- Tax slabs ---------------- */
 
 export function TaxSlabsSection() {
+  return isLive("m8") ? <LiveTaxSlabsSection /> : <MockTaxSlabsSection />;
+}
+
+function MockTaxSlabsSection() {
   return (
     <SettingsSection<{ slabs: TaxSlab[] }> section="tax-slabs">
       {(d, set, can) => {
@@ -224,6 +239,10 @@ export function TaxSlabsSection() {
 type Security = { minLength: number; historyCount: number; lockoutAttempts: number; idleMinutes: number; financeIdleMinutes: number; maxSessionHours: number; resetLinkMinutes: number; twoFactorFor: string; rememberMeForFinance: boolean; officeOnlyFinance: boolean };
 
 export function SecuritySection() {
+  return isLive("m2") ? <LiveSecuritySection /> : <MockSecuritySection />;
+}
+
+function MockSecuritySection() {
   return (
     <SettingsSection<Security> section="security">
       {(d, set, can) => (
@@ -273,6 +292,10 @@ export function SecuritySection() {
 type Alerts = { newDevice: boolean; newCity: boolean; outsideHours: boolean; outsideFrom: string; outsideTo: string; largeExportRows: number; salaryViewsPerHour: number; financeAttempts: number; syncFailingMinutes: number; creditsBelow: number; bounceRatePct: number };
 
 export function AlertRulesSection() {
+  return isLive("m4") ? <LiveAlertRulesSection /> : <MockAlertRulesSection />;
+}
+
+function MockAlertRulesSection() {
   return (
     <SettingsSection<Alerts> section="alert-rules">
       {(d, set, can) => (
@@ -320,6 +343,10 @@ export function AlertRulesSection() {
 type Retention = { sessionsYears: number; actionsYears: number; financeYears: number; rawSyncDays: number; inactiveLeadsMonths: number; messagesMonths: number; filesMonths: number };
 
 export function RetentionSection() {
+  return isLive("m14") ? <LiveRetentionSection /> : <MockRetentionSection />;
+}
+
+function MockRetentionSection() {
   return (
     <SettingsSection<Retention> section="retention">
       {(d, set, can) => (
@@ -436,7 +463,7 @@ export const SalesToolsLink = () => (
   <LinkSection
     icon={<Plug />}
     title="Sales tool connections"
-    body="Apollo, MillionVerifier, outreach mailboxes and Salesforce. Only the CTO or the Director add or change a connection, with password and 2FA. The CEO / Founder / Owner can view them."
+    body="Apollo, MillionVerifier, outreach mailboxes and Salesforce. Only the CTO or the Director add or change a connection, after typing their password again. The CEO / Founder / Owner can view them."
     href="/integrations"
     cta="Open integrations"
   />
@@ -445,8 +472,8 @@ export const SalesToolsLink = () => (
 /* ---------------- Backups ---------------- */
 
 export function BackupsSection() {
-  // The backup status lives in the browser only (no server side yet).
-  return DEMO_ONLY_PARTS ? <DemoBackupsSection /> : <NotConnectedYet title="Backups" compact />;
+  // The demo's backup list is made up. With the real server the page says what is, and is not, backed up.
+  return DEMO_ONLY_PARTS ? <DemoBackupsSection /> : <LiveBackupsSection />;
 }
 
 function DemoBackupsSection() {

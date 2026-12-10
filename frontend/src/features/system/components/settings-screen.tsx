@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { NativeSelect } from "@/components/ui/controls";
 import { RequireAccess } from "@/components/shared/can";
 import { useUrlState } from "@/hooks/use-url-state";
+import { isLive } from "@/lib/api/http";
 import { useViewer } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
 import { canViewSection, SECTIONS, sectionMeta } from "../logic";
@@ -54,7 +55,15 @@ function SettingsInner() {
   const meta = sectionMeta(section);
   const access = useSectionAccess(section);
   const Panel = PANELS[section];
-  const noForm = section === "chart-of-accounts" || section === "sales-tools" || section === "backups";
+  // Sections without a "the Director changes this" form explain themselves: links, live exchange rates (Finance adds
+  // them), the fixed sign-in rules, retention (the Director or the CTO) and backups.
+  const noForm =
+    section === "chart-of-accounts" ||
+    section === "sales-tools" ||
+    section === "backups" ||
+    (section === "currencies" && isLive("m9")) ||
+    (section === "security" && isLive("m2")) ||
+    (section === "retention" && isLive("m14"));
 
   return (
     <>
@@ -113,7 +122,7 @@ function SettingsInner() {
               </h2>
               <p className="mt-1 max-w-2xl text-[13px] text-muted-foreground">{meta.description}</p>
             </div>
-            {meta.protected && <ProtectedBadge />}
+            {meta.protected && !noForm && <ProtectedBadge />}
           </div>
           {!noForm && access.reason && (
             <p className="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[12.5px]">
@@ -124,7 +133,7 @@ function SettingsInner() {
           {!noForm && access.canEdit && meta.protected && (
             <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/12 px-3 py-2 text-[12.5px]">
               <Star className="mt-0.5 size-4 shrink-0 fill-warning text-warning" />
-              Saving asks for a reason and then your password and 2FA code again.
+              Saving asks for a reason and then your password again.
             </p>
           )}
           <Panel key={section} />

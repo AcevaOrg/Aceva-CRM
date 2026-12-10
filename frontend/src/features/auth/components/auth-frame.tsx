@@ -19,7 +19,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
           <ul className="mt-8 grid gap-4 text-[13.5px]">
             {[
               { icon: Layers, t: "Five levels, one reporting line", d: "You see your own work and your team's, never above or beside." },
-              { icon: ShieldCheck, t: "Finance behind two locks", d: "Two-step login and confirm-again for every risky action." },
+              { icon: ShieldCheck, t: "Finance is double-checked", d: "Your password is asked again for every risky action." },
               { icon: ScrollText, t: "Every change on the record", d: "A tamper-proof audit log anyone can trust." },
             ].map(({ icon: Icon, t, d }) => (
               <li key={t} className="flex gap-3">

@@ -59,7 +59,7 @@ export interface SectionMeta {
 }
 
 export const SECTIONS: SectionMeta[] = [
-  { key: "company", label: "Company details", group: "Company", description: "Legal name, tax numbers and the address printed on invoices, payslips and outreach emails." },
+  { key: "company", label: "Company details", group: "Company", description: "Legal name, address, tax numbers and bank details printed on invoices." },
   { key: "schedule", label: "Working days and hours", group: "Company", description: "Start and end time, late grace period and office-only check-in." },
   { key: "holidays", label: "Holiday calendar", group: "Company", description: "Public and company holidays. Used by tasks, leave and payroll." },
   { key: "leave-types", label: "Leave types", group: "Company", description: "Leave types and their yearly balance." },
@@ -70,10 +70,10 @@ export const SECTIONS: SectionMeta[] = [
   { key: "finance-year", label: "Finance year", group: "Finance", description: "When the finance year starts and ends.", viewPermission: "finance.view" },
   { key: "chart-of-accounts", label: "Chart of accounts", group: "Finance", description: "Accounts are managed in the ledger.", viewPermission: "finance.view" },
   { key: "tax-slabs", label: "Tax slabs", group: "Finance", description: "Yearly salary income tax slabs used by payroll.", viewPermission: ["payroll.view", "finance.view"] },
-  { key: "security", label: "Password and session rules", group: "Security and records", description: "Password length, lockout, session timeouts and two-step login.", protected: true },
-  { key: "alert-rules", label: "Alert rules", group: "Security and records", description: "When the system alerts the CEO / Founder / Owner, the Director and the CTO." },
+  { key: "security", label: "Password and session rules", group: "Security and records", description: "Password length, account lock and automatic sign-out.", protected: true },
+  { key: "alert-rules", label: "Alert rules", group: "Security and records", description: "When the system warns you about sign-ins and sensitive data." },
   { key: "retention", label: "Data retention", group: "Security and records", description: "How long records are kept before they are archived or removed." },
-  { key: "backups", label: "Backups", group: "Security and records", description: "Nightly encrypted backups and monthly restore tests." },
+  { key: "backups", label: "Backups", group: "Security and records", description: "Copies of your data, in case something goes wrong." },
   { key: "sales", label: "Sales targets and rules", group: "Sales", description: "Default daily targets, deal stages, lost reasons and commission. Set by the Director (sales manager).", viewPermission: "sales.targets" },
   { key: "sales-tools", label: "Sales tools", group: "Sales", description: "Apollo, MillionVerifier and outreach mailboxes are connected in Integrations.", viewPermission: "integrations.view" },
 ];

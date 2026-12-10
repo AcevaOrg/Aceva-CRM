@@ -28,6 +28,7 @@ import { canUnlockAccount } from "@/features/activity/logic";
 import { STATUS_INFO, TYPE_LABEL } from "../logic";
 import type { ProfileSection } from "../types";
 import { isLive } from "@/lib/api/http";
+import { useTwoStepOff } from "@/features/auth/hooks";
 import { OffboardDialog } from "./offboard-dialog";
 import { ResetTwoFactorDialog } from "./reset-two-factor-dialog";
 import { BasicSection, DocumentsSection, HistorySection, JobSection, PaySection, PersonalSection } from "./profile-sections";
@@ -52,6 +53,7 @@ export function ProfileScreen({ empId }: { empId: string }) {
   const locks = useAccountLocks();
   const unlock = useUnlockAccount();
   const stepUp = useStepUp();
+  const twoStepOff = useTwoStepOff();
 
   if (query.isPending) {
     return (
@@ -81,6 +83,7 @@ export function ProfileScreen({ empId }: { empId: string }) {
   // Lost authenticator: the Director (people below), the HR duty (lower rank) or the CEO / Founder / Owner (the Director only). The server makes the final decision.
   const canResetTwoFactor =
     isLive("m2") &&
+    !twoStepOff &&
     !view.access.isSelf &&
     e.status !== "left" &&
     e.level > viewer.employee.level &&
