@@ -17,7 +17,7 @@ export const ledgerDayQuerySchema = z.object({ date: daySchema.optional() });
 export const accountGroupSchema = z.enum(['asset', 'liability', 'equity', 'income', 'expense']);
 export type AccountGroup = z.infer<typeof accountGroupSchema>;
 
-export const journalSourceSchema = z.enum(['manual', 'invoice', 'bill', 'payment', 'transfer', 'payroll', 'payroll_payment', 'advance', 'reversal', 'revaluation', 'opening']);
+export const journalSourceSchema = z.enum(['manual', 'invoice', 'bill', 'payment', 'transfer', 'payroll', 'payroll_payment', 'advance', 'reversal', 'revaluation', 'opening', 'daily_expense']);
 export type JournalSource = z.infer<typeof journalSourceSchema>;
 
 /** Stored statuses plus "reversed" (a posted entry whose reversing entry is posted; shown, never stored). */
@@ -456,6 +456,51 @@ export interface BillView {
   receipts: ReceiptView[];
 }
 
+// ----------------------------------------------------------------------------------------------------------- daily expenses
+
+/** One everyday cost: what it was, how much (PKR) and the day it was spent. The invoice file is a separate, optional upload. */
+export const dailyExpenseSchema = z
+  .object({
+    date: daySchema,
+    title: text(200).refine((s) => !containsCardNumber(s), CARD_NUMBER_IN_NOTE_MESSAGE),
+    amount: positiveMoneySchema,
+  })
+  .strict();
+export type DailyExpenseInput = z.infer<typeof dailyExpenseSchema>;
+
+/** Adding a finished month to the books: which expense account it was, and the account the money was paid from. */
+export const recordDailyExpensesSchema = z.object({ expenseAccountId: uuid, paidFromAccountId: uuid }).strict();
+export type RecordDailyExpensesInput = z.infer<typeof recordDailyExpensesSchema>;
+
+export interface DailyExpenseView {
+  id: string;
+  date: string;
+  title: string;
+  amount: string;
+  /** null when no invoice was added. */
+  invoice: { fileName: string; mimeType: string; sizeBytes: number } | null;
+}
+
+/**
+ * open: the month is still running. ready: it is over and can be added to the books. waiting: added, the entry waits for
+ * approval. recorded: in the books. In waiting and recorded the month is locked.
+ */
+export type DailyExpenseMonthState = 'open' | 'ready' | 'waiting' | 'recorded';
+
+export interface DailyExpenseMonthView {
+  month: string;
+  state: DailyExpenseMonthState;
+  total: string;
+  items: DailyExpenseView[];
+  /** The ledger entry of a waiting or recorded month. */
+  entryId: string | null;
+  entryNumber: string | null;
+  /** Why the last try was rejected; the month is "ready" again then. */
+  rejectedReason: string | null;
+  /** Finished months (oldest first) whose expenses are not in the books yet. */
+  unrecordedMonths: string[];
+}
+
 export const paymentAllocationSchema = z
   .object({ invoiceId: uuid.optional(), billId: uuid.optional(), amount: positiveMoneySchema })
   .refine((a) => !!a.invoiceId !== !!a.billId, { message: 'An allocation is for one invoice or one bill' });
@@ -571,7 +616,8 @@ export interface ReconciliationView {
 export const revaluationSchema = z.object({ rate: rateSchema.optional() });
 export const reopenSchema = z.object({ reason: decisionReasonSchema });
 
-export type ChecklistKey = 'entries_posted' | 'bank_reconciled' | 'payroll_posted' | 'usd_revalued' | 'trial_balance';
+/** daily_expenses is listed only for a month that has daily expenses. */
+export type ChecklistKey = 'entries_posted' | 'bank_reconciled' | 'payroll_posted' | 'usd_revalued' | 'trial_balance' | 'daily_expenses';
 export interface CloseChecklistItemView {
   key: ChecklistKey;
   label: string;

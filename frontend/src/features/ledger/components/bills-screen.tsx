@@ -5,7 +5,7 @@ import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { AlarmClock, Banknote, Paperclip, Plus, Receipt, Wallet } from "lucide-react";
+import { AlarmClock, Banknote, CalendarDays, Paperclip, Plus, Receipt, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
@@ -119,11 +119,18 @@ function Bills() {
         description="Vendor bills with their receipts. Every bill and payment becomes a ledger entry that goes through approval."
         seal="confidential"
         actions={
-          <Can permission="finance.entry_create">
-            <Button onClick={() => setAdding(true)}>
-              <Plus /> New bill
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/finance/bills/daily">
+                <CalendarDays /> Daily expenses
+              </Link>
             </Button>
-          </Can>
+            <Can permission="finance.entry_create">
+              <Button onClick={() => setAdding(true)}>
+                <Plus /> New bill
+              </Button>
+            </Can>
+          </>
         }
       />
       <FinanceRoleNote className="mb-4" prepares="records bills, receipts and payments" />

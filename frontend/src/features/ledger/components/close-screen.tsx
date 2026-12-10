@@ -122,6 +122,7 @@ function OpenPeriod({ period }: { period: FinancePeriod }) {
                 </span>
                 {!c.done && c.key === "entries_posted" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href={`/finance/ledger?month=${period.month}`}>Open entries</Link>}
                 {!c.done && c.key === "bank_reconciled" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href={`/finance/banking?tab=reconcile&month=${period.month}`}>Reconcile</Link>}
+                {!c.done && c.key === "daily_expenses" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href={`/finance/bills/daily?month=${period.month}`}>Daily expenses</Link>}
                 {!c.done && c.key === "payroll_posted" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href="/payroll">Payroll</Link>}
                 {!c.done && c.key === "usd_revalued" && viewer?.can("finance.entry_create") && (
                   <Button size="sm" variant="outline" onClick={() => setReval(true)}>

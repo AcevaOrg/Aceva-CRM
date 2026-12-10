@@ -1,7 +1,9 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/session";
+import type { RecordDailyExpensesInput } from "@aceva/contracts";
 import { ledgerApi } from "./api";
+import { dailyApi } from "./daily-api";
 import type { EntryListParams, NewEntryInput, Party } from "./types";
 
 export const ledgerKeys = {
@@ -44,6 +46,11 @@ export function useReceivables() {
 export function useBills() {
   const u = useUser();
   return useQuery({ queryKey: ["ledger", "bills", u], queryFn: ledgerApi.bills, enabled: !!u });
+}
+
+export function useDailyExpenses(month: string) {
+  const u = useUser();
+  return useQuery({ queryKey: ["ledger", "daily-expenses", u, month], queryFn: () => dailyApi.month(month), enabled: !!u });
 }
 
 export function useBankAccounts() {
@@ -112,6 +119,9 @@ export const useSaveAccountNotes = () => useFinanceMutation(({ accountId, notes 
 export const useSavePeriodNotes = () => useFinanceMutation(({ month, notes }: { month: string; notes: string }) => ledgerApi.savePeriodNotes(month, notes));
 export const useUpdateParty = () => useFinanceMutation(({ id, input }: { id: string; input: { notes?: string } }) => ledgerApi.updateParty(id, input));
 export const useUpdateProject = () => useFinanceMutation(({ id, input }: { id: string; input: { notes?: string } }) => ledgerApi.updateProject(id, input));
+export const useSaveDailyExpense = () => useFinanceMutation(dailyApi.save);
+export const useRemoveDailyExpense = () => useFinanceMutation(dailyApi.remove);
+export const useRecordDailyExpenses = () => useFinanceMutation(({ month, input }: { month: string; input: RecordDailyExpensesInput }) => dailyApi.record(month, input));
 export const useCreateTransfer = () => useFinanceMutation(ledgerApi.createTransfer);
 export const useImportStatement = () =>
   useFinanceMutation(({ bankAccountId, rows }: { bankAccountId: string; rows: { date: string; description: string; amount: number }[] }) => ledgerApi.importStatement(bankAccountId, rows));

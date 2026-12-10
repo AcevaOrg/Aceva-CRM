@@ -17,7 +17,7 @@ import { JournalService, type LineDraft } from './journal.service';
 import { LedgerQueryService } from './ledger-query.service';
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
-const RECEIPT_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg']);
+export const RECEIPT_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg']);
 
 export interface UploadedFileData {
   originalname: string;

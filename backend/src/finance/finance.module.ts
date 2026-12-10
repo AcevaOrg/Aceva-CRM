@@ -9,6 +9,7 @@ import {
   BankAccountsController,
   BankStatementsController,
   BillsController,
+  DailyExpensesController,
   ExchangeRatesController,
   FinanceSettingsController,
   InvoicesController,
@@ -20,6 +21,7 @@ import {
   ReceiptsController,
   TransfersController,
 } from './finance.controller';
+import { DailyExpensesService } from './daily-expenses.service';
 import { FinanceDocumentsService } from './finance-documents.service';
 import { FinanceExportService } from './finance-export.service';
 import { FinanceViews } from './finance-views';
@@ -49,6 +51,7 @@ import { ReconciliationService } from './reconciliation.service';
     ExchangeRatesController,
     InvoicesController,
     BillsController,
+    DailyExpensesController,
     ReceiptsController,
     PaymentsController,
     TransfersController,
@@ -63,6 +66,7 @@ import { ReconciliationService } from './reconciliation.service';
     LedgerQueryService,
     MasterDataService,
     FinanceDocumentsService,
+    DailyExpensesService,
     ReconciliationService,
     PeriodsService,
     FinanceExportService,

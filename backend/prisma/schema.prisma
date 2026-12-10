@@ -1831,6 +1831,7 @@ enum JournalSource {
   reversal
   revaluation
   opening
+  daily_expense
 
   @@map("journal_source")
 }
@@ -2475,6 +2476,7 @@ model JournalEntry {
   lines      JournalLine[]
   events     JournalEntryEvent[]
   receipts   Receipt[]
+  dailyExpenses DailyExpense[]
 
   @@unique([source, sourceRef, purpose])
   @@index([entryDate])
@@ -2643,6 +2645,34 @@ model Bill {
 
   @@index([partyId])
   @@map("bills")
+}
+
+/// An everyday cost (tea, transport, stationery): what it was, how much (PKR) and the day, with an optional invoice file.
+/// Once its month is over, all of that month's expenses are added to the books as ONE journal entry (source daily_expense).
+/// An expense is locked while it points at an entry that is not rejected or reversed. Removing keeps the row (removed_at).
+model DailyExpense {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  expenseDate      DateTime  @map("expense_date") @db.Date
+  title            String
+  amount           Decimal   @db.Decimal(14, 2)
+  invoiceKey       String?   @unique @map("invoice_key")
+  invoiceFilename  String?   @map("invoice_filename")
+  invoiceMimeType  String?   @map("invoice_mime_type")
+  invoiceSizeBytes Int?      @map("invoice_size_bytes")
+  invoiceSha256    String?   @map("invoice_sha256")
+  journalEntryId   String?   @map("journal_entry_id") @db.Uuid
+  removedAt        DateTime? @map("removed_at") @db.Timestamptz(3)
+  removedBy        String?   @map("removed_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy        String?   @map("created_by") @db.Uuid
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy        String?   @map("updated_by") @db.Uuid
+
+  journalEntry JournalEntry? @relation(fields: [journalEntryId], references: [id])
+
+  @@index([expenseDate])
+  @@index([journalEntryId])
+  @@map("daily_expenses")
 }
 
 /// Money received from a client or paid to a vendor through a bank account.

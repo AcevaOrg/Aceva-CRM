@@ -60,7 +60,7 @@ export interface Account {
 
 export type EntryStatus = "draft" | "pending_approval" | "posted" | "reversed";
 
-export type EntrySource = "manual" | "invoice" | "bill" | "payroll" | "payroll_payment" | "advance" | "payment" | "reversal" | "revaluation" | "transfer" | "opening";
+export type EntrySource = "manual" | "invoice" | "bill" | "payroll" | "payroll_payment" | "advance" | "payment" | "reversal" | "revaluation" | "transfer" | "opening" | "daily_expense";
 
 export interface JournalLine {
   id: string;
@@ -209,7 +209,7 @@ export interface LedgerCashLine {
 export type PeriodStatus = "open" | "closing" | "closed" | "reopened";
 
 export interface ChecklistItem {
-  key: "entries_posted" | "bank_reconciled" | "payroll_posted" | "usd_revalued" | "trial_balance";
+  key: "entries_posted" | "bank_reconciled" | "payroll_posted" | "usd_revalued" | "trial_balance" | "daily_expenses";
   label: string;
   done: boolean;
   detail?: string;
