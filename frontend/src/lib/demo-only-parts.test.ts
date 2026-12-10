@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Some parts keep their data in the browser only (no server side yet): Statements, the finance spreadsheet, Insights and
-// the audit log among the pages. They must never show that sample data once people sign in for real (M2 live): their
-// menu items are hidden, and the switch the Home cards, settings sections and backups read is off.
-const DEMO_ONLY = ["/finance/statements", "/finance/sheet", "/finance/insights", "/audit"];
+// Statements, the finance spreadsheet, Insights and the audit log have a server side with its own switch. With the real
+// sign-in they show only once that switch is on, so sample data never stands next to real data.
+const PAGES = ["/finance/statements", "/finance/sheet", "/finance/insights", "/audit"];
 
 async function menuWith(env: Record<string, string>) {
   vi.resetModules();
@@ -13,23 +12,38 @@ async function menuWith(env: Record<string, string>) {
   return { shown: nav.allNavItems().filter(nav.navItemOn).map((i) => i.href), demoParts: http.DEMO_ONLY_PARTS };
 }
 
+const withModules = (modules: string) => menuWith({ NEXT_PUBLIC_API_MODE: "mock", NEXT_PUBLIC_LIVE_MODULES: modules });
+
 afterEach(() => vi.unstubAllEnvs());
 
-describe("demo-only parts", () => {
-  it.each([
-    ["the live website", { NEXT_PUBLIC_API_MODE: "live" }],
-    ["a developer PC with the real sign-in", { NEXT_PUBLIC_API_MODE: "mock", NEXT_PUBLIC_LIVE_MODULES: "m1,m2,m9" }],
-  ])("are hidden on %s", async (_, env) => {
-    const { shown, demoParts } = await menuWith(env);
+describe("pages with their own server part", () => {
+  it("are all shown on the live website, where every module is connected", async () => {
+    const { shown, demoParts } = await menuWith({ NEXT_PUBLIC_API_MODE: "live" });
     expect(demoParts).toBe(false);
-    for (const href of DEMO_ONLY) expect(shown).not.toContain(href);
+    for (const href of PAGES) expect(shown).toContain(href);
+  });
+
+  it("are hidden with the real sign-in while their modules are off", async () => {
+    const { shown, demoParts } = await withModules("m1,m2,m9");
+    expect(demoParts).toBe(false);
+    for (const href of PAGES) expect(shown).not.toContain(href);
     expect(shown).toContain("/finance/ledger");
     expect(shown).toContain("/settings");
   });
 
+  it.each([
+    ["m10", ["/finance/statements"]],
+    ["m11", ["/finance/sheet", "/finance/insights"]],
+    ["m12a", ["/audit"]],
+    ["m12", ["/audit"]],
+  ])("appear when %s is switched on", async (part, expected) => {
+    const { shown } = await withModules(`m1,m2,m9,${part}`);
+    expect(shown.filter((href) => PAGES.includes(href)).sort()).toEqual([...expected].sort());
+  });
+
   it("stay in the full demo", async () => {
-    const { shown, demoParts } = await menuWith({ NEXT_PUBLIC_API_MODE: "mock", NEXT_PUBLIC_LIVE_MODULES: "" });
+    const { shown, demoParts } = await withModules("");
     expect(demoParts).toBe(true);
-    for (const href of DEMO_ONLY) expect(shown).toContain(href);
+    for (const href of PAGES) expect(shown).toContain(href);
   });
 });

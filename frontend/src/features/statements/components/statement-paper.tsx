@@ -3,14 +3,14 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/dates";
 import { formatStatementAmount } from "@/features/ledger/components/ledger-bits";
+import { changeLabel } from "../change-percent";
 import type { ReportTable, Statement, StatementLine } from "../types";
 
-function pct(cur: string, prev?: string) {
-  const a = Number(cur);
-  const b = Number(prev ?? 0);
-  if (!prev || Math.abs(b) < 0.005) return "—";
-  const p = ((a - b) / Math.abs(b)) * 100;
-  return `${p >= 0 ? "+" : "−"}${Math.abs(p).toFixed(1)}%`;
+/** The footer words for where the figures come from. */
+function statusText(s: Statement) {
+  if (s.status === "snapshot") return `Closed-month snapshot${s.snapshotVersion ? ` (version ${s.snapshotVersion})` : ""}${s.superseded ? ", superseded by a later close" : ""}`;
+  if (s.status === "final") return `Marked final${s.finalAt ? ` on ${formatDate(s.finalAt)}` : ""}`;
+  return "Draft";
 }
 
 /** Printable statement layout: indented lines, subtotals, totals, optional compare column. */
@@ -28,8 +28,10 @@ export function StatementPaper({ statement, onAccount }: { statement: Statement;
         <p className="mt-1 text-[13px] text-muted-foreground">{period}</p>
         <p className="text-[12px] text-muted-foreground">
           Amounts in {s.currency}
-          {s.currency === "USD" ? ` (converted at ${s.rate} PKR per USD)` : ""}
+          {s.currency === "USD" ? ` (converted at ${s.rate} PKR per USD${s.rateDate ? `, rate of ${formatDate(`${s.rateDate}T12:00:00`)}` : ""})` : ""}
         </p>
+        {/* On screen the screen shows the notice under the status line; on paper it is part of the page. */}
+        {s.notice && <p className="mt-2 hidden text-[12.5px] font-medium text-foreground print:block">{s.notice}</p>}
       </header>
 
       {s.sections.length > 0 && (
@@ -60,7 +62,8 @@ export function StatementPaper({ statement, onAccount }: { statement: Statement;
       {s.table && <TableReport table={s.table} onAccount={onAccount} />}
 
       <footer className="mt-8 border-t border-dashed border-border pt-3 text-[11px] text-muted-foreground">
-        Prepared from posted ledger entries · generated {formatDate(s.generatedAt)} · {s.status === "snapshot" ? "Closed-month snapshot" : s.status === "final" ? "Marked final" : "Draft"}
+        Prepared from posted ledger entries · generated {formatDate(s.generatedAt)} · {statusText(s)}
+        {s.currency === "USD" && s.sections.length > 0 ? " · A total is converted from the exact PKR total, so it can differ from the sum of its lines by a few cents." : ""}
       </footer>
     </article>
   );
@@ -95,7 +98,7 @@ function Line({ line: l, compare, onAccount }: { line: StatementLine; compare: b
       {compare && !isHeader && (
         <>
           <span className="text-right font-mono text-muted-foreground tabular">{formatStatementAmount(l.compareAmount ?? "0")}</span>
-          <span className="text-right text-[12px] text-muted-foreground tabular">{pct(l.amount, l.compareAmount)}</span>
+          <span className="text-right text-[12px] text-muted-foreground tabular">{changeLabel(l.amount, l.compareAmount)}</span>
         </>
       )}
     </li>

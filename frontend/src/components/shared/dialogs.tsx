@@ -5,6 +5,8 @@
  *   const stepUp = useStepUp();      if (!(await stepUp({ action: "Approve payroll" }))) return;
  *   const askReason = useReason();   const reason = await askReason({ title: "Reverse entry" });
  *   const exportData = useExport();  await exportData({ title: "Balance sheet", seal: "highly" });
+ *     live exports add `fetchFile` (the server builds the file; see ExportReq), plus optional `formats`, `rowCount` and `note`.
+ *     In the real system (NEXT_PUBLIC_API_MODE=live) an export without `fetchFile` cannot make a file: the dialog says so.
  *
  * <DialogsHost/> is mounted once in the AppShell.
  */
@@ -17,7 +19,7 @@ import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
-import { http, isLive } from "@/lib/api/http";
+import { API_MODE, http, isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDateTime } from "@/lib/dates";
@@ -44,13 +46,33 @@ interface ReasonReq {
   resolve: (reason: string | null) => void;
 }
 type ExportFormat = "pdf" | "xlsx" | "csv";
+
+/** A file the SERVER built (live mode): the bytes, the name to save them under, and the watermark line the server wrote into the file. */
+export interface ExportedFile {
+  blob: Blob;
+  fileName: string;
+  watermark: string;
+}
+
 interface ExportReq {
   kind: "export";
   title: string;
   seal?: Confidentiality;
+  /** Default `["pdf", "xlsx"]`. Live callers offer only what the server builds (`csv`, and `pdf` = the printable page). */
   formats?: ExportFormat[];
+  /** Ask the person to confirm again first. Always on when `fetchFile` is given (every server export needs it). */
   stepUp?: boolean;
+  /** How many rows the file will have (shown in the dialog). `rowCount` is the same thing under the name the newer callers use. */
   rows?: number;
+  rowCount?: number;
+  /** One line under the format choice, for what the person should know first (for example "Screen filters are not applied"). */
+  note?: string;
+  /**
+   * Live mode: builds the file on the server for the chosen format. With it the dialog confirms again, calls it, saves the file (or opens
+   * the printable page for `pdf`) and shows the SERVER's watermark line. Without it the demo only pretends; in the real system the
+   * dialog says no file can be made, and resolves null (so the caller records nothing).
+   */
+  fetchFile?: (format: ExportFormat) => Promise<ExportedFile>;
   resolve: (format: ExportFormat | null) => void;
 }
 type Req = StepUpReq | ReasonReq | ExportReq;
@@ -242,6 +264,27 @@ function ReasonDialog({ req, close }: { req: ReasonReq; close: () => void }) {
 
 const FORMAT_LABEL: Record<ExportFormat, string> = { pdf: "PDF", xlsx: "Excel", csv: "CSV" };
 
+/** Save a file under its name (a download). */
+function saveFile(file: ExportedFile) {
+  const href = URL.createObjectURL(file.blob);
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = file.fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
+/** Open a printable page in a new tab. `opened` is false when the browser's popup blocker refused it (the address stays valid for a while). */
+function openPage(file: ExportedFile): { href: string; opened: boolean } {
+  const href = URL.createObjectURL(file.blob);
+  const w = window.open(href, "_blank");
+  if (w) w.opener = null;
+  setTimeout(() => URL.revokeObjectURL(href), 10 * 60_000);
+  return { href, opened: !!w };
+}
+
 function ExportDialog({ req, close }: { req: ExportReq; close: () => void }) {
   const viewer = useViewer();
   const formats = req.formats ?? ["pdf", "xlsx"];
@@ -250,8 +293,41 @@ function ExportDialog({ req, close }: { req: ExportReq; close: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const empId = viewer?.employee.empId ?? "ACV-0000";
   const watermark = `${req.seal === "highly" || req.seal === "confidential" ? "Confidential, e" : "E"}xported by ${empId} on ${formatDateTime(new Date())}`;
+  const rowCount = req.rowCount ?? req.rows;
+  // The real system with nothing that can build the file: never report an export that did not happen.
+  const cannotMakeFile = API_MODE === "live" && !req.fetchFile;
+
+  /** Live mode: confirm again, let the server build the file, save it (or open the printable page) and show the server's watermark line. */
+  const runLive = async (fetchFile: NonNullable<ExportReq["fetchFile"]>) => {
+    close();
+    const ok = await stepUp({ action: `Export ${req.title}`, detail: `${FORMAT_LABEL[format]} file, watermarked and logged.` });
+    if (!ok) return req.resolve(null);
+    const id = toast.loading(`Preparing ${req.title}…`);
+    try {
+      const file = await fetchFile(format);
+      const line = file.watermark ? `${file.watermark}. ` : "";
+      if (format === "pdf") {
+        const page = openPage(file);
+        toast.success(`${req.title} exported`, {
+          id,
+          duration: 12_000,
+          description: `${line}The printable page ${page.opened ? "is open in a new tab" : "is ready"}: use Print, then Save as PDF. The export is logged.`,
+          action: page.opened ? undefined : { label: "Open the page", onClick: () => window.open(page.href, "_blank") },
+        });
+      } else {
+        saveFile(file);
+        toast.success(`${req.title} exported`, { id, duration: 12_000, description: `${line}Saved as ${file.fileName}. The export is logged.` });
+      }
+      req.resolve(format);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't prepare the file. Try again.", { id });
+      req.resolve(null);
+    }
+  };
 
   const run = async () => {
+    if (req.fetchFile) return runLive(req.fetchFile);
+    if (cannotMakeFile) return;
     if (req.stepUp) {
       close();
       const ok = await stepUp({ action: `Export ${req.title}`, detail: `${FORMAT_LABEL[format]} file, watermarked and logged.` });
@@ -282,19 +358,33 @@ function ExportDialog({ req, close }: { req: ExportReq; close: () => void }) {
             <FileDown className="size-5" />
           </span>
           <DialogTitle>Export {req.title}</DialogTitle>
-          <DialogDescription>{req.rows !== undefined ? `${req.rows} rows. ` : ""}Choose a format.</DialogDescription>
+          <DialogDescription>
+            {cannotMakeFile ? "This export is not available yet." : `${rowCount !== undefined ? `${rowCount} rows. ` : ""}Choose a format.`}
+          </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
-          <SegmentedControl value={format} onChange={setFormat} options={formats.map((f) => ({ value: f, label: FORMAT_LABEL[f] }))} ariaLabel="Format" />
-          <div className="rounded-xl border border-dashed border-border bg-muted/50 p-3">
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Watermark on every page</p>
-            <p className="font-mono text-[12px]">{watermark}</p>
+        {cannotMakeFile ? (
+          <p role="status" className="rounded-xl border border-dashed border-border bg-muted/50 p-3 text-[12.5px]">
+            This screen cannot make an export file yet, so nothing is saved, downloaded or logged.
+          </p>
+        ) : (
+          <div className="grid gap-4">
+            <SegmentedControl value={format} onChange={setFormat} options={formats.map((f) => ({ value: f, label: FORMAT_LABEL[f] }))} ariaLabel="Format" />
+            {req.note && <p className="text-[12.5px] text-muted-foreground">{req.note}</p>}
+            <div className="rounded-xl border border-dashed border-border bg-muted/50 p-3">
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Watermark on every page</p>
+              {req.fetchFile ? (
+                // Live: the line is written by the server (who exported, when, in Pakistan time); it is shown after you confirm, never guessed here.
+                <p className="text-[12.5px] text-muted-foreground">The server writes your Emp-ID and the time into the file. You will see the exact line as soon as the file is ready.</p>
+              ) : (
+                <p className="font-mono text-[12px]">{watermark}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+              {req.seal && <ConfidentialSeal level={req.seal} compact />}
+              <ScrollText className="size-3.5" /> This export is saved in activity tracking and the audit log.
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
-            {req.seal && <ConfidentialSeal level={req.seal} compact />}
-            <ScrollText className="size-3.5" /> This export is saved in activity tracking and the audit log.
-          </div>
-        </div>
+        )}
         <DialogFooter>
           <Button
             variant="outline"
@@ -303,11 +393,13 @@ function ExportDialog({ req, close }: { req: ExportReq; close: () => void }) {
               close();
             }}
           >
-            Cancel
+            {cannotMakeFile ? "Close" : "Cancel"}
           </Button>
-          <Button onClick={run} loading={busy}>
-            {req.stepUp ? "Confirm and export" : "Export"}
-          </Button>
+          {!cannotMakeFile && (
+            <Button onClick={run} loading={busy}>
+              {req.stepUp || req.fetchFile ? "Confirm and export" : "Export"}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

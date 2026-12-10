@@ -12,13 +12,14 @@ import { uid } from "@/lib/utils";
 import type { Attachment, Currency } from "@/types";
 import { APPROVAL_LIMITS, m2, monthKeyOf, num } from "./logic";
 import {
-  accountsTable, accountsWithBalances, addAccount, addBankAccount, addParty, addProject, approveClose, approveEntry, billsTable, cashLines,
-  checklistFor, cleanNote, closeMonth, correctionFor, currentRate, entriesTable, findEntry, partyBalances, periodsTable, projectsWithDetails,
-  ratesTable, receivablesTable, rejectClose, rejectEntry, reopenMonth, revaluationPreview, reverseEntry, saveEntry, setAccountNotes,
-  setBillNotes, setPartyNotes, setPeriodNotes, setProjectNotes, statementTable, submitEntry, suggestMatches,
+  accountsTable, accountsWithBalances, addAccount, addBankAccount, addParty, addProject, approveClose, approveEntry, billsTable, bookLines,
+  cashLines, checklistFor, cleanNote, closeMonth, correctionFor, currentRate, entriesTable, findEntry, partiesTable, partyBalances, periodsTable,
+  projectsList, projectsWithDetails, ratesTable, receivablesTable, rejectClose, rejectEntry, reopenMonth, revaluationPreview, reverseEntry,
+  saveEntry, setAccountNotes, setBillNotes, setPartyNotes, setPeriodNotes, setProjectNotes, statementTable, submitEntry, suggestMatches,
 } from "./store";
 import { liveLedgerApi } from "./live-api";
-import type { AccountGroup, Bill, EntryListParams, FinancePeriod, JournalEntry, NewEntryInput, Party } from "./types";
+import { defaultRoleForNewAccount, kindOfRole, roleFitsGroup, roleOfKind, type StatementRole } from "./statement-roles";
+import type { Account, AccountGroup, Bill, EntryListParams, FinancePeriod, JournalEntry, NewEntryInput, Party } from "./types";
 
 function guard(p: Permission = "finance.view") {
   const v = getViewer();
@@ -26,15 +27,39 @@ function guard(p: Permission = "finance.view") {
   return v;
 }
 
-export const mockLedgerApi = {
-  /** GET /accounts */
-  accounts: () => mock(() => (guard(), accountsWithBalances())),
+/** Module 10, mock mode: the demo chart stores no role, so a posting account shows the one its kind implies (a header has none). */
+function withDemoRole(a: Account): Account {
+  return {
+    ...a,
+    statementRole: a.statementRole !== undefined ? a.statementRole : a.isHeader ? null : roleOfKind(a.kind),
+    isOci: a.isOci ?? a.kind === "oci_reserve",
+  };
+}
 
-  /** POST /accounts */
-  createAccount: (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency; notes?: string }) =>
-    mock(() => {
+/** The same refusals as the server (`MasterDataService`): 400 role_group_mismatch, bank_role_must_be_cash, oci_equity_only. */
+function assertRoleRules(group: AccountGroup, role: StatementRole | null, isBank: boolean, isOci: boolean | undefined) {
+  if (!roleFitsGroup(role, group)) throw new ApiError("role_group_mismatch", `The statement role ${role} does not fit an account in the ${group} group`, 400);
+  if (isBank && role !== "cash") throw new ApiError("bank_role_must_be_cash", "A bank account is cash: its statement role must be cash", 400);
+  if (isOci && group !== "equity") throw new ApiError("oci_equity_only", "Other comprehensive income is only valid on an equity account", 400);
+}
+
+/** An account with a posted line in a closed month keeps its mapping (409 mapping_locked on the server). */
+function hasClosedMonthPostings(accountId: string) {
+  const closed = new Set(periodsTable().filter((p) => p.status === "closed").map((p) => p.month));
+  return bookLines().some((l) => l.accountId === accountId && closed.has(monthKeyOf(new Date(l.time))));
+}
+
+export const mockLedgerApi = {
+  /** GET /accounts (each account carries its statement role: the stored one, or the one its kind implies in the demo chart) */
+  accounts: () => mock(() => (guard(), accountsWithBalances().map(withDemoRole))),
+
+  /** POST /accounts (Module 10: also the statement role and, for equity, the OCI flag; the server checks both against the group) */
+  createAccount: (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency; notes?: string; statementRole?: StatementRole | null; isOci?: boolean }) =>
+    mock((): Account => {
       guard("finance.entry_create");
-      return addAccount(input);
+      const role = input.statementRole === undefined ? defaultRoleForNewAccount(input.group) : input.statementRole;
+      assertRoleRules(input.group, role, false, input.isOci);
+      return Object.assign(addAccount(input), { statementRole: role, isOci: !!input.isOci, ...(role && kindOfRole(role) ? { kind: kindOfRole(role) } : {}) });
     }),
 
   /** POST /bank-accounts */
@@ -49,6 +74,29 @@ export const mockLedgerApi = {
     mock(() => {
       guard("finance.entry_create");
       return setAccountNotes(accountId, notes);
+    }),
+
+  /** PATCH /accounts/:id (Module 10: change the statement role or the OCI flag; a reason is required and the change is logged) */
+  updateAccount: (id: string, input: { statementRole?: StatementRole | null; isOci?: boolean; reason: string }) =>
+    mock(() => {
+      guard("finance.entry_create");
+      const a = accountsTable().find((x) => x.id === id);
+      if (!a) notFound("Account");
+      if (input.reason.trim().length < 5) throw new ApiError("validation", "Please give a reason (at least 5 characters)");
+      const before = withDemoRole(a);
+      const role = input.statementRole === undefined ? (before.statementRole ?? null) : input.statementRole;
+      const oci = input.isOci ?? !!before.isOci;
+      assertRoleRules(a.group, role, !!a.isBank, oci);
+      const changed = role !== (before.statementRole ?? null) || oci !== !!before.isOci;
+      if (changed && hasClosedMonthPostings(id)) {
+        throw new ApiError("mapping_locked", `Account ${a.code} has posted lines in a closed month, so its statement mapping cannot change. Reopen that month first.`, 409);
+      }
+      a.statementRole = role;
+      a.isOci = oci;
+      // The demo statements read the finer kind, so keep it in step with the role the person chose.
+      const kind = role ? kindOfRole(role) : undefined;
+      if (kind) a.kind = kind;
+      return withDemoRole(a);
     }),
 
   /** GET /journal-entries?status&month&source */
@@ -80,9 +128,20 @@ export const mockLedgerApi = {
   /** POST /journal-entries/:id/reverse { reason } → reversing draft */
   reverse: (id: string, reason: string) => mock(() => reverseEntry(id, guard("finance.entry_create").employee.empId, reason)),
 
-  /** POST /journal-entries/:id/correction (spreadsheet edit of a posted row, M11) */
-  correction: (entryId: string, lineId: string, field: "description" | "debit" | "credit", value: string) =>
-    mock(() => correctionFor(entryId, lineId, field, value, guard("finance.entry_create").employee.empId)),
+  /**
+   * POST /journal-entries/:id/correction (spreadsheet edit of a posted row, M11): a reversing draft and a corrected draft in one step.
+   * `reason` is optional (the server makes one up); `submit` sends both for approval at once. The amount is in the entry currency.
+   */
+  correction: (entryId: string, lineId: string, field: "description" | "debit" | "credit", value: string, opts?: { reason?: string; submit?: boolean }) =>
+    mock(() => {
+      const me = guard("finance.entry_create").employee.empId;
+      const done = correctionFor(entryId, lineId, field, value, me, opts?.reason);
+      if (opts?.submit) {
+        submitEntry(done.reversal.id, me);
+        submitEntry(done.corrected.id, me);
+      }
+      return done;
+    }),
 
   /** GET /parties?kind */
   parties: (kind?: Party["kind"]) => mock(() => (guard(), partyBalances().filter((p) => !kind || p.kind === kind))),

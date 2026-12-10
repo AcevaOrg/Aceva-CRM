@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { OutboxEvent } from '@aceva/contracts';
+import type { NotificationType, OutboxEvent } from '@aceva/contracts';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 import { Mailer } from '../mail/mailer';
+import { NotificationPrefsService } from '../notifications/notification-prefs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PerformanceDirectory } from './performance-directory.service';
 import { disputeDecidedMail, disputeRaisedMail, draftsWaitingMail, releasedMail, type MailText } from './rules/auto-mail';
@@ -22,6 +23,8 @@ interface Person {
 interface Outgoing {
   to: Person;
   mail: MailText;
+  /** The notification type of this mail: the person's mail preferences are asked before a NON-essential one is sent (Module 12). */
+  type: NotificationType;
 }
 
 /**
@@ -43,6 +46,7 @@ export class PerformanceMail {
     private readonly prisma: PrismaService,
     private readonly mailer: Mailer,
     private readonly directory: PerformanceDirectory,
+    private readonly prefs: NotificationPrefsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -73,7 +77,7 @@ export class PerformanceMail {
     const out: Outgoing[] = [];
     for (const digest of digests) {
       const to = people.get(digest.reviewer);
-      if (to) out.push({ to, mail: draftsWaitingMail({ name: to.fullName, month: label, count: digest.count, link }) });
+      if (to) out.push({ to, type: 'approval_waiting', mail: draftsWaitingMail({ name: to.fullName, month: label, count: digest.count, link }) });
     }
     return this.deliver(out);
   }
@@ -89,7 +93,7 @@ export class PerformanceMail {
     const to = people.get(p.empId);
     if (!to) return;
     const by = p.releasedBy ? (people.get(p.releasedBy)?.fullName ?? p.releasedBy) : null;
-    await this.deliver([{ to, mail: releasedMail({ name: to.fullName, month: monthLabel(p.month), releasedBy: by, link: this.link(p.scorecardId) }) }]);
+    await this.deliver([{ to, type: 'scorecard_released', mail: releasedMail({ name: to.fullName, month: monthLabel(p.month), releasedBy: by, link: this.link(p.scorecardId) }) }]);
   }
 
   /** 'scorecard.dispute_raised': mail the DECIDER (event.payload.decider): "<name> disputes the rating of <task number>", with the reason and the link to the scorecard. */
@@ -101,7 +105,7 @@ export class PerformanceMail {
     const dispute = await this.prisma.ratingDispute.findUnique({ where: { id: p.disputeId }, select: { reason: true } });
     const employee = people.get(p.empId)?.fullName ?? p.empId;
     await this.deliver([
-      { to, mail: disputeRaisedMail({ name: to.fullName, employee, number: p.taskNumber, month: monthLabel(p.month), rating: p.ratingAtRaise, reason: dispute?.reason ?? null, link: this.link(p.scorecardId) }) },
+      { to, type: 'approval_waiting', mail: disputeRaisedMail({ name: to.fullName, employee, number: p.taskNumber, month: monthLabel(p.month), rating: p.ratingAtRaise, reason: dispute?.reason ?? null, link: this.link(p.scorecardId) }) },
     ]);
   }
 
@@ -116,6 +120,7 @@ export class PerformanceMail {
     await this.deliver([
       {
         to,
+        type: 'scorecard_released',
         mail: disputeDecidedMail({
           name: to.fullName,
           decidedBy,
@@ -147,12 +152,18 @@ export class PerformanceMail {
   private async deliver(out: Outgoing[]): Promise<number> {
     const failures: string[] = [];
     let sent = 0;
-    for (const { to, mail } of out) {
+    for (const { to, mail, type } of out) {
       if (to.left || !to.email) {
         this.logger.debug(`No mail to ${to.empId}: ${to.left ? 'has left' : 'no official address'}`);
         continue;
       }
       try {
+        // Module 12: a person who switched this kind of mail off, or a manager who reads the daily summary, gets no single mail for
+        // a non-essential notice (the bell notice is made by the reader m12-notifications either way). Approvals and security stay on.
+        if (!(await this.prefs.sendsNow(to.empId, type))) {
+          this.logger.debug(`No mail to ${to.empId}: ${type} is switched off or left to the daily summary`);
+          continue;
+        }
         await this.mailer.send({ to: to.email, subject: mail.subject, text: mail.text, html: mail.html });
         sent++;
       } catch (error) {

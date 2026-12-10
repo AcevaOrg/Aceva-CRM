@@ -6,11 +6,12 @@ import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { CryptoService } from '../auth/crypto.service';
 import { StepUpService } from '../auth/step-up.service';
-import { isUniqueViolation } from '../common/db-rules';
+import { dbRuleError, isUniqueViolation } from '../common/db-rules';
 import { dec, money, ZERO } from '../common/money';
 import { dayOf, dbDate } from '../common/pakistan-time';
 import type { Currency, FinanceProject, LedgerAccount, Party, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { roleAllowedForGroup, type StatementRole } from '../statements/rules/statement-roles';
 import { badRequest, conflict, forbidden, notFound } from './finance-errors';
 import type { SystemAccountRole } from './ledger-posting.port';
 import { LedgerQueryService, naturalSign } from './ledger-query.service';
@@ -60,18 +61,64 @@ export class MasterDataService {
       isOci: a.isOci,
       systemRole: a.systemRole,
       notes: a.notes,
+      statementRole: a.statementRole,
       active: !a.archivedAt,
       balance: money(b ? b.baseDebit.minus(b.baseCredit).times(sign) : 0),
       foreignBalance: a.currency === 'USD' ? money(b ? b.foreign.times(sign) : 0) : null,
     };
   }
 
+  /**
+   * Module 10 role rules shared by create and update: the role must fit the account's group (400 role_group_mismatch, the same table
+   * the database checks) and a bank account is cash (400 bank_role_must_be_cash). Empty ("not mapped yet") fits every group.
+   */
+  private assertRoleFits(group: AccountView['group'], role: StatementRole | null, isBank: boolean): void {
+    if (role !== null && !roleAllowedForGroup(role, group)) {
+      throw badRequest('role_group_mismatch', `The statement role ${role} does not fit an account in the ${group} group`);
+    }
+    if (isBank && role !== 'cash') throw badRequest('bank_role_must_be_cash', 'A bank account is cash: its statement role must be cash');
+  }
+
+  /** Other comprehensive income lives on equity accounts only (M10-D2). The database refuses the flag anywhere else. */
+  private assertOciFits(group: AccountView['group'], isOci: boolean | undefined): void {
+    if (isOci && group !== 'equity') throw badRequest('oci_equity_only', 'Other comprehensive income is only valid on an equity account');
+  }
+
+  /**
+   * True when the account has a posted line dated in a closed month. Its statement mapping (role, OCI flag, bank flag) is then locked:
+   * changing it would change the figures of a closed month and its snapshots. The same rule is a trigger on ledger_accounts
+   * (`mapping_locked`), which stays the backstop.
+   */
+  private async hasClosedMonthPostings(accountId: string): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<Array<{ locked: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1 FROM journal_lines l
+        JOIN journal_entries e ON e.id = l.entry_id
+        JOIN finance_periods p ON p.month = to_char(e.entry_date, 'YYYY-MM')
+        WHERE l.account_id = ${accountId}::uuid AND e.status = 'posted' AND p.status = 'closed'
+      ) AS locked`;
+    return rows[0]?.locked === true;
+  }
+
   async createAccount(
     actor: Actor,
-    dto: { code: string; name: string; group: AccountView['group']; parentId?: string; currency: Currency; requiresOwnerApproval?: boolean; isOci?: boolean; notes?: string },
+    dto: { code: string; name: string; group: AccountView['group']; parentId?: string; currency: Currency; requiresOwnerApproval?: boolean; isOci?: boolean; notes?: string; statementRole?: StatementRole | null },
     client: RequestInfo,
     bank?:{ bankName: string; accountNumber: string },
   ): Promise<AccountView> {
+    // Module 10: the statement role. Not sent: a bank account is cash, income is revenue, expense is expense, anything else stays empty
+    // for the accountant (design 3.2). A bank account is always cash, so an empty choice means cash there.
+    const statementRole: StatementRole | null = bank
+      ? (dto.statementRole ?? 'cash')
+      : dto.statementRole !== undefined
+        ? dto.statementRole
+        : dto.group === 'income'
+          ? 'revenue'
+          : dto.group === 'expense'
+            ? 'expense'
+            : null;
+    this.assertRoleFits(dto.group, statementRole, !!bank);
+    this.assertOciFits(dto.group, dto.isOci);
     // Share capital and loan entries are reported to the Owner (decision D26: the Director approves them, the Owner only views).
     // Equity accounts always carry the flag; nobody creates a capital-group account without it.
     const parent = dto.parentId ? await this.prisma.ledgerAccount.findUnique({ where: { id: dto.parentId }, include: { _count: { select: { lines: true } } } }) : null;
@@ -104,13 +151,21 @@ export class MasterDataService {
             requiresOwnerApproval: ownerFlag,
             isOci: dto.isOci ?? false,
             notes: dto.notes?.trim() || null,
+            statementRole,
             createdBy: actor.id,
             updatedBy: actor.id,
           },
         });
         if (bank) await this.writeBankDetails(tx, a.id, bank, actor.id);
         await this.audit.record(
-          { actorId: actor.id, action: bank ? 'finance.bank_account.created' : 'finance.account.created', targetType: 'ledger_account', targetId: a.code, details: { group: a.group, currency: a.currency, name: a.name }, ...client },
+          {
+            actorId: actor.id,
+            action: bank ? 'finance.bank_account.created' : 'finance.account.created',
+            targetType: 'ledger_account',
+            targetId: a.code,
+            details: { group: a.group, currency: a.currency, name: a.name, statementRole: a.statementRole },
+            ...client,
+          },
           tx,
         );
         return a;
@@ -118,11 +173,16 @@ export class MasterDataService {
       return this.accountView(created, false);
     } catch (error) {
       if (isUniqueViolation(error)) throw conflict('code_taken', `Account code ${dto.code} is already used`);
-      throw error;
+      throw dbRuleError(error) ?? error;
     }
   }
 
-  async updateAccount(actor: Actor, id: string, dto: { name?: string; archived?: boolean; requiresOwnerApproval?: boolean; isOci?: boolean; reason: string }, client: RequestInfo): Promise<AccountView> {
+  async updateAccount(
+    actor: Actor,
+    id: string,
+    dto: { name?: string; archived?: boolean; requiresOwnerApproval?: boolean; isOci?: boolean; statementRole?: StatementRole | null; reason: string },
+    client: RequestInfo,
+  ): Promise<AccountView> {
     const a = await this.prisma.ledgerAccount.findUnique({ where: { id } });
     if (!a) throw notFound('Account');
     if (dto.archived === true && !a.archivedAt) {
@@ -149,14 +209,31 @@ export class MasterDataService {
       changed.requiresOwnerApproval = dto.requiresOwnerApproval;
     }
     if (dto.isOci !== undefined && dto.isOci !== a.isOci) {
+      this.assertOciFits(a.group, dto.isOci);
       data.isOci = dto.isOci;
       changed.isOci = dto.isOci;
     }
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.ledgerAccount.update({ where: { id }, data });
-      await this.audit.record({ actorId: actor.id, action: 'finance.account.updated', targetType: 'ledger_account', targetId: a.code, reason: dto.reason, details: changed as Prisma.InputJsonValue, ...client }, tx);
-      return row;
-    });
+    // Module 10: the statement role. Finance may change it with a reason (logged); it must fit the group, and it is locked once the
+    // account has posted lines in a closed month (the database trigger says the same, after this check).
+    const roleChanges = dto.statementRole !== undefined && dto.statementRole !== a.statementRole;
+    if (roleChanges) {
+      this.assertRoleFits(a.group, dto.statementRole ?? null, a.isBank);
+      data.statementRole = dto.statementRole ?? null;
+      changed.statementRole = { from: a.statementRole, to: dto.statementRole ?? null };
+    }
+    if ((roleChanges || 'isOci' in changed) && (await this.hasClosedMonthPostings(id))) {
+      throw conflict('mapping_locked', `Account ${a.code} has posted lines in a closed month, so its statement mapping cannot change. Reopen that month first.`);
+    }
+    let updated: LedgerAccount;
+    try {
+      updated = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.ledgerAccount.update({ where: { id }, data });
+        await this.audit.record({ actorId: actor.id, action: 'finance.account.updated', targetType: 'ledger_account', targetId: a.code, reason: dto.reason, details: changed as Prisma.InputJsonValue, ...client }, tx);
+        return row;
+      });
+    } catch (error) {
+      throw dbRuleError(error) ?? error; // a trigger refusal that raced past the checks above (mapping_locked, owner_approval_inherited)
+    }
     const children = await this.prisma.ledgerAccount.count({ where: { parentId: id, archivedAt: null } });
     return this.accountView(updated, children > 0, (await this.ledger.balances({}, [id])).get(id));
   }

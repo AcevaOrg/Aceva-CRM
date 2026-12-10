@@ -6,6 +6,7 @@ import { BILLING_CONSUMER } from '../src/billing/billing-events.consumer';
 import { addDays, dayOf, pkDate } from '../src/common/pakistan-time';
 import { OutboxConsumerRunner } from '../src/events/outbox-consumer-runner.service';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { LedgerQueryService } from '../src/finance/ledger-query.service';
 import { JobRunner } from '../src/jobs/job-runner.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { collectedValue } from '../src/sales/sales-commission.service';
@@ -275,5 +276,52 @@ describe('the daily billing run with a rule that cannot be billed', () => {
     await prisma.party.update({ where: { id: gone }, data: { archivedAt: null } });
     expect(await daily.run(today)).toMatchObject({ recurringDrafts: 1, failures: 0 });
     expect(await billed(bad)).toBe(2);
+  });
+});
+
+describe('a report "as at" a past day, with a receipt that was reversed later', () => {
+  it('shows the invoice paid on that day and open from the day of the reversal, in step with the ledger', async () => {
+    const [issueDay, payDay, between] = [addDays(today, -10), addDays(today, -6), addDays(today, -3)];
+    const client = await party('client', 'Later Bounce Co');
+    const draft = (
+      await fin()
+        .post(`${API}/billing/invoices`)
+        .send({ requestKey: randomUUID(), partyId: client, issueDate: issueDay, termsDays: 30, currency: 'PKR', lines: [{ description: 'Support', quantity: '1', unitPrice: '4000.00' }] })
+        .expect(201)
+    ).body;
+    const id = draft.invoice.id as string;
+    await approve((await fin().post(`${API}/billing/invoices/${id}/issue`).send({ issueDate: issueDay }).expect(200)).body.invoice.entryId);
+    const requestKey = randomUUID();
+    await fin().post(`${API}/billing/invoices/${id}/payments`).send({ requestKey, bankAccountId: acc['1100'], date: payDay, amount: '4000.00', method: 'cheque' }).expect(201);
+    const receipt = (await prisma.payment.findUniqueOrThrow({ where: { requestKey } })).journalEntryId!;
+    await approve(receipt);
+    const reversal = await reverse(receipt); // the reversing entry is dated today
+    await submit(reversal);
+    await approve(reversal);
+
+    const agingItem = async (day: string) => ((await fin().get(`${API}/ledger/reports/ar-aging?date=${day}`).expect(200)).body.items as Array<{ id: string }>).find((i) => i.id === id);
+    /** What the ledger itself says this client owes at the end of a day. */
+    const receivable = async (day: string) => {
+      const r = await prisma.journalLine.aggregate({
+        where: { partyId: client, account: { systemRole: 'accounts_receivable' }, entry: { status: 'posted', entryDate: { lte: new Date(`${day}T00:00:00.000Z`) } } },
+        _sum: { baseDebit: true, baseCredit: true },
+      });
+      return (Number(r._sum.baseDebit ?? 0) - Number(r._sum.baseCredit ?? 0)).toFixed(2);
+    };
+    expect(await agingItem(addDays(today, -8))).toMatchObject({ open: '4000.00' }); // issued, not paid yet
+    expect(await receivable(addDays(today, -8))).toBe('4000.00');
+    expect(await agingItem(between)).toBeUndefined(); // paid on that day: the reversal is dated later
+    expect(await receivable(between)).toBe('0.00');
+    expect(await agingItem(today)).toMatchObject({ open: '4000.00' }); // taken back today
+    expect(await receivable(today)).toBe('4000.00');
+
+    const totals = async (asOf?: string) => {
+      const row = (await t.app.get(LedgerQueryService).allocationTotals('invoice', [id], undefined, asOf)).get(id)!;
+      return [row.paid.toFixed(2), row.committed.toFixed(2)];
+    };
+    expect(await totals(between)).toEqual(['4000.00', '0.00']); // "committed" is always today's: the amount is free again
+    expect(await totals(today)).toEqual(['0.00', '0.00']);
+    expect(await totals()).toEqual(['0.00', '0.00']);
+    expect((await detail(id)).invoice).toMatchObject({ paid: '0.00', balance: '4000.00' });
   });
 });

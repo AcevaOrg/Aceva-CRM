@@ -8,6 +8,8 @@ export class ApiError extends Error {
     message: string,
     public status = 400,
     public details?: Record<string, string[]>,
+    /** Live mode: the whole JSON body of the server's error (for extra fields such as `total`, or the `errors` list of an import). */
+    public body?: unknown,
   ) {
     super(message);
   }

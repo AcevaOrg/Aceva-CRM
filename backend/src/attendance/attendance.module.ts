@@ -30,6 +30,6 @@ import { WorkCalendarService } from './work-calendar.service';
     AttendanceSettingsService,
     { provide: AttendancePayrollPort, useClass: AttendancePayrollAdapter },
   ],
-  exports: [AttendancePayrollPort, WorkCalendarService],
+  exports: [AttendancePayrollPort, WorkCalendarService, AttendanceService, LeaveService, CorrectionsService],
 })
 export class AttendanceModule {}

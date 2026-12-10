@@ -23,6 +23,7 @@ import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
+import { escapeHtml } from '../common/text-safety';
 import { ENV } from '../config/config.module';
 import { twoFactorOn, type Env } from '../config/env';
 import { OutboxService } from '../events/outbox.service';
@@ -890,8 +891,4 @@ export class AuthService {
     ];
     return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
   }
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

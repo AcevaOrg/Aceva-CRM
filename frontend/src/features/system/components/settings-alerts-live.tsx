@@ -1,14 +1,13 @@
 "use client";
 /**
- * Alert rules in LIVE mode (m4), read from and saved to the server (GET/PUT /settings/modules/alert_rules). When a rule
+ * Alert rules in LIVE mode (m12e), read from and saved to the server (GET/PATCH /settings/alert-rules). When a rule
  * matches, the server records a security alert and emails the Director and the CTO. Only the Director changes the rules,
- * with a reason and the password again.
+ * with a reason and the password again, and the CEO / Founder / Owner and the CTO are told about every change.
  */
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RotateCcw, Save } from "lucide-react";
-import type { ModuleSettingsView } from "@aceva/contracts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Switch } from "@/components/ui/controls";
@@ -16,14 +15,16 @@ import { Skeleton } from "@/components/ui/misc";
 import { TimeField } from "@/components/ui/time-field";
 import { useReason, useStepUp } from "@/components/shared/dialogs";
 import { ErrorState } from "@/components/shared/states";
-import { http } from "@/lib/api/http";
+import { ApiError } from "@/lib/api/mock";
 import { useCan } from "@/lib/auth/viewer";
 import { formatDateTime } from "@/lib/dates";
+import { settingsApi } from "../api";
+import { systemKeys } from "../hooks";
+import type { SettingsRecord } from "../types";
 import { NumberInput } from "./settings-kit";
 import { SettingRow } from "./settings-sections-work";
 
-const KEY = ["m4-alert-rules"] as const;
-const PATH = "/settings/modules/alert_rules";
+const KEY = [...systemKeys.all, "alert-rules-form"] as const;
 
 type Rules = {
   newDevice: boolean;
@@ -37,18 +38,18 @@ type Rules = {
 };
 
 export function LiveAlertRulesSection() {
-  const q = useQuery({ queryKey: KEY, queryFn: () => http.get<ModuleSettingsView>(PATH) });
+  const q = useQuery({ queryKey: KEY, queryFn: () => settingsApi.get("alert-rules") });
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <Skeleton className="h-96 rounded-xl" />;
-  return <AlertsForm key={q.data.version} view={q.data} />;
+  return <AlertsForm key={q.data.version ?? "never-saved"} view={q.data} />;
 }
 
-function AlertsForm({ view }: { view: ModuleSettingsView }) {
+function AlertsForm({ view }: { view: SettingsRecord }) {
   const can = useCan("settings.manage");
   const qc = useQueryClient();
   const askReason = useReason();
   const stepUp = useStepUp();
-  const saved = view.value as unknown as Rules;
+  const saved = view.values as unknown as Rules;
   const [rules, setRules] = React.useState(saved);
   const [busy, setBusy] = React.useState(false);
   const set = (patch: Partial<Rules>) => setRules((r) => ({ ...r, ...patch }));
@@ -62,11 +63,17 @@ function AlertsForm({ view }: { view: ModuleSettingsView }) {
     if (!(await stepUp({ action: "Change the alert rules" }))) return;
     setBusy(true);
     try {
-      await http.put<ModuleSettingsView>(PATH, { value: rules, version: view.version, reason });
-      toast.success("Alert rules saved", { description: "Logged in the audit trail." });
-      await qc.invalidateQueries({ queryKey: KEY });
+      // Only what changed is sent; the server keeps the rest.
+      const changes = Object.fromEntries(Object.entries(rules).filter(([key, value]) => saved[key as keyof Rules] !== value));
+      await settingsApi.save("alert-rules", changes, reason, view.version);
+      toast.success("Alert rules saved", { description: "Logged. The CEO / Founder / Owner and the CTO are told." });
+      await qc.invalidateQueries({ queryKey: systemKeys.all });
     } catch (e) {
-      toast.error((e as Error).message);
+      if (e instanceof ApiError && e.code === "version_conflict") {
+        // Someone saved after this window was opened: show theirs, so the next save starts from it.
+        toast.error("Someone else changed this setting", { duration: 15_000, description: "The latest values are loaded now. Check them, then make your change again." });
+        await qc.invalidateQueries({ queryKey: systemKeys.all });
+      } else toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -103,7 +110,7 @@ function AlertsForm({ view }: { view: ModuleSettingsView }) {
       </CardContent>
       <CardFooter className="flex-wrap justify-between gap-3">
         <span className={problem ? "text-[12.5px] text-danger" : "text-[12px] text-muted-foreground"}>
-          {problem ?? (view.updatedAt ? `Last changed ${formatDateTime(view.updatedAt)}${view.updatedByEmpId ? ` by ${view.updatedByEmpId}` : ""}` : "These are the standard rules. Never changed.")}
+          {problem ?? (view.updatedAt && !view.isDefault ? `Last changed ${formatDateTime(view.updatedAt)}${view.updatedBy ? ` by ${view.updatedBy}` : ""}` : "These are the standard rules. Never changed.")}
         </span>
         {can && (
           <span className="flex gap-2">

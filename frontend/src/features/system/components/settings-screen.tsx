@@ -8,14 +8,23 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { isLive } from "@/lib/api/http";
 import { useViewer } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
-import { canViewSection, SECTIONS, sectionMeta } from "../logic";
+import { live12 } from "../live";
+import { isStoredSettingsSection } from "../live-map";
+import { canViewSection, SECTIONS, sectionMeta, type SectionMeta } from "../logic";
 import type { SettingsSectionKey } from "../types";
-import { ProtectedBadge, useSectionAccess } from "./settings-kit";
+import { BackupsSection } from "./settings-backups";
+import { ProtectedBadge, RecentChanges, useSectionAccess } from "./settings-kit";
 import {
-  AlertRulesSection, ApprovalLimitsSection, BackupsSection, ChartOfAccountsLink, CurrenciesSection, FinanceYearSection, RetentionSection,
+  AlertRulesSection, ApprovalLimitsSection, ChartOfAccountsLink, CurrenciesSection, FinanceYearSection, RetentionSection,
   SalesRulesSection, SalesToolsLink, SecuritySection, TaxSlabsSection,
 } from "./settings-sections-control";
 import { CompanySection, HolidaysSection, LeaveTypesSection, ScheduleSection, ScoreWeightsSection, TaskSizesSection } from "./settings-sections-work";
+
+/** Sections with no change history on the server. */
+const NO_HISTORY: SettingsSectionKey[] = ["security", "sales", "sales-tools"];
+
+/** A star = the Director only, with "confirm again". Live, the password and session rules are read only for everybody, so no star. */
+const isStarred = (s: SectionMeta) => !!s.protected && !(live12("e") && s.key === "security");
 
 const PANELS: Record<SettingsSectionKey, React.ComponentType> = {
   company: CompanySection,
@@ -56,18 +65,20 @@ function SettingsInner() {
   const access = useSectionAccess(section);
   const Panel = PANELS[section];
   // Sections without a "the Director changes this" form explain themselves: links, live exchange rates (Finance adds
-  // them), the fixed sign-in rules, retention (the Director or the CTO) and backups.
+  // them), the fixed sign-in rules and backups.
   const noForm =
     section === "chart-of-accounts" ||
     section === "sales-tools" ||
     section === "backups" ||
     (section === "currencies" && isLive("m9")) ||
-    (section === "security" && isLive("m2")) ||
-    (section === "retention" && isLive("m14"));
+    (section === "security" && isLive("m2"));
+  // With m12e live, the server's history (who, when, why, old and new) is shown under every section whose own form does
+  // not show it already. Alert rules has its own live form, so it needs the list here too.
+  const showHistory = live12("e") && (!isStoredSettingsSection(section) || section === "alert-rules") && !NO_HISTORY.includes(section);
 
   return (
     <>
-      <PageHeader title="Settings" description="Company rules every module reads. Each change asks for a reason and is saved in the audit log." />
+      <PageHeader title="Settings" description="Company rules every module reads. Changes are saved in the audit log." />
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <div className="lg:hidden">
           <NativeSelect value={section} onChange={(e) => setSection(e.target.value)} aria-label="Settings section">
@@ -76,7 +87,7 @@ function SettingsInner() {
                 {visible.filter((s) => s.group === g).map((s) => (
                   <option key={s.key} value={s.key}>
                     {s.label}
-                    {s.protected ? " ★" : ""}
+                    {isStarred(s) ? " ★" : ""}
                   </option>
                 ))}
               </optgroup>
@@ -102,7 +113,7 @@ function SettingsInner() {
                           )}
                         >
                           <span className="truncate">{s.label}</span>
-                          {s.protected && <Star className="size-3 shrink-0 fill-warning text-warning" aria-label="Director only, with step-up" />}
+                          {isStarred(s) && <Star className="size-3 shrink-0 fill-warning text-warning" aria-label="Director only, with step-up" />}
                         </button>
                       </li>
                     );
@@ -122,7 +133,7 @@ function SettingsInner() {
               </h2>
               <p className="mt-1 max-w-2xl text-[13px] text-muted-foreground">{meta.description}</p>
             </div>
-            {meta.protected && !noForm && <ProtectedBadge />}
+            {isStarred(meta) && !noForm && <ProtectedBadge />}
           </div>
           {!noForm && access.reason && (
             <p className="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[12.5px]">
@@ -130,13 +141,14 @@ function SettingsInner() {
               {access.reason}
             </p>
           )}
-          {!noForm && access.canEdit && meta.protected && (
+          {!noForm && access.canEdit && isStarred(meta) && (
             <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/12 px-3 py-2 text-[12.5px]">
               <Star className="mt-0.5 size-4 shrink-0 fill-warning text-warning" />
               Saving asks for a reason and then your password again.
             </p>
           )}
           <Panel key={section} />
+          {showHistory && <RecentChanges key={`history-${section}`} section={section} />}
         </section>
       </div>
     </>

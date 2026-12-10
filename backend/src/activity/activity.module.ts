@@ -1,8 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
-import { ModuleSettingsService } from '../settings/module-settings.service';
 import { ActionRecorderInterceptor } from './action-recorder.interceptor';
-import { ActivityAlertsService, ALERT_SETTINGS_MODULE } from './activity-alerts.service';
+import { ActivityAlertsService } from './activity-alerts.service';
 import { ActivityClockGate } from './activity-clock-gate.service';
 import { ActivityConsumers } from './activity-consumers.service';
 import { ActivityControlsService } from './activity-controls.service';
@@ -11,7 +10,6 @@ import { ActivityRecorder } from './activity-recorder.service';
 import { ActivityService } from './activity.service';
 import { ActivitySummaryHooks, ActivitySummaryService } from './activity-summary.service';
 import { BlockedAttemptFilter } from './blocked-attempt.filter';
-import { ALERT_RULE_DEFAULTS, alertRuleSettingsSchema } from './rules/alert-rules';
 
 /**
  * Module 4: employee activity tracking (plan section 8). See docs/M4-ACCEPTANCE.md.
@@ -36,12 +34,6 @@ import { ALERT_RULE_DEFAULTS, alertRuleSettingsSchema } from './rules/alert-rule
     { provide: APP_INTERCEPTOR, useClass: ActionRecorderInterceptor },
     { provide: APP_FILTER, useClass: BlockedAttemptFilter },
   ],
-  exports: [ActivityRecorder, ActivitySummaryHooks],
+  exports: [ActivityRecorder, ActivitySummaryHooks, ActivityService, ActivityAlertsService],
 })
-export class ActivityModule {
-  constructor(settings: ModuleSettingsService) {
-    // Settings > Alert rules: the Owner, the Director and the CTO see them; only the Director changes them, confirming
-    // the password again (switching an alert off is a security change).
-    settings.register({ module: ALERT_SETTINGS_MODULE, schema: alertRuleSettingsSchema.strict(), defaults: { ...ALERT_RULE_DEFAULTS }, managePermission: 'settings.manage', stepUp: true });
-  }
-}
+export class ActivityModule {}

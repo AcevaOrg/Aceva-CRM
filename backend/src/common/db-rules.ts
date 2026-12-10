@@ -11,6 +11,15 @@ const RULES: Array<{ marker: string; code: string; status: 400 | 403 | 409; mess
   { marker: '(owner_only)', code: 'owner_only', status: 403, message: 'Only the Owner may do this' },
   { marker: '(period_locked)', code: 'period_locked', status: 409, message: 'This month is locked for payroll' },
   { marker: '(period_closed)', code: 'period_closed', status: 409, message: 'This month is closed' },
+  // Module 10 (migration 20261218100000_m10_statements): the statement mapping lock and the snapshot and final-statement triggers.
+  { marker: '(mapping_locked)', code: 'mapping_locked', status: 409, message: 'This account has posted lines in a closed month, so its statement mapping cannot change' },
+  { marker: '(period_not_closed)', code: 'period_not_closed', status: 409, message: 'Every month of the statement must be closed first' },
+  { marker: '(checks_failed)', code: 'checks_failed', status: 409, message: 'A statement with a failing check cannot be marked final' },
+  // Module 11 (migration 20261218110000_m11_spreadsheet): a corrected copy cannot be posted before the reversal of its original is posted.
+  { marker: '(correction_needs_reversal)', code: 'correction_needs_reversal', status: 409, message: 'Approve the reversal of the original entry first; only then can the corrected copy be approved' },
+  // A REPEATABLE READ transaction (the statement snapshot and mark-final) that meets a row changed after it began: PostgreSQL 40001, Prisma P2034.
+  { marker: 'could not serialize access', code: 'try_again', status: 409, message: 'The books changed while this was being prepared. Try again.' },
+  { marker: 'write conflict or a deadlock', code: 'try_again', status: 409, message: 'The books changed while this was being prepared. Try again.' },
   { marker: '(unbalanced_entry)', code: 'unbalanced_entry', status: 400, message: 'Total debits must equal total credits' },
   { marker: 'can never be edited', code: 'entry_immutable', status: 409, message: 'A posted entry can never be edited; reverse it instead' },
   { marker: 'waiting for approval cannot be edited', code: 'invalid_transition', status: 409, message: 'An entry waiting for approval cannot be edited' },
@@ -49,6 +58,12 @@ export function dbRuleError(error: unknown): HttpException | null {
 export function isUniqueViolation(error: unknown): boolean {
   const text = messagesOf(error);
   return (error as { code?: string })?.code === 'P2002' || text.includes('Unique constraint') || text.includes('duplicate key value');
+}
+
+/** True when a REPEATABLE READ transaction was refused because a row changed after it began (PostgreSQL 40001, Prisma P2034): safe to run again. */
+export function isSerializationFailure(error: unknown): boolean {
+  const text = messagesOf(error);
+  return (error as { code?: string })?.code === 'P2034' || text.includes('could not serialize access') || text.includes('write conflict or a deadlock');
 }
 
 /** Runs `fn`; a database rule refusal becomes the matching API error. */

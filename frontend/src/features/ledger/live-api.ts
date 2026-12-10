@@ -6,7 +6,7 @@
  */
 import type {
   AccountView, BankAccountView, BillView, EntryView, ExchangeRateView, InvoiceView, Page, PartyView, PaymentView, PeriodView,
-  FinanceProjectView, ReconciliationView, RevaluationPreviewView, StatementImportResult, StatementLineView,
+  FinanceProjectView, FinancialStatementRole, ReconciliationView, RevaluationPreviewView, SheetCorrectionResultView, StatementImportResult, StatementLineView,
 } from "@aceva/contracts";
 import { http } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
@@ -61,6 +61,9 @@ function mapAccount(a: AccountView, bank?: BankAccountView): Account {
     active: a.active,
     balance: PKR(a.balance),
     foreignBalance: a.foreignBalance ? { amount: a.foreignBalance, currency: "USD" } : undefined,
+    // Module 10: null = "not mapped yet" (the statements warn about it); the server always sends the field.
+    statementRole: a.statementRole,
+    isOci: a.isOci,
   };
 }
 
@@ -124,6 +127,7 @@ export function mapEntry(e: EntryView): JournalEntry {
     chain: chainOf(e),
     reversalOf: e.reversalOfId ?? undefined,
     reversedBy: e.reversedById ?? undefined,
+    correctedBy: e.correctedByNumber ?? undefined,
     attachments: e.receipts.map((r) => ({ id: r.id, fileName: r.fileName, sizeBytes: r.sizeBytes, mimeType: r.mimeType, uploadedAt: r.uploadedAt, uploadedBy: "" })),
     history: e.events.map((ev) => ({ at: ev.at, by: ev.byEmpId ?? "system", action: EVENT_ACTION[ev.action] ?? "edited", note: ev.note ?? undefined })),
     rejectionNote: e.rejectedReason ?? undefined,
@@ -270,8 +274,8 @@ export const liveLedgerApi: Api & {
     return accounts.map((a) => mapAccount(a, byId.get(a.id)));
   },
 
-  /** POST /accounts */
-  createAccount: async (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency; notes?: string }) =>
+  /** POST /accounts (Module 10: with the statement role and the OCI flag; the server answers 400 role_group_mismatch or oci_equity_only) */
+  createAccount: async (input: { code: string; name: string; group: AccountGroup; parentId?: string; currency: Currency; notes?: string; statementRole?: FinancialStatementRole | null; isOci?: boolean }) =>
     mapAccount(await http.post<AccountView>("/accounts", { ...input, notes: input.notes?.trim() || undefined })),
 
   /** POST /bank-accounts */
@@ -280,6 +284,11 @@ export const liveLedgerApi: Api & {
 
   /** PUT /accounts/:id/notes { notes } (also for a bank account: its note is the ledger account's note); blank clears it */
   saveAccountNotes: async (accountId: string, notes: string) => mapAccount(await http.put<AccountView>(`/accounts/${accountId}/notes`, { notes: notes.trim() })),
+
+  /** PATCH /accounts/:id { statementRole, isOci, reason } (400 role_group_mismatch, bank_role_must_be_cash, oci_equity_only; 409 mapping_locked) */
+  updateAccount: async (id: string, input: { statementRole?: FinancialStatementRole | null; isOci?: boolean; reason: string }) =>
+    mapAccount(await http.patch<AccountView>(`/accounts/${id}`, input)),
+
 
   /** GET /journal-entries?status&month&source */
   entries: (params: EntryListParams = {}) => allEntries({ status: params.status, month: params.month, source: params.source }),
@@ -324,35 +333,20 @@ export const liveLedgerApi: Api & {
   /** POST /journal-entries/:id/reverse { reason } → reversing draft */
   reverse: async (id: string, reason: string) => mapEntry(await http.post<EntryView>(`/journal-entries/${id}/reverse`, { reason })),
 
-  /** Spreadsheet correction (M11): a reversing draft plus a corrected draft, both for normal approval. */
-  correction: async (entryId: string, lineId: string, field: "description" | "debit" | "credit", value: string) => {
-    const original = await http.get<EntryView>(`/journal-entries/${entryId}`);
-    const reversal = mapEntry(await http.post<EntryView>(`/journal-entries/${entryId}/reverse`, { reason: `Correcting the ${field} of a line` }));
-    const lines = original.lines.map((l) => ({ ...l }));
-    const changed = lines.find((l) => l.id === lineId);
-    if (!changed) throw new ApiError("not_found", "Line not found", 404);
-    if (field === "description") changed.description = value;
-    else {
-      changed[field] = Number(value).toFixed(2);
-      changed[field === "debit" ? "credit" : "debit"] = "0.00";
-      if (lines.length === 2) {
-        const other = lines.find((l) => l.id !== lineId)!;
-        other.debit = field === "credit" ? changed.credit : "0.00";
-        other.credit = field === "debit" ? changed.debit : "0.00";
-      }
-    }
-    const corrected = mapEntry(
-      await http.post<EntryView>("/journal-entries", {
-        date: original.date,
-        description: `Corrected copy of ${original.number}`,
-        notes: original.notes ?? undefined,
-        currency: original.currency,
-        exchangeRate: original.currency === "USD" ? original.exchangeRate : undefined,
-        projectId: original.projectId ?? undefined,
-        lines: lines.map((l) => ({ accountId: l.accountId, description: l.description ?? undefined, ...(positive(l.debit) ? { debit: l.debit } : { credit: l.credit }), partyId: l.partyId ?? undefined, empId: l.empId ?? undefined })),
-      }),
-    );
-    return { reversal, corrected };
+  /**
+   * POST /journal-entries/:id/correction { reason?, submit, edits: [{ lineId, description | debit | credit }] } (Module 11): ONE call and one
+   * transaction on the server makes the reversing draft and the corrected copy (dated today, linked to the original), and with `submit`
+   * sends both for approval. The amount is in the ENTRY currency (USD for a USD row). The server answers 409 for a row that is not
+   * correctable (made by the system, already reversed or corrected, closed month); its sentence is shown as it is.
+   */
+  correction: async (entryId: string, lineId: string, field: "description" | "debit" | "credit", value: string, opts?: { reason?: string; submit?: boolean }) => {
+    const reason = opts?.reason?.trim();
+    const r = await http.post<SheetCorrectionResultView>(`/journal-entries/${entryId}/correction`, {
+      ...(reason ? { reason } : {}),
+      submit: !!opts?.submit,
+      edits: [{ lineId, [field]: value }],
+    });
+    return { reversal: mapEntry(r.reversal), corrected: mapEntry(r.corrected) };
   },
 
   /** GET /parties?kind */

@@ -110,9 +110,6 @@ export async function connectedDatabase(prisma: PrismaClient): Promise<string> {
   return rows[0].name;
 }
 
-/** The first Owner and the first Director must have addresses on the company domain. */
-const COMPANY_EMAIL_DOMAIN = '@acevatech.com';
-
 /** The same rule as StructureService: an office code is made from its name. */
 const officeCode = (name: string) =>
   `off-${name
@@ -128,7 +125,10 @@ interface CheckedPerson {
   joiningDate: string;
 }
 
-/** The same name and email rules as the joining workflow in the application. */
+/** The first Owner and Director must use company addresses (the setup guide); employees added later may use personal ones. */
+const COMPANY_EMAIL_DOMAIN = '@acevatech.com';
+
+/** The same name and email rules as the joining workflow in the application, plus the company address above. */
 function checkPerson(who: 'owner' | 'director', p: BootstrapPerson): CheckedPerson {
   const problem = (what: string, message: string) => new BootstrapRefused(`The ${who}'s ${what} is not accepted: ${message}`);
   const name = createEmployeeRequestSchema.shape.name.safeParse(p.name);
@@ -308,8 +308,9 @@ async function loadAccessData(tx: Prisma.TransactionClient) {
 }
 
 /**
- * The starting chart of accounts with its system roles. Every name is marked "(accountant to confirm)". The bank accounts
- * of the development chart are left out: real ones are added in the application with their bank name and number. Equity
+ * The starting chart of accounts with its system roles and statement roles (Module 10: what each account is in the financial
+ * statements; the migration fills accounts that exist already, so a chart loaded afterwards has to say it itself). Every name is
+ * marked "(accountant to confirm)". The bank accounts of the development chart are left out: real ones are added in the application with their bank name and number. Equity
  * accounts are always reported to the Owner, as the application requires for every account added to that group.
  */
 async function loadChart(tx: Prisma.TransactionClient, record: (entry: Omit<AuditEntry, 'actorId' | 'reason'>) => Promise<void>): Promise<number> {
@@ -324,13 +325,14 @@ async function loadChart(tx: Prisma.TransactionClient, record: (entry: Omit<Audi
         currency: a.currency ?? 'PKR',
         requiresOwnerApproval: a.group === 'equity' || (a.requiresOwnerApproval ?? false),
         systemRole: a.systemRole ?? null,
+        statementRole: a.statementRole,
       },
     });
     await record({
       action: 'finance.account.created',
       targetType: 'ledger_account',
       targetId: a.code,
-      details: { group: a.group, currency: a.currency ?? 'PKR', name, systemRole: a.systemRole ?? null },
+      details: { group: a.group, currency: a.currency ?? 'PKR', name, systemRole: a.systemRole ?? null, statementRole: a.statementRole },
     });
   }
   return chart.length;

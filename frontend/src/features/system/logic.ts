@@ -2,7 +2,7 @@
  * Pure helpers for Module 12: audit hash chain, value diffs, settings catalogue, labels.
  */
 import type { Permission } from "@/lib/auth/permissions";
-import type { AuditAction, AuditChange, NotificationType, SettingsSectionKey, SettingsValues } from "./types";
+import type { AuditAction, AuditChange, AuditFailureReason, NotificationType, SettingsSectionKey, SettingsValues } from "./types";
 
 /* ---------------- Hash chain (plan §16) ---------------- */
 
@@ -71,10 +71,10 @@ export const SECTIONS: SectionMeta[] = [
   { key: "chart-of-accounts", label: "Chart of accounts", group: "Finance", description: "Accounts are managed in the ledger.", viewPermission: "finance.view" },
   { key: "tax-slabs", label: "Tax slabs", group: "Finance", description: "Yearly salary income tax slabs used by payroll.", viewPermission: ["payroll.view", "finance.view"] },
   { key: "security", label: "Password and session rules", group: "Security and records", description: "Password length, account lock and automatic sign-out.", protected: true },
-  { key: "alert-rules", label: "Alert rules", group: "Security and records", description: "When the system warns you about sign-ins and sensitive data." },
-  { key: "retention", label: "Data retention", group: "Security and records", description: "How long records are kept before they are archived or removed." },
-  { key: "backups", label: "Backups", group: "Security and records", description: "Copies of your data, in case something goes wrong." },
-  { key: "sales", label: "Sales targets and rules", group: "Sales", description: "Default daily targets, deal stages, lost reasons and commission. Set by the Director (sales manager).", viewPermission: "sales.targets" },
+  { key: "alert-rules", label: "Alert rules", group: "Security and records", description: "When the system warns you about sign-ins and sensitive data. The CEO / Founder / Owner and the CTO are told about every change.", protected: true },
+  { key: "retention", label: "Data retention", group: "Security and records", description: "How long records must be kept, and how long messages and files are kept." },
+  { key: "backups", label: "Backups", group: "Security and records", description: "Nightly encrypted backups and monthly restore tests." },
+  { key: "sales", label: "Sales targets and rules", group: "Sales", description: "Default daily targets, deal stages, lost reasons and commission. Set by the Director (sales manager).", viewPermission: ["sales.targets", "sales.all"] },
   { key: "sales-tools", label: "Sales tools", group: "Sales", description: "Apollo, MillionVerifier and outreach mailboxes are connected in Integrations.", viewPermission: "integrations.view" },
 ];
 
@@ -102,17 +102,27 @@ export const AUDIT_ACTION_LABEL: Record<AuditAction, string> = {
   close: "Closed",
   reopen: "Reopened",
   reveal: "Sensitive view",
+  denied: "Blocked",
 };
 
 export const AUDIT_MODULES = [
-  "Access", "People", "Tasks", "Performance", "Attendance", "Payroll", "Ledger", "Statements", "Billing", "Sales", "Integrations", "Settings",
+  "Access", "People", "Tasks", "Performance", "Attendance", "Payroll", "Ledger", "Statements", "Billing", "Sales", "Integrations", "Settings", "Other",
 ];
+
+/** What each reason of a failed integrity check means, in words. */
+export const AUDIT_FAILURE_LABEL: Record<AuditFailureReason, string> = {
+  hash_mismatch: "A row's fingerprint no longer matches its content: it was changed directly in the database.",
+  prev_hash_mismatch: "A row no longer links to the row before it: rows were changed or replaced directly in the database.",
+  gap: "A row is missing from the middle of the chain: it was removed directly in the database.",
+  truncated: "The log is shorter than the last good copy: rows were removed from the end.",
+  anchor_mismatch: "The log no longer matches the copy of its newest fingerprint kept outside it: it was rewritten.",
+};
 
 export const NOTIFICATION_LABEL: Record<NotificationType, string> = {
   task_assigned: "Task assigned to me",
   task_due_soon: "Task due soon",
   task_overdue: "Task overdue",
-  task_reviewed: "Task reviewed",
+  task_reviewed: "Task reviewed or updated",
   extension_requested: "Extension asked",
   extension_answered: "Extension answered",
   leave_requested: "Leave asked",
@@ -121,11 +131,13 @@ export const NOTIFICATION_LABEL: Record<NotificationType, string> = {
   approval_waiting: "Approval waiting",
   payroll_ready: "Payroll ready",
   payslip_available: "Payslip available",
-  scorecard_released: "Scorecard released",
+  scorecard_released: "Scorecard released or updated",
   security_alert: "Security alert",
   sales_reply: "New sales reply",
   sales_follow_up: "Sales follow-up due",
   sales_tool_problem: "Sales tool problem",
+  sales_daily_report: "Daily sales report",
+  sales_proof_requested: "Proof of a sales day asked",
   sales_commission_decided: "Commission decision",
   message_mention: "Mention in messages",
   announcement: "Announcement",
@@ -138,4 +150,5 @@ export const NOTIFICATION_LABEL: Record<NotificationType, string> = {
   message_reply: "Reply to my message",
   meeting_invited: "Meeting invitation",
   meeting_cancelled: "Meeting cancelled",
+  daily_summary: "Daily summary",
 };

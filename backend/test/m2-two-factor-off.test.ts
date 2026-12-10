@@ -65,6 +65,13 @@ describe('sign-in with authenticator codes switched off', () => {
     expect(setup.body.code).toBe('two_factor_off');
   });
 
+  it('the settings screen says two-step login is switched off here, not that it is required', async () => {
+    const person = await t.signIn(DIRECTOR);
+    const view = await person.get('/api/v1/settings/security').expect(200);
+    expect(view.body.values.twoFactor).toMatch(/^SWITCHED OFF on this server \(TWO_FACTOR=off\)/);
+    expect(view.body.values.twoFactor).not.toMatch(/Required for/);
+  });
+
   it('still locks the account after five wrong passwords', async () => {
     let last = '';
     for (let i = 0; i < 5; i++) last = (await login('not-the-password!').expect(200)).body.status;

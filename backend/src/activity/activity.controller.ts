@@ -91,7 +91,7 @@ export class ActivityController {
   @Authenticated()
   @NotRecorded()
   @HttpCode(200)
-  @ApiOperation({ summary: 'Record an export the screen made (Excel/PDF): rows, format, module. Large exports of finance or employee data raise an alert (one per person, kind of data and hour). At most 10 a minute per session and 20 per person are recorded; more answer recorded: false.' })
+  @ApiOperation({ summary: 'Record an export the screen made (Excel/PDF): rows, format, module. Large exports of employee data raise an alert (one per person, kind of data and hour). At most 10 a minute per session and 20 per person are recorded; more answer recorded: false. Finance, statement, spreadsheet, ledger, payroll and audit data is refused with 403 export_not_recordable: the server records those exports itself when it builds the file.' })
   logExport(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Body() body: ExportLogDto, @Req() request: Request) {
     return this.activity.logExport(actor, sessionId, body, signalInfo(request));
   }

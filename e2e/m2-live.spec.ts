@@ -11,7 +11,8 @@ import { stepUpApi } from './live-screen';
 /** The error box on the page (not Next.js's hidden route announcer, which is also an alert). */
 const alertOf = (page: Page) => page.locator('[role="alert"]:not(#__next-route-announcer__)');
 
-const MAILPIT = 'http://127.0.0.1:8025/api/v1';
+/** The test run empties this inbox, so a second Mailpit can be used (with SMTP_PORT) to leave your own mail alone. */
+const MAILPIT = process.env.E2E_MAILPIT_URL || 'http://127.0.0.1:8025/api/v1';
 const NIDA = 'ACV-0013';
 const HIRA = 'ACV-0009';
 
@@ -136,8 +137,8 @@ test('forced logout ends every device at once', async ({ browser, playwright }) 
 
   // Module 14 live: the server closes both tabs' sockets at once and the tabs go to the login screen by themselves,
   // without a click or a request of their own.
-  await a.page.waitForURL(/\/login/);
-  await b.page.waitForURL(/\/login/);
+  await expect(a.page).toHaveURL(/\/login/); // polled: the redirect to the login screen can cancel a page-load wait
+  await expect(b.page).toHaveURL(/\/login/);
   await a.context.close();
   await b.context.close();
 });

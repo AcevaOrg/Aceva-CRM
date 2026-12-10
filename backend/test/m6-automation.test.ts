@@ -7,6 +7,8 @@ import { OutboxDispatcher } from '../src/events/outbox-dispatcher.service';
 import { OutboxService } from '../src/events/outbox.service';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { JobRunner } from '../src/jobs/job-runner.service';
+import { M12_NOTIFICATIONS_CONSUMER } from '../src/notifications/notification-consumers.service';
+import { OutboxConsumerRunner } from '../src/events/outbox-consumer-runner.service';
 import { ATTENDANCE_SOURCE, NotBuiltAttendanceSource, type AttendanceSource } from '../src/performance/attendance-source';
 import { PerformanceCalculator } from '../src/performance/performance-calculator.service';
 import { DISPUTE_INCLUDE, disputeDecidedPayload, disputeRaisedPayload, releasedPayload, SCORECARD_INCLUDE } from '../src/performance/performance-data';
@@ -73,6 +75,12 @@ beforeAll(async () => {
   mail = t.app.get(PerformanceMail);
   env = t.app.get<Env>(ENV);
   for (const e of await prisma.employee.findMany({ select: { id: true, empId: true } })) ids[e.empId] = e.id;
+  // Module 12: managers have the daily summary on by default, which holds back their NON-essential single mails (a scorecard released).
+  // This file is about the scorecard automation, so the CTO and the Director take their mails at once here, as before; the preference
+  // hook has its own test at the end of "the performance mails".
+  for (const manager of [CTO, DIRECTOR]) {
+    await prisma.notificationPreference.upsert({ where: { employeeId: ids[manager] }, update: { dailySummary: false }, create: { employeeId: ids[manager], emailOff: [], dailySummary: false } });
+  }
 });
 afterAll(async () => {
   t.clock.reset();
@@ -808,6 +816,29 @@ describe('the performance mails (consumer "performance.mail")', () => {
     expect(mailsWith('Your October 2026 scorecard is ready', MARIAM)).toHaveLength(1);
     expect(await prisma.outboxDelivery.count({ where: { eventId: waiting[0].id, consumer: 'performance.mail' } })).toBe(1);
     await flushMails();
+  }, 60000);
+
+  it('Module 12: a kind of mail the person switched off is not sent, and a dispute waiting for the decider is always mailed, whatever the summary says', async () => {
+    await flushMails();
+    const setPrefs = (empId: string, emailOff: string[], dailySummary: boolean) =>
+      prisma.notificationPreference.upsert({ where: { employeeId: ids[empId] }, update: { emailOff, dailySummary }, create: { employeeId: ids[empId], emailOff, dailySummary } });
+    await setPrefs(DEV2, ['scorecard_released'], false); // the employee does not want the "released" mail
+    await setPrefs(DIRECTOR, [], true); // the decider has the daily summary on
+    try {
+      const open = await prisma.ratingDispute.findFirstOrThrow({ where: { scorecardId: mariamId, taskId: fx.t2.id }, include: DISPUTE_INCLUDE });
+      await outbox.emit({ type: 'scorecard.released', actor: CTO, payload: releasedPayload(await releasedRow(mariamId), CTO, false) });
+      await outbox.emit({ type: 'scorecard.dispute_raised', actor: DEV2, payload: disputeRaisedPayload(open) });
+      await dispatcher.tick();
+      expect(mailsWith('Your October 2026 scorecard is ready', MARIAM)).toHaveLength(0);
+      expect(mailsWith(`Rating disputed: ${fx.t2.number}`, BILAL)).toHaveLength(1);
+      // the bell row of the release is made all the same (by Module 12's reader of the outbox runner)
+      await t.app.get(OutboxConsumerRunner).drain(M12_NOTIFICATIONS_CONSUMER);
+      expect(await prisma.notification.count({ where: { recipientId: ids[DEV2], type: 'scorecard_released' } })).toBeGreaterThan(0);
+    } finally {
+      await prisma.notificationPreference.deleteMany({ where: { employeeId: ids[DEV2] } });
+      await setPrefs(DIRECTOR, [], false);
+      await flushMails();
+    }
   }, 60000);
 });
 

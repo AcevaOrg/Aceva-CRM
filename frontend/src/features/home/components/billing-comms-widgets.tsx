@@ -1,5 +1,9 @@
 "use client";
-/** Home widgets from Billing (M13) and Communication (M14). */
+/**
+ * Home widgets from Billing (M13) and Communication (M14).
+ * Live (HOME_LIVE): the home data has only a placeholder for these cards; see LaterModuleSlot. With the module live its own widget is
+ * shown, with its own calls.
+ */
 import Link from "next/link";
 import { minutesLabel } from "@/lib/format";
 import { toast } from "sonner";
@@ -11,13 +15,31 @@ import { Money } from "@/components/shared/money";
 import { useBillingOverview } from "@/features/billing/hooks";
 import { useAcknowledge, useAnnouncements, useUpcomingMeetings } from "@/features/comms/hooks";
 import { formatDateShort, formatRelative, formatTime, formatWeekday } from "@/lib/dates";
+import { useRefreshHomeDashboard } from "../hooks";
+import { HOME_LIVE } from "../live";
+import { cardFrame, LaterModuleSlot } from "./live-slot";
 import { Widget, WidgetEmpty, WidgetSkeleton } from "./widget";
 
+const BILLING_CARD = { title: "Billing", icon: <CreditCard />, href: "/billing", seal: "confidential" as const };
+const ANNOUNCEMENTS_CARD = { title: "Announcements", icon: <Megaphone />, href: "/announcements" };
+const MEETINGS_CARD = { title: "Upcoming meetings", icon: <CalendarClock />, href: "/meetings" };
+const NO_BILLING = "Nothing to show in billing yet.";
+const NO_ANNOUNCEMENTS = "No announcements.";
+const NO_MEETINGS = "No meetings coming up.";
+
 export function BillingWidget() {
+  return HOME_LIVE ? (
+    <LaterModuleSlot widgetKey="billing" moduleNumber={13} frame={cardFrame(BILLING_CARD)} emptyText={NO_BILLING} moduleWidget={<BillingFromModule />} />
+  ) : (
+    <BillingFromModule />
+  );
+}
+
+function BillingFromModule() {
   const q = useBillingOverview();
   const b = q.data;
   return (
-    <Widget title="Billing" icon={<CreditCard />} href="/billing" seal="confidential">
+    <Widget {...BILLING_CARD}>
       {q.isPending ? (
         <WidgetSkeleton rows={3} />
       ) : !b ? (
@@ -68,13 +90,29 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 export function AnnouncementsWidget() {
+  return HOME_LIVE ? (
+    <LaterModuleSlot widgetKey="announcements" moduleNumber={14} frame={cardFrame(ANNOUNCEMENTS_CARD)} emptyText={NO_ANNOUNCEMENTS} moduleWidget={<AnnouncementsFromModule />} />
+  ) : (
+    <AnnouncementsFromModule />
+  );
+}
+
+function AnnouncementsFromModule() {
   const q = useAnnouncements();
   const ack = useAcknowledge();
+  const refreshHome = useRefreshHomeDashboard();
   const list = q.data ?? [];
   const toAck = list.filter((a) => a.requiresAck && !a.acknowledgedByMe);
   const shown = [...toAck, ...list.filter((a) => !toAck.includes(a))].slice(0, 3);
+  const acknowledge = (id: string) =>
+    ack.mutate(id, {
+      onSuccess: () => {
+        toast.success("Acknowledged");
+        refreshHome();
+      },
+    });
   return (
-    <Widget title="Announcements" icon={<Megaphone />} href="/announcements">
+    <Widget {...ANNOUNCEMENTS_CARD}>
       {q.isPending ? (
         <WidgetSkeleton />
       ) : shown.length ? (
@@ -90,13 +128,7 @@ export function AnnouncementsWidget() {
               </div>
               <p className="line-clamp-2 text-[12.5px] text-muted-foreground">{a.body}</p>
               {a.requiresAck && !a.acknowledgedByMe && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="w-fit"
-                  loading={ack.isPending}
-                  onClick={() => ack.mutate(a.id, { onSuccess: () => toast.success("Acknowledged") })}
-                >
+                <Button size="sm" variant="outline" className="w-fit" loading={ack.isPending} onClick={() => acknowledge(a.id)}>
                   <Check /> Acknowledge
                 </Button>
               )}
@@ -104,16 +136,24 @@ export function AnnouncementsWidget() {
           ))}
         </ul>
       ) : (
-        <WidgetEmpty>No announcements.</WidgetEmpty>
+        <WidgetEmpty>{NO_ANNOUNCEMENTS}</WidgetEmpty>
       )}
     </Widget>
   );
 }
 
 export function MeetingsWidget() {
+  return HOME_LIVE ? (
+    <LaterModuleSlot widgetKey="meetings" moduleNumber={14} frame={cardFrame(MEETINGS_CARD)} emptyText={NO_MEETINGS} moduleWidget={<MeetingsFromModule />} />
+  ) : (
+    <MeetingsFromModule />
+  );
+}
+
+function MeetingsFromModule() {
   const q = useUpcomingMeetings(4);
   return (
-    <Widget title="Upcoming meetings" icon={<CalendarClock />} href="/meetings">
+    <Widget {...MEETINGS_CARD}>
       {q.isPending ? (
         <WidgetSkeleton />
       ) : q.data?.length ? (
@@ -137,7 +177,7 @@ export function MeetingsWidget() {
           ))}
         </ul>
       ) : (
-        <WidgetEmpty>No meetings coming up.</WidgetEmpty>
+        <WidgetEmpty>{NO_MEETINGS}</WidgetEmpty>
       )}
     </Widget>
   );

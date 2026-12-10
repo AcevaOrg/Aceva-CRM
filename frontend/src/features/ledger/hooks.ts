@@ -1,5 +1,6 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { FinancialStatementRole } from "@aceva/contracts";
 import { useSession } from "@/lib/auth/session";
 import type { RecordDailyExpensesInput } from "@aceva/contracts";
 import { ledgerApi } from "./api";
@@ -108,6 +109,7 @@ export const useRejectEntry = () => useFinanceMutation(({ id, reason }: { id: st
 export const useReverseEntry = () => useFinanceMutation(({ id, reason }: { id: string; reason: string }) => ledgerApi.reverse(id, reason));
 export const useCreateAccount = () => useFinanceMutation(ledgerApi.createAccount);
 export const useCreateBankAccount = () => useFinanceMutation(ledgerApi.createBankAccount);
+export const useUpdateAccount = () => useFinanceMutation(({ id, ...input }: { id: string; statementRole?: FinancialStatementRole | null; isOci?: boolean; reason: string }) => ledgerApi.updateAccount(id, input));
 export const useCreateParty = () => useFinanceMutation(ledgerApi.createParty);
 export const useCreateProject = () => useFinanceMutation(ledgerApi.createProject);
 export const useCreateBill = () => useFinanceMutation(ledgerApi.createBill);
@@ -135,6 +137,7 @@ export const useApproveClose = () => useFinanceMutation((month: string) => ledge
 export const useRejectClose = () => useFinanceMutation(({ month, reason }: { month: string; reason: string }) => ledgerApi.rejectClose(month, reason));
 export const useReopenMonth = () => useFinanceMutation(({ month, reason }: { month: string; reason: string }) => ledgerApi.reopen(month, reason));
 export const useCorrection = () =>
-  useFinanceMutation(({ entryId, lineId, field, value }: { entryId: string; lineId: string; field: "description" | "debit" | "credit"; value: string }) =>
-    ledgerApi.correction(entryId, lineId, field, value),
+  useFinanceMutation(
+    ({ entryId, lineId, field, value, reason, submit }: { entryId: string; lineId: string; field: "description" | "debit" | "credit"; value: string; reason?: string; submit?: boolean }) =>
+      ledgerApi.correction(entryId, lineId, field, value, { reason, submit }),
   );

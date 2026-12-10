@@ -1,44 +1,33 @@
 import { Injectable } from '@nestjs/common';
 import type { Actor } from '../access/access.types';
-import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
-import { StepUpService } from '../auth/step-up.service';
-import { Clock } from '../common/clock';
 import { money } from '../common/money';
-import { dayOf, dbDate, PKT_OFFSET_MS } from '../common/pakistan-time';
+import { dayOf, dbDate } from '../common/pakistan-time';
+import { csvCell, startsLikeFormula } from '../common/text-safety';
+import { ExportRecorder } from '../exports/export-recorder.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * True when a spreadsheet could run the value as a formula: it starts with = + - @, also after leading spaces, control
- * characters, invisible format characters or Unicode spaces (spreadsheets skip some of those), or it starts with a tab
- * or a carriage return.
+ * The one CSV cell helper and its formula guard live in common/text-safety.ts; they are re-exported here for the code that
+ * imports them from this file (the billing export and the hardening tests).
  */
-export function startsLikeFormula(value: string): boolean {
-  return /^[\s\p{Cc}\p{Cf}\p{Z}]*[=+\-@]/u.test(value) || /^[\t\r]/.test(value);
-}
-
-/** A CSV cell that a spreadsheet will not run as a formula (also used by the billing and payroll exports). */
-export function csvCell(value: string | null | undefined): string {
-  let v = String(value ?? '');
-  if (startsLikeFormula(v)) v = `'${v}`;
-  return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
+export { csvCell, startsLikeFormula };
 
 /**
  * Export of posted ledger lines (plan section 16, export control): only levels 1 to 3 hold finance.export; it asks for the
- * password again, every file carries the "Confidential, exported by ..." watermark line, and every export is logged.
+ * password again, every file carries the "Confidential, exported by ..." watermark line, and every export is logged. The three
+ * steps (confirm again, watermark, audit row and the row count for the large-export alert) are the shared ExportRecorder's.
  */
 @Injectable()
 export class FinanceExportService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly audit: AuditService,
-    private readonly stepUp: StepUpService,
-    private readonly clock: Clock,
+    private readonly exportRecorder: ExportRecorder,
   ) {}
 
   async ledgerCsv(actor: Actor, from: string, to: string, sessionId: string | null, client: RequestInfo): Promise<string> {
-    await this.stepUp.require(actor, sessionId, 'finance.export', { type: 'ledger', id: `${from}..${to}` }, client);
+    const target = { type: 'ledger', id: `${from}..${to}` };
+    const { watermark } = await this.exportRecorder.begin(actor, sessionId, { action: 'finance.export', permissionChecked: true, target, cls: 'confidential', stepUp: true }, client);
     const lines = await this.prisma.journalLine.findMany({
       where: { entry: { status: 'posted', entryDate: { gte: dbDate(from), lte: dbDate(to) } } },
       include: {
@@ -49,9 +38,8 @@ export class FinanceExportService {
       },
       orderBy: [{ entry: { entryDate: 'asc' } }, { entry: { number: 'asc' } }, { lineNo: 'asc' }],
     });
-    const local = new Date(this.clock.now().getTime() + PKT_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ');
     const out = [
-      csvCell(`Confidential, exported by ${actor.empId} on ${local} (Pakistan time)`),
+      csvCell(watermark),
       ['date', 'entry', 'source', 'account_code', 'account', 'description', 'client_or_vendor', 'project', 'employee', 'currency', 'rate', 'debit', 'credit', 'base_debit', 'base_credit'].join(','),
       ...lines.map((l) =>
         [
@@ -75,7 +63,7 @@ export class FinanceExportService {
           .join(','),
       ),
     ];
-    await this.audit.record({ actorId: actor.id, action: 'finance.export', targetType: 'ledger', targetId: `${from}..${to}`, details: { format: 'csv', rows: lines.length }, ...client });
+    await this.exportRecorder.record(actor, { action: 'finance.export', target, format: 'csv', rows: lines.length }, client);
     return out.join('\r\n') + '\r\n';
   }
 }

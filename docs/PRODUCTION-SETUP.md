@@ -8,6 +8,11 @@ For a new, empty production database. Server installation is not covered here.
 
 - The code is installed with its development tools (migrate and bootstrap use `prisma` and `tsx`).
 - The API settings are complete, **including outgoing email** (welcome and password reset emails).
+- **Keep the background work on:** leave `BACKGROUND_WORKERS` unset (it is on in production) or set it to `on`, and keep
+  `OUTBOX_DISPATCH_INTERVAL_MS` above 0 (leave it unset for 5000). With either one off, the routine mails held for a
+  manager's daily summary do not arrive, and notices, emails or scheduled jobs stop (SETUP.md, "Module 12 setup",
+  section 4). Backups stay off until the `BACKUP_*` settings are filled (same section 3 and
+  [VPS-BACKUP-SETUP.md](VPS-BACKUP-SETUP.md)).
 - A backup of the database is arranged.
 - You have the Owner's and the Director's full names, their `@acevatech.com` addresses and the office name (and city).
 
@@ -119,7 +124,9 @@ await aceva('PUT', '/settings/finance', {
 ### 6.2 Chart of accounts (finance person)
 
 Add the accountant's accounts on the Accounts screen. If you used `--with-chart-of-accounts`, the accountant checks every
-account first. Remove "(accountant to confirm)" from a name only after that, by renaming the account.
+account first. Remove "(accountant to confirm)" from a name only after that, by renaming the account. Every account also
+needs its **statement role** (what it is in the financial statements); the accountant confirms the roles, because a wrong
+one keeps the built-in checks green (M10-ACCEPTANCE.md, "Accountant sign-off").
 
 ### 6.3 Account roles (Director)
 
@@ -193,7 +200,9 @@ The finance person enters them as a journal entry on the date the accountant cho
 - The two finance amounts in 6.1.
 - Working hours, grace period, leave days and holidays.
 - What invoices print: legal name, address, tax numbers and bank details. This is still open (D13 in
-  [M7-M9-DECISIONS.md](M7-M9-DECISIONS.md)); check an invoice print before sending one to a client.
+  [M7-M9-DECISIONS.md](M7-M9-DECISIONS.md)); check an invoice print before sending one to a client. Invoices take the
+  company details from the **Billing settings**; Settings, Company details is a second copy that nothing reads yet, so
+  keep both the same.
 
 ## 8. Check before real use
 

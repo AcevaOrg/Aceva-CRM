@@ -1,35 +1,34 @@
 "use client";
-/** Settings sections: finance, security, alerts, retention, backups, sales, links. */
+/** Settings sections: finance, security, alerts, retention, sales, links (backups are in settings-backups.tsx). */
 import * as React from "react";
 import Link from "next/link";
-import { toast } from "sonner";
-import { ArrowRight, CircleCheck, CircleX, DatabaseBackup, HardDrive, ListTree, Lock, Plug, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowRight, Info, ListTree, Plug, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { NativeSelect, Switch } from "@/components/ui/controls";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/misc";
 import { TimeField } from "@/components/ui/time-field";
-import { MakerCheckerNote } from "@/components/shared/approval-relay";
 import { EmpChip } from "@/components/shared/emp-chip";
-import { StatCard } from "@/components/shared/metrics";
-import { ErrorState } from "@/components/shared/states";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDate, formatDateTime, formatRelative, formatTime } from "@/lib/dates";
+import { formatDate } from "@/lib/dates";
 import { formatMoneyCompact } from "@/lib/format";
 import type { TaxSlab } from "@/features/payroll/types";
-import { canRunBackup } from "../api";
-import { useBackupStatus, useRunBackup } from "../hooks";
+import { live12 } from "../live";
+import { ALERT_LIMITS, alertRulesProblem, RETENTION_FLOORS, RETENTION_MAX_YEARS, retentionProblem } from "../live-map";
 import { ChipsEditor, NumberInput, SettingsSection } from "./settings-kit";
 import { SettingRow } from "./settings-sections-work";
 import { LiveCurrenciesSection } from "./settings-currencies-live";
 import { LiveApprovalLimitsSection, LiveFinanceYearSection } from "./settings-finance-live";
 import { LiveTaxSlabsSection } from "./settings-tax-live";
 import { LiveAlertRulesSection } from "./settings-alerts-live";
-import { LiveBackupsSection, LiveRetentionSection, LiveSecuritySection } from "./settings-records-live";
+import { LiveRetentionSection, LiveSecuritySection } from "./settings-records-live";
+import { DeferredSalesSection, TaxSlabTable } from "./settings-linked-live";
 import { LiveSalesSettingsSection } from "./settings-sales-live";
-import { DEMO_ONLY_PARTS, isLive } from "@/lib/api/http";
+import { isLive } from "@/lib/api/http";
+
+/** The finance panels read and save through Module 9 when it is live, or with m12e. */
+const liveFinance = () => isLive("m9") || live12("e");
 
 /* ---------------- Approval limits ★ ---------------- */
 
@@ -41,8 +40,8 @@ import { DEMO_ONLY_PARTS, isLive } from "@/lib/api/http";
 type Limits = { ceoNotifiedAbove: number; capitalAndLoansNotifyCeo: boolean; blockIfDirectorMade: boolean };
 
 export function ApprovalLimitsSection() {
-  // Live (m9): the real tiers from the server (plan s.13). The mock below is the old demo and runs only without the backend.
-  if (isLive("m9")) return <LiveApprovalLimitsSection />;
+  // Live (m9 or m12e): the approval rules from the server (D26: the Director approves any amount). The demo below runs without the backend.
+  if (liveFinance()) return <LiveApprovalLimitsSection />;
   return (
     <SettingsSection<Limits> section="approval-limits">
       {(d, set, can) => (
@@ -184,52 +183,12 @@ export function TaxSlabsSection() {
 function MockTaxSlabsSection() {
   return (
     <SettingsSection<{ slabs: TaxSlab[] }> section="tax-slabs">
-      {(d, set, can) => {
-        const update = (i: number, patch: Partial<TaxSlab>) => set({ slabs: d.slabs.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
-        return (
-          <>
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full min-w-[620px] text-[13px]">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50 text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                    <th className="px-3 py-2">Yearly income from</th>
-                    <th className="px-3 py-2">Up to</th>
-                    <th className="px-3 py-2">Fixed tax</th>
-                    <th className="px-3 py-2">Rate on amount over “from”</th>
-                    <th className="w-10" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.slabs.map((s, i) => (
-                    <tr key={i} className="border-b border-border last:border-0">
-                      <td className="px-3 py-2">
-                        <NumberInput value={s.from} onChange={(n) => update(i, { from: n })} suffix="PKR" step={1000} disabled={!can} />
-                      </td>
-                      <td className="px-3 py-2">
-                        {s.to === null ? <span className="text-muted-foreground">No limit</span> : <NumberInput value={s.to} onChange={(n) => update(i, { to: n })} suffix="PKR" step={1000} disabled={!can} />}
-                      </td>
-                      <td className="px-3 py-2">
-                        <NumberInput value={s.fixed} onChange={(n) => update(i, { fixed: n })} suffix="PKR" step={1000} disabled={!can} />
-                      </td>
-                      <td className="w-36 px-3 py-2">
-                        <NumberInput value={Math.round(s.rate * 1000) / 10} onChange={(n) => update(i, { rate: n / 100 })} suffix="%" step={0.5} disabled={!can} />
-                      </td>
-                      <td className="px-2">
-                        {can && i === d.slabs.length - 1 && d.slabs.length > 1 && (
-                          <Button size="icon-sm" variant="ghost" aria-label="Remove last slab" onClick={() => set({ slabs: d.slabs.slice(0, -1).map((x, j, arr) => (j === arr.length - 1 ? { ...x, to: null } : x)) })}>
-                            <Trash2 />
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="text-[12px] text-muted-foreground">Payroll uses these slabs from the next calculation. Approved runs keep the tax they were approved with.</p>
-          </>
-        );
-      }}
+      {(d, set, can) => (
+        <>
+          <TaxSlabTable slabs={d.slabs} onChange={(slabs) => set({ slabs })} disabled={!can} />
+          <p className="text-[12px] text-muted-foreground">Payroll uses these slabs from the next calculation. Approved runs keep the tax they were approved with.</p>
+        </>
+      )}
     </SettingsSection>
   );
 }
@@ -289,15 +248,15 @@ function MockSecuritySection() {
 
 /* ---------------- Alert rules ---------------- */
 
-type Alerts = { newDevice: boolean; newCity: boolean; outsideHours: boolean; outsideFrom: string; outsideTo: string; largeExportRows: number; salaryViewsPerHour: number; financeAttempts: number; syncFailingMinutes: number; creditsBelow: number; bounceRatePct: number };
+type Alerts = { newDevice: boolean; newCity: boolean; outsideHours: boolean; outsideFrom: string; outsideTo: string; largeExportRows: number; salaryViewsPerHour: number; financeAttempts: number };
 
 export function AlertRulesSection() {
-  return isLive("m4") ? <LiveAlertRulesSection /> : <MockAlertRulesSection />;
+  return live12("e") ? <LiveAlertRulesSection /> : <MockAlertRulesSection />;
 }
 
 function MockAlertRulesSection() {
   return (
-    <SettingsSection<Alerts> section="alert-rules">
+    <SettingsSection<Alerts> section="alert-rules" invalid={live12("e") ? alertRulesProblem : undefined}>
       {(d, set, can) => (
         <>
           <SettingRow label="Login from a new device" hint="Alert the CEO / Founder / Owner, the Director and the CTO.">
@@ -315,22 +274,13 @@ function MockAlertRulesSection() {
             </div>
           </SettingRow>
           <SettingRow label="Large export" hint="Finance or employee data.">
-            <NumberInput value={d.largeExportRows} onChange={(n) => set({ largeExportRows: n })} suffix="rows or more" disabled={!can} />
+            <NumberInput value={d.largeExportRows} onChange={(n) => set({ largeExportRows: n })} {...ALERT_LIMITS.largeExportRows} suffix="rows or more" disabled={!can} />
           </SettingRow>
           <SettingRow label="Many salary records opened">
-            <NumberInput value={d.salaryViewsPerHour} onChange={(n) => set({ salaryViewsPerHour: n })} suffix="in one hour" disabled={!can} />
+            <NumberInput value={d.salaryViewsPerHour} onChange={(n) => set({ salaryViewsPerHour: n })} {...ALERT_LIMITS.salaryViewsPerHour} suffix="in one hour" disabled={!can} />
           </SettingRow>
           <SettingRow label="Repeated blocked finance attempts">
-            <NumberInput value={d.financeAttempts} onChange={(n) => set({ financeAttempts: n })} suffix="attempts" disabled={!can} />
-          </SettingRow>
-          <SettingRow label="Sales tool connection failing for" hint="Alert the CTO (Module 16).">
-            <NumberInput value={d.syncFailingMinutes} onChange={(n) => set({ syncFailingMinutes: n })} suffix="min" disabled={!can} />
-          </SettingRow>
-          <SettingRow label="MillionVerifier credits below">
-            <NumberInput value={d.creditsBelow} onChange={(n) => set({ creditsBelow: n })} suffix="credits" step={100} disabled={!can} />
-          </SettingRow>
-          <SettingRow label="Mailbox bounce rate above" hint="Pause the mailbox before the domain's reputation suffers.">
-            <NumberInput value={d.bounceRatePct} onChange={(n) => set({ bounceRatePct: n })} suffix="% of the day" step={0.5} disabled={!can} />
+            <NumberInput value={d.financeAttempts} onChange={(n) => set({ financeAttempts: n })} {...ALERT_LIMITS.financeAttempts} suffix="attempts" disabled={!can} />
           </SettingRow>
         </>
       )}
@@ -343,35 +293,61 @@ function MockAlertRulesSection() {
 type Retention = { sessionsYears: number; actionsYears: number; financeYears: number; rawSyncDays: number; inactiveLeadsMonths: number; messagesMonths: number; filesMonths: number };
 
 export function RetentionSection() {
-  return isLive("m14") ? <LiveRetentionSection /> : <MockRetentionSection />;
+  return (
+    <div className="grid gap-5">
+      <PlanRetentionSection />
+      {/* Messages and shared files have their own periods, which the server applies. */}
+      {isLive("m14") && <LiveRetentionSection />}
+    </div>
+  );
 }
 
-function MockRetentionSection() {
+function PlanRetentionSection() {
+  // Live (m12e) the server stores the three plan times only (messaging and sales keep their own rules in their modules).
+  const live = live12("e");
   return (
-    <SettingsSection<Retention> section="retention">
+    <SettingsSection<Retention> section="retention" invalid={live ? retentionProblem : undefined}>
       {(d, set, can) => (
         <>
-          <SettingRow label="Session and screen records">
-            <NumberInput value={d.sessionsYears} onChange={(n) => set({ sessionsYears: n })} suffix="years" disabled={!can} />
+          <p className="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[12.5px]">
+            <Info className="mt-0.5 size-4 shrink-0 text-info" />
+            No automatic deletion yet: these are the times the company keeps records. Nothing deletes them today, and the audit log is never deleted.
+            Backups keep 30 daily and 12 monthly copies; keeping an archive for longer is a deployment decision.
+          </p>
+          <SettingRow label="Session and screen records" hint={`At least ${RETENTION_FLOORS.sessionsYears} year (the plan's minimum).`}>
+            <NumberInput value={d.sessionsYears} onChange={(n) => set({ sessionsYears: n })} min={RETENTION_FLOORS.sessionsYears} max={RETENTION_MAX_YEARS} suffix="years" disabled={!can} label="Session and screen records (years)" />
           </SettingRow>
-          <SettingRow label="Action records">
-            <NumberInput value={d.actionsYears} onChange={(n) => set({ actionsYears: n })} suffix="years" disabled={!can} />
+          <SettingRow label="Action records" hint={`At least ${RETENTION_FLOORS.actionsYears} years (the plan's minimum).`}>
+            <NumberInput value={d.actionsYears} onChange={(n) => set({ actionsYears: n })} min={RETENTION_FLOORS.actionsYears} max={RETENTION_MAX_YEARS} suffix="years" disabled={!can} label="Action records (years)" />
           </SettingRow>
           <SettingRow label="Finance records and anything linked to them" hint="Companies Act 2017 s.220: at least ten financial years. Can't go lower.">
-            <NumberInput value={d.financeYears} onChange={(n) => set({ financeYears: Math.max(10, n) })} min={10} suffix="years" disabled={!can} />
+            <NumberInput
+              value={d.financeYears}
+              // the demo clamps; live, the screen says why and the server refuses a shorter time
+              onChange={(n) => set({ financeYears: live ? n : Math.max(RETENTION_FLOORS.financeYears, n) })}
+              min={RETENTION_FLOORS.financeYears}
+              max={RETENTION_MAX_YEARS}
+              suffix="years"
+              disabled={!can}
+              label="Finance records (years)"
+            />
           </SettingRow>
-          <SettingRow label="Raw sales-tool answers" hint="Kept only to help fix sync problems.">
-            <NumberInput value={d.rawSyncDays} onChange={(n) => set({ rawSyncDays: n })} suffix="days" disabled={!can} />
-          </SettingRow>
-          <SettingRow label="Archive leads with no activity after" hint="Contact details are removed when archived.">
-            <NumberInput value={d.inactiveLeadsMonths} onChange={(n) => set({ inactiveLeadsMonths: n })} suffix="months" disabled={!can} />
-          </SettingRow>
-          <SettingRow label="Messages and shared files" hint="The Director confirms before launch (spec §14).">
-            <div className="grid grid-cols-2 gap-2">
-              <NumberInput value={d.messagesMonths} onChange={(n) => set({ messagesMonths: n })} suffix="months msgs" disabled={!can} />
-              <NumberInput value={d.filesMonths} onChange={(n) => set({ filesMonths: n })} suffix="months files" disabled={!can} />
-            </div>
-          </SettingRow>
+          {!live && (
+            <>
+              <SettingRow label="Raw sales-tool answers" hint="Kept only to help fix sync problems.">
+                <NumberInput value={d.rawSyncDays} onChange={(n) => set({ rawSyncDays: n })} suffix="days" disabled={!can} />
+              </SettingRow>
+              <SettingRow label="Archive leads with no activity after" hint="Contact details are removed when archived.">
+                <NumberInput value={d.inactiveLeadsMonths} onChange={(n) => set({ inactiveLeadsMonths: n })} suffix="months" disabled={!can} />
+              </SettingRow>
+              <SettingRow label="Messages and shared files" hint="The Director confirms before launch (spec §14).">
+                <div className="grid grid-cols-2 gap-2">
+                  <NumberInput value={d.messagesMonths} onChange={(n) => set({ messagesMonths: n })} suffix="months msgs" disabled={!can} />
+                  <NumberInput value={d.filesMonths} onChange={(n) => set({ filesMonths: n })} suffix="months files" disabled={!can} />
+                </div>
+              </SettingRow>
+            </>
+          )}
         </>
       )}
     </SettingsSection>
@@ -383,9 +359,11 @@ function MockRetentionSection() {
 type Sales = { dailyLeads: number; dailyEmailsChecked: number; dailyEmailsSent: number; dailyFollowUps: number; monthlyMeetings: number; monthlyProposals: number; stages: string[]; lostReasons: string[]; commissionPct: number; commissionBasis: string; recontactMonths: number };
 
 export function SalesRulesSection() {
-  // Live (m15): the sales settings the server keeps (lost reasons, re-contact period, shared domains). The mock below is the
-  // old demo and runs only without the backend.
+  // Live (m15): the sales settings the server keeps (lost reasons, re-contact period, shared domains).
   if (isLive("m15")) return <LiveSalesSettingsSection />;
+  // Live settings (m12e) without Module 15: the Sales module owns these and is not switched on.
+  if (live12("e")) return <DeferredSalesSection />;
+  // The old demo: only without the backend.
   return (
     <SettingsSection<Sales> section="sales">
       {(d, set, can) => (
@@ -469,101 +447,3 @@ export const SalesToolsLink = () => (
   />
 );
 
-/* ---------------- Backups ---------------- */
-
-export function BackupsSection() {
-  // The demo's backup list is made up. With the real server the page says what is, and is not, backed up.
-  return DEMO_ONLY_PARTS ? <DemoBackupsSection /> : <LiveBackupsSection />;
-}
-
-function DemoBackupsSection() {
-  const q = useBackupStatus();
-  const run = useRunBackup();
-  const viewer = useViewer();
-  const canRun = !!viewer && canRunBackup(viewer);
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  if (!q.data) return <Skeleton className="h-96 rounded-xl" />;
-  const s = q.data;
-  return (
-    <div className="grid gap-5">
-      {!canRun && <MakerCheckerNote reason="View only. The CTO runs backups and restore tests; the Director can also start a backup." />}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Last backup" value={formatTime(s.lastBackupAt)} hint={`${formatDate(s.lastBackupAt)} · ${s.ok ? "succeeded" : "failed"}`} icon={<DatabaseBackup />} accent={s.ok ? "var(--success)" : "var(--danger)"} />
-        <StatCard label="Daily copies" value={`${s.dailyCopies} / ${s.dailyKept}`} hint="Kept for 30 days" icon={<HardDrive />} accent="var(--zone-control)" />
-        <StatCard label="Monthly copies" value={`${s.monthlyCopies} / ${s.monthlyKept}`} hint="Kept for 12 months" icon={<HardDrive />} accent="var(--zone-control)" />
-        <StatCard label="Last restore test" value={s.lastRestoreTest.ok ? "Passed" : "Failed"} hint={formatDate(s.lastRestoreTest.at)} icon={<ShieldCheck />} accent={s.lastRestoreTest.ok ? "var(--success)" : "var(--danger)"} />
-      </div>
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Nightly backups</CardTitle>
-            <CardDescription>
-              Database and files every night. Stored in: {s.location}. Next run {formatDateTime(s.nextBackupAt)}.
-            </CardDescription>
-          </div>
-          {canRun && (
-            <Button
-              variant="outline"
-              loading={run.isPending}
-              onClick={() => run.mutate(undefined, { onSuccess: () => toast.success("Backup finished", { description: "Encrypted copy stored. Logged." }) })}
-            >
-              <DatabaseBackup /> Back up now
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border text-[13px]">
-            {s.recent.map((b) => (
-              <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-                <span className="flex items-center gap-2">
-                  {b.ok ? <CircleCheck className="size-4 text-success" /> : <CircleX className="size-4 text-danger" />}
-                  <span>{formatDateTime(b.at)}</span>
-                  <span className="text-[12px] text-muted-foreground">{formatRelative(b.at)}</span>
-                </span>
-                <span className="flex items-center gap-3 text-[12.5px] text-muted-foreground">
-                  <Badge tone={b.kind === "monthly" ? "control" : "outline"}>{b.kind === "monthly" ? "Monthly" : "Daily"}</Badge>
-                  <span className="font-mono tabular">{b.sizeMb} MB</span>
-                  <span>{b.durationMin} min</span>
-                  <Lock className="size-3.5" aria-label="Encrypted" />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Monthly restore tests</CardTitle>
-            <CardDescription>A backup is restored to the test server every month and checked (plan §17).</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <ul className="grid gap-2">
-            {s.restoreTests.map((t) => (
-              <li key={t.at} className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-border px-4 py-3 text-[13px]">
-                <span className="flex items-start gap-2">
-                  {t.ok ? <CircleCheck className="mt-0.5 size-4 text-success" /> : <CircleX className="mt-0.5 size-4 text-danger" />}
-                  <span className="grid gap-0.5">
-                    <span className="font-medium">
-                      {formatDate(t.at)} · {t.ok ? "Passed" : "Needs attention"} in {t.durationMin} min
-                    </span>
-                    <span className="text-muted-foreground">{t.note}</span>
-                  </span>
-                </span>
-                <EmpChip empId={t.by} size="sm" />
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-      <p className="text-[12px] text-muted-foreground">
-        Backup storage is billed with hosting. See{" "}
-        <Link href="/billing/subscriptions" className="text-primary hover:underline">
-          Subscriptions
-        </Link>{" "}
-        for the current plan.
-      </p>
-    </div>
-  );
-}

@@ -1,4 +1,5 @@
 import type { Prisma } from '../src/generated/prisma/client';
+import type { StatementRole } from '../src/statements/rules/statement-roles';
 
 type Tx = Prisma.TransactionClient;
 
@@ -10,9 +11,10 @@ type Tx = Prisma.TransactionClient;
  *   - leave types casual 10, sick 8, annual 14 days, unpaid without limit (the frontend demo values);
  *   - approval limits: the plan's EXAMPLE table (Director up to PKR 50,000, CEO up to PKR 500,000, Owner above);
  *   - finance year from July (Pakistan's normal tax year, plan section 14), confirm-again above PKR 50,000;
- *   - a DEVELOPMENT chart of accounts in the plan's five groups, to be replaced by the accountant's chart.
+ *   - a DEVELOPMENT chart of accounts in the plan's five groups, to be replaced by the accountant's chart. Each account carries its
+ *     Module 10 statement role (design 3.2); the accountant reviews every role before go-live.
  * Tax slabs are NOT seeded: the accountant enters them (plan section 12).
- * Safe to run again: existing rows are left as they are.
+ * Safe to run again: existing rows are left as they are (a role is only filled in where it is still empty).
  */
 export const DEV_CHART: Array<{
   code: string;
@@ -22,24 +24,26 @@ export const DEV_CHART: Array<{
   isBank?: boolean;
   requiresOwnerApproval?: boolean;
   systemRole?: string;
+  /** What the account IS in the financial statements. A test proves it equals `defaultStatementRole` for every row. */
+  statementRole: StatementRole;
 }> = [
-  { code: '1100', name: 'Bank: PKR current account (development)', group: 'asset', isBank: true },
-  { code: '1110', name: 'Bank: USD account (development)', group: 'asset', isBank: true, currency: 'USD' },
-  { code: '1200', name: 'Accounts receivable', group: 'asset', systemRole: 'accounts_receivable' },
-  { code: '1300', name: 'Employee advances', group: 'asset', systemRole: 'employee_advances' },
-  { code: '2100', name: 'Accounts payable', group: 'liability', systemRole: 'accounts_payable' },
-  { code: '2200', name: 'Salary payable', group: 'liability', systemRole: 'salary_payable' },
-  { code: '2300', name: 'Income tax payable', group: 'liability', systemRole: 'tax_payable' },
-  { code: '2400', name: 'Other payroll deductions (accountant to confirm)', group: 'liability', systemRole: 'payroll_deductions' },
-  { code: '2500', name: 'Loans', group: 'liability', requiresOwnerApproval: true },
-  { code: '3100', name: 'Share capital', group: 'equity', requiresOwnerApproval: true },
-  { code: '3200', name: 'Owner capital', group: 'equity', requiresOwnerApproval: true },
-  { code: '3300', name: 'Retained earnings', group: 'equity' },
-  { code: '4100', name: 'Service income', group: 'income' },
-  { code: '4900', name: 'Exchange gain or loss', group: 'income', systemRole: 'fx_gain_loss' },
-  { code: '5100', name: 'Salary expense', group: 'expense', systemRole: 'salary_expense' },
-  { code: '5200', name: 'Office expenses', group: 'expense' },
-  { code: '5300', name: 'Software and subscriptions', group: 'expense' },
+  { code: '1100', name: 'Bank: PKR current account (development)', group: 'asset', isBank: true, statementRole: 'cash' },
+  { code: '1110', name: 'Bank: USD account (development)', group: 'asset', isBank: true, currency: 'USD', statementRole: 'cash' },
+  { code: '1200', name: 'Accounts receivable', group: 'asset', systemRole: 'accounts_receivable', statementRole: 'receivable' },
+  { code: '1300', name: 'Employee advances', group: 'asset', systemRole: 'employee_advances', statementRole: 'prepayment' },
+  { code: '2100', name: 'Accounts payable', group: 'liability', systemRole: 'accounts_payable', statementRole: 'payable' },
+  { code: '2200', name: 'Salary payable', group: 'liability', systemRole: 'salary_payable', statementRole: 'salary_payable' },
+  { code: '2300', name: 'Income tax payable', group: 'liability', systemRole: 'tax_payable', statementRole: 'tax_payable' },
+  { code: '2400', name: 'Other payroll deductions (accountant to confirm)', group: 'liability', systemRole: 'payroll_deductions', statementRole: 'accrued' },
+  { code: '2500', name: 'Loans', group: 'liability', requiresOwnerApproval: true, statementRole: 'loan' },
+  { code: '3100', name: 'Share capital', group: 'equity', requiresOwnerApproval: true, statementRole: 'share_capital' },
+  { code: '3200', name: 'Owner capital', group: 'equity', requiresOwnerApproval: true, statementRole: 'share_capital' },
+  { code: '3300', name: 'Retained earnings', group: 'equity', statementRole: 'retained_earnings' },
+  { code: '4100', name: 'Service income', group: 'income', statementRole: 'revenue' },
+  { code: '4900', name: 'Exchange gain or loss', group: 'income', systemRole: 'fx_gain_loss', statementRole: 'fx' },
+  { code: '5100', name: 'Salary expense', group: 'expense', systemRole: 'salary_expense', statementRole: 'expense' },
+  { code: '5200', name: 'Office expenses', group: 'expense', statementRole: 'expense' },
+  { code: '5300', name: 'Software and subscriptions', group: 'expense', statementRole: 'expense' },
 ];
 
 export async function seedCycle3Defaults(tx: Tx): Promise<void> {
@@ -77,7 +81,15 @@ export async function seedCycle3Defaults(tx: Tx): Promise<void> {
         isBank: a.isBank ?? false,
         requiresOwnerApproval: a.requiresOwnerApproval ?? false,
         systemRole: a.systemRole ?? null,
+        statementRole: a.statementRole,
       },
+    });
+    // An account that already exists keeps the role someone set; only an empty role is filled (the migration of Module 10 does the
+    // same for a database that already had the chart). An empty account with posted lines is left alone: its mapping may be locked
+    // by a closed month, and the accountant decides there.
+    await tx.ledgerAccount.updateMany({
+      where: { code: a.code, statementRole: null, lines: { none: { entry: { status: 'posted' } } } },
+      data: { statementRole: a.statementRole },
     });
   }
 }

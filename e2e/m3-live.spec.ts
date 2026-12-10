@@ -12,7 +12,8 @@ import { E2E_FILES, FIXTURE_HR } from './paths';
  * their profile, uploads a document and a photo; the Director edits and resets the authenticator; HR sets the last
  * working day; the Director sees and resolves the unresolved reports.
  */
-const MAILPIT = 'http://127.0.0.1:8025/api/v1';
+/** The test run empties this inbox, so a second Mailpit can be used (with SMTP_PORT) to leave your own mail alone. */
+const MAILPIT = process.env.E2E_MAILPIT_URL || 'http://127.0.0.1:8025/api/v1';
 const DIRECTOR = 'ACV-0003'; // hires directly, approves hire requests, changes levels and reporting lines
 const OWNER = 'ACV-0001'; // the CEO / Founder / Owner: sees everything, changes nothing
 const HR = FIXTURE_HR; // test-only HR officer

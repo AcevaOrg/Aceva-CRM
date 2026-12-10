@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Controller, Get } from '@nestjs/common';
 import { outboxEventSchema } from '@aceva/contracts';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
 import { Authenticated, FinanceScreen } from '../src/access/decorators';
 import { CryptoService } from '../src/auth/crypto.service';
@@ -127,6 +127,8 @@ describe('M2 sessions are stored in Redis and PostgreSQL', () => {
 
 describe('M2 session limits: 30 minutes idle, 10 on finance screens, 12 hours in any case', () => {
   const minutes = (n: number) => n * 60_000;
+  // These tests move the clock forward. Started from the real time they would run into the 2:00 AM sign-out at night.
+  beforeEach(atNineAmPk);
 
   it('ends a normal session after 30 minutes without activity, but any activity keeps it alive', async () => {
     const me = await t.signIn(SALES1);

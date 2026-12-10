@@ -1,7 +1,7 @@
 "use client";
 /**
  * Session timers (plan §6, spec §4.6):
- *  - idle logout after 30 min (10 min on finance screens)
+ *  - idle logout after 30 min (10 min on finance screens, and on Home while it shows the live finance cards)
  *  - "still here" heartbeat every 60 s
  *  - one screen event per page open
  *
@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useSession } from "@/lib/auth/session";
+import { useCan } from "@/lib/auth/viewer";
+import { HOME_FINANCE_LIVE } from "@/features/home/live";
 import { sendHeartbeat, trackScreen } from "@/lib/telemetry";
 import { matchNav } from "@/lib/nav";
 
@@ -18,6 +20,14 @@ export const FINANCE_PREFIXES = ["/finance", "/payroll", "/billing"];
 
 export function isFinanceRoute(pathname: string) {
   return FINANCE_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + "/"));
+}
+
+/**
+ * Does this screen use the 10-minute finance idle limit? The finance routes, and Home ("/") while it shows this viewer the live
+ * finance cards (Module 11 switched on, `insights.view`): profit and cash must not stay on an unattended screen for 30 minutes.
+ */
+export function usesFinanceIdleLimit(pathname: string, home: { financeCardsLive: boolean; seesInsights: boolean }) {
+  return isFinanceRoute(pathname) || (pathname === "/" && home.financeCardsLive && home.seesInsights);
 }
 
 const IDLE_AFTER_MS = 5 * 60_000;
@@ -28,7 +38,8 @@ export function useSessionTimers() {
   const signOutIdle = useSession((s) => s.signOutIdle);
   const lastInput = useRef(0);
   const activeThisMinute = useRef(false);
-  const onFinanceScreen = isFinanceRoute(pathname);
+  const seesInsights = useCan("insights.view");
+  const onFinanceScreen = usesFinanceIdleLimit(pathname, { financeCardsLive: HOME_FINANCE_LIVE, seesInsights });
   const limitMin = onFinanceScreen ? 10 : 30;
   const [state, setState] = useState({ secondsLeft: limitMin * 60, isIdle: false });
 

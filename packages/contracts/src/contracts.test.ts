@@ -143,6 +143,13 @@ describe('outbox event contracts', () => {
       'scorecard.drafted',
       'scorecard.released',
       'score_weights.created',
+      'attendance.correction.requested',
+      'audit.integrity.checked',
+      'backup.completed',
+      'backup.restore_tested',
+      'finance.period.close_requested',
+      'finance.period.closed',
+      'ledger.entry.submitted',
     ].sort());
     for (const versions of Object.values(outboxEventSchemas)) {
       expect(Object.keys(versions)).toEqual(['1']);
@@ -1179,5 +1186,114 @@ describe('finance notes', () => {
       expect(recordInvoicePaymentSchema.safeParse({ ...p, notes: 'Card 4111 1111 1111 1111' }).success).toBe(false);
       expect(recordInvoicePaymentSchema.safeParse({ ...p, notes: 'a'.repeat(2001) }).success).toBe(false);
     });
+  });
+});
+
+describe('Modules 10 to 12 event contracts', () => {
+  const closed = { ...base, type: 'finance.period.closed', payload: { month: '2026-10', byEmpId: 'ACV-0003' } };
+  const closeRequested = { ...base, actor: 'ACV-0010', type: 'finance.period.close_requested', payload: { month: '2026-10', byEmpId: 'ACV-0010' } };
+  const submitted = {
+    ...base,
+    actor: 'ACV-0010',
+    type: 'ledger.entry.submitted',
+    payload: { entryNumber: 'JE-2026-0071', source: 'manual', makerEmpId: 'ACV-0010', requiredLevel: 2, ownerNotice: null },
+  };
+  const correctionRequested = {
+    ...base,
+    actor: 'ACV-0007',
+    type: 'attendance.correction.requested',
+    payload: { empId: 'ACV-0007', date: '2026-11-09', approverEmpId: 'ACV-0004' },
+  };
+  const integrity = {
+    ...base,
+    actor: 'system',
+    type: 'audit.integrity.checked',
+    payload: { ok: true, rows: 1204, headSeq: 1204, brokenAtSeq: null, reason: null },
+  };
+  const backupDone = { ...base, actor: 'system', type: 'backup.completed', payload: { kind: 'daily', ok: true, copiesKept: 31 } };
+  const restoreTested = { ...base, type: 'backup.restore_tested', payload: { ok: true, byEmpId: 'ACV-0004' } };
+
+  const all = [closed, closeRequested, submitted, correctionRequested, integrity, backupDone, restoreTested];
+
+  it('accepts the documented payload of every new event', () => {
+    for (const event of all) expect(outboxEventSchema.safeParse(event).success, event.type).toBe(true);
+  });
+
+  it('every new event is registered at version 1 only, in the map and in the union', () => {
+    for (const event of all) {
+      expect(Object.keys(outboxEventSchemas[event.type as keyof typeof outboxEventSchemas]), event.type).toEqual(['1']);
+      expect(outboxEventSchema.safeParse({ ...event, version: 2 }).success, event.type).toBe(false);
+    }
+  });
+
+  it('refuses an amount or any other field that is not documented, on every new event', () => {
+    for (const event of all) {
+      for (const extra of [{ amount: '1250.00' }, { totalAmount: 1250 }, { balance: '0.00' }, { entryId: base.id }]) {
+        expect(outboxEventSchema.safeParse({ ...event, payload: { ...event.payload, ...extra } }).success, `${event.type} + ${Object.keys(extra)[0]}`).toBe(false);
+      }
+    }
+  });
+
+  it('refuses an internal UUID where an Emp-ID is required', () => {
+    expect(outboxEventSchema.safeParse({ ...closed, payload: { ...closed.payload, byEmpId: base.id } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...closeRequested, payload: { ...closeRequested.payload, byEmpId: base.id } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...submitted, payload: { ...submitted.payload, makerEmpId: base.id } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...correctionRequested, payload: { ...correctionRequested.payload, empId: base.id } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...correctionRequested, payload: { ...correctionRequested.payload, approverEmpId: base.id } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...restoreTested, payload: { ok: true, byEmpId: base.id } }).success).toBe(false);
+  });
+
+  it('months and days have their fixed shape', () => {
+    expect(outboxEventSchema.safeParse({ ...closed, payload: { ...closed.payload, month: '2026-10-01' } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...closed, payload: { ...closed.payload, month: '2026-13' } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...correctionRequested, payload: { ...correctionRequested.payload, date: '09/11/2026' } }).success).toBe(false);
+  });
+
+  it('ledger.entry.submitted: level 1 or 2, owner notice one of two reasons or null', () => {
+    expect(outboxEventSchema.safeParse({ ...submitted, payload: { ...submitted.payload, requiredLevel: 1, ownerNotice: 'capital_or_loan' } }).success).toBe(true);
+    expect(outboxEventSchema.safeParse({ ...submitted, payload: { ...submitted.payload, ownerNotice: 'large_amount' } }).success).toBe(true);
+    expect(outboxEventSchema.safeParse({ ...submitted, payload: { ...submitted.payload, requiredLevel: 3 } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...submitted, payload: { ...submitted.payload, ownerNotice: 'big' } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...submitted, payload: { ...submitted.payload, approverLevel: 2 } }).success).toBe(false);
+  });
+
+  it('ledger.entry.submitted: an import reference is optional, 12 hex characters, never an id', () => {
+    const accepts = (importRef: unknown) => outboxEventSchema.safeParse({ ...submitted, payload: { ...submitted.payload, importRef } }).success;
+    expect(accepts('0b1c3a5277f4')).toBe(true);
+    for (const bad of [base.id, '', '0B1C3A5277F4', '0b1c3a5277f', '0b1c3a5277f40', 'import:0b1c3a', 12, null]) expect(accepts(bad), String(bad)).toBe(false);
+  });
+
+  it('attendance.correction.requested names an approver (the request is refused when nobody is above)', () => {
+    expect(outboxEventSchema.safeParse({ ...correctionRequested, payload: { ...correctionRequested.payload, approverEmpId: null } }).success).toBe(false);
+  });
+
+  it('attendance.correction.requested carries no internal id: a correction id is refused', () => {
+    expect(outboxEventSchema.safeParse({ ...correctionRequested, payload: { ...correctionRequested.payload, correctionId: base.id } }).success).toBe(false);
+    expect(JSON.stringify(correctionRequested.payload)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+  });
+
+  it('audit.integrity.checked: a failed check may also name the newest broken row and the count, as whole numbers', () => {
+    const broken = { ...integrity, payload: { ok: false, rows: 1204, headSeq: 1204, brokenAtSeq: 57, reason: 'hash_mismatch', newestBrokenAtSeq: 900, brokenRows: 2 } };
+    expect(outboxEventSchema.safeParse(broken).success).toBe(true);
+    for (const patch of [{ newestBrokenAtSeq: -1 }, { newestBrokenAtSeq: 1.5 }, { newestBrokenAtSeq: null }, { brokenRows: 0 }, { brokenRows: '2' }, { brokenRowIds: [57] }]) {
+      expect(outboxEventSchema.safeParse({ ...broken, payload: { ...broken.payload, ...patch } }).success, JSON.stringify(patch)).toBe(false);
+    }
+  });
+
+  it('audit.integrity.checked: a failure names where and why, and an empty chain has no head', () => {
+    const broken = { ...integrity, payload: { ok: false, rows: 1204, headSeq: 1204, brokenAtSeq: 311, reason: 'hash_mismatch' } };
+    expect(outboxEventSchema.safeParse(broken).success).toBe(true);
+    expect(outboxEventSchema.safeParse({ ...integrity, payload: { ok: true, rows: 0, headSeq: null, brokenAtSeq: null, reason: null } }).success).toBe(true);
+    expect(outboxEventSchema.safeParse({ ...broken, payload: { ...broken.payload, reason: 'tampered' } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...broken, payload: { ...broken.payload, rows: -1 } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...broken, payload: { ok: false, rows: 1204 } }).success).toBe(false);
+  });
+
+  it('backup events: a kind from the list, a count, and who did the restore test (null for the automatic check)', () => {
+    expect(outboxEventSchema.safeParse({ ...backupDone, payload: { kind: 'monthly', ok: false, copiesKept: 0 } }).success).toBe(true);
+    expect(outboxEventSchema.safeParse({ ...backupDone, payload: { kind: 'weekly', ok: true, copiesKept: 3 } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...backupDone, payload: { kind: 'daily', ok: true, copiesKept: 1.5 } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...backupDone, payload: { kind: 'daily', ok: 'yes', copiesKept: 3 } }).success).toBe(false);
+    expect(outboxEventSchema.safeParse({ ...restoreTested, actor: 'system', payload: { ok: false, byEmpId: null } }).success).toBe(true);
   });
 });

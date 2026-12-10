@@ -8,6 +8,7 @@ import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
 import { pkClockLabel, pkDate } from '../common/pakistan-time';
+import { escapeHtml } from '../common/text-safety';
 import { noteActivity } from '../common/request-context';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
@@ -56,8 +57,6 @@ export interface FlaggedActivity {
 
 /** The settings section the alert rules read (plan section 17 "alert rules"). */
 export const ALERT_SETTINGS_SECTION = 'alert-rules';
-/** Where Settings > Alert rules saves them (GET/PUT /settings/modules/alert_rules). */
-export const ALERT_SETTINGS_MODULE = 'alert_rules';
 
 /**
  * Security alerts (plan section 8 "Alerts the system raises"): stored in security_alerts (insert-only), mailed to the
@@ -80,17 +79,8 @@ export class ActivityAlertsService {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  /**
-   * The alert rules in force: what was saved on the Settings screen; before the first save, an older system_settings row
-   * or the defaults. A broken stored row falls back the same way.
-   */
-  async rules(): Promise<AlertRuleSettings> {
-    const saved = await this.prisma.moduleSetting.findUnique({ where: { module: ALERT_SETTINGS_MODULE }, select: { value: true } });
-    if (saved) {
-      const parsed = alertRuleSettingsSchema.safeParse({ ...ALERT_RULE_DEFAULTS, ...(saved.value as Record<string, unknown>) });
-      if (parsed.success) return parsed.data;
-      this.logger.warn('The saved alert rules are not valid; using the defaults');
-    }
+  /** The alert-rules settings (stored values over the defaults; a broken stored row falls back to the defaults). */
+  rules(): Promise<AlertRuleSettings> {
     return this.settings.read<AlertRuleSettings>(ALERT_SETTINGS_SECTION, alertRuleSettingsSchema, ALERT_RULE_DEFAULTS);
   }
 
@@ -306,8 +296,4 @@ function toAlertView(r: Prisma.SecurityAlertGetPayload<{ include: typeof ALERT_I
     kind: r.kind,
     ...(r.check ? { checkedBy: r.check.checker.empId, checkedAt: r.check.checkedAt.toISOString(), note: r.check.note } : {}),
   };
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Spreadsheet" };
 
 export default function SheetPage() {
   return (
-    <DemoOnlyGate title="Spreadsheet">
+    <DemoOnlyGate title="Spreadsheet" needs={["m11"]}>
       <SheetScreen />
     </DemoOnlyGate>
   );

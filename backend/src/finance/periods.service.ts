@@ -171,6 +171,7 @@ export class PeriodsService {
         }
         await tx.financePeriodEvent.create({ data: { month, action: 'close_requested', actorId: actor.id } });
         await this.audit.record({ actorId: actor.id, action: 'finance.period.close_requested', targetType: 'finance_period', targetId: month, ...client }, tx);
+        await this.outbox.emit({ type: 'finance.period.close_requested', actor: actor.empId, payload: { month, byEmpId: actor.empId } }, tx);
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw conflict('state_changed', 'The month changed meanwhile; reload it');
@@ -194,6 +195,7 @@ export class PeriodsService {
       if (count === 0) throw conflict('state_changed', 'The month changed meanwhile; reload it');
       await tx.financePeriodEvent.create({ data: { month, action: 'close_approved', actorId: actor.id } });
       await this.audit.record({ actorId: actor.id, action: 'finance.period.closed', targetType: 'finance_period', targetId: month, ...client }, tx);
+      await this.outbox.emit({ type: 'finance.period.closed', actor: actor.empId, payload: { month, byEmpId: actor.empId } }, tx);
     });
     return this.get(actor, month);
   }

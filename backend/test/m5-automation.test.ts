@@ -6,6 +6,8 @@ import { OutboxDispatcher } from '../src/events/outbox-dispatcher.service';
 import { OutboxService } from '../src/events/outbox.service';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { JobRunner } from '../src/jobs/job-runner.service';
+import { M12_NOTIFICATIONS_CONSUMER } from '../src/notifications/notification-consumers.service';
+import { OutboxConsumerRunner } from '../src/events/outbox-consumer-runner.service';
 import { OffboardingService } from '../src/people/offboarding.service';
 import { addDays, isoWeekdayOf } from '../src/tasks/rules/task-deadlines';
 import { dueOccurrences, occurrenceRunAt } from '../src/tasks/rules/task-repeat';
@@ -57,6 +59,12 @@ beforeAll(async () => {
   repeat = t.app.get(TaskRepeat);
   handover = t.app.get(TaskHandover);
   for (const e of await prisma.employee.findMany({ select: { id: true, empId: true } })) ids[e.empId] = e.id;
+  // Module 12: managers have the daily summary on by default, which holds back their NON-essential single mails (an overdue notice, an
+  // answer). This file is about the task automation, so the CTO and the Director take their mails at once here, as before; the
+  // preference hook has its own tests at the end of "task mails".
+  for (const manager of [CTO, DIRECTOR]) {
+    await prisma.notificationPreference.upsert({ where: { employeeId: ids[manager] }, update: { dailySummary: false }, create: { employeeId: ids[manager], emailOff: [], dailySummary: false } });
+  }
 });
 // Reminder and repeat jobs armed by an earlier test must not run (by the job runner's own timer) during a later one.
 beforeEach(async () => {
@@ -937,6 +945,53 @@ describe('task mails', () => {
     await pass(5 * 60_000); // past the retry delay
     expect(mailsWith('Sent back for rework', MARIAM)).toHaveLength(1);
     expect(await prisma.outboxDelivery.count({ where: { eventId: waiting[0].id, consumer: 'tasks.mail' } })).toBe(1);
+  });
+
+  // ------------------------------------------------------------------- Module 12: the notification preferences are asked first
+
+  const setPrefs = (empId: string, emailOff: string[], dailySummary: boolean) =>
+    prisma.notificationPreference.upsert({ where: { employeeId: ids[empId] }, update: { emailOff, dailySummary }, create: { employeeId: ids[empId], emailOff, dailySummary } });
+  /** The bell notices are made by Module 12's reader of the outbox runner (the task mails by the dispatcher). */
+  const makeNotices = () => t.app.get(OutboxConsumerRunner).drain(M12_NOTIFICATIONS_CONSUMER);
+
+  it('a kind of mail the person switched off is not sent; the others still are; the notice is not lost (the bell row is made)', async () => {
+    await setPrefs(DEV2, ['task_assigned'], false);
+    try {
+      const task = await makeTask();
+      await makeNotices(); // whatever was waiting before
+      const before = await prisma.notification.count({ where: { recipientId: ids[DEV2], type: 'task_assigned' } });
+      t.mailer.clear();
+      await emitCreated(task.id, CTO);
+      await dispatcher.tick();
+      await makeNotices();
+      expect(mailsWith('New task', MARIAM)).toHaveLength(0); // task_assigned is switched off
+      expect(await prisma.notification.count({ where: { recipientId: ids[DEV2], type: 'task_assigned' } })).toBe(before + 1);
+      await setStatus(task.id, 'on_hold', CTO);
+      expect(mailsWith('Put on hold', MARIAM)).toHaveLength(1); // task_reviewed is still on
+    } finally {
+      await prisma.notificationPreference.deleteMany({ where: { employeeId: ids[DEV2] } });
+    }
+  });
+
+  it('a person with the daily summary on gets no single mail for a non-essential notice, but a review waiting for them is always mailed', async () => {
+    await setPrefs(CTO, [], true);
+    try {
+      const task = await makeTask();
+      await prisma.task.update({ where: { id: task.id }, data: { status: 'in_progress', startedAt: t.clock.now() } });
+      t.mailer.clear();
+      // an overdue notice to the CTO (the assigner): left to the summary; to the assignee: sent
+      await prisma.scheduledJob.deleteMany({ where: { type: 'task.reminder', status: 'pending' } });
+      await outbox.emit({ type: 'task.reminder.due', actor: 'system', payload: { taskId: task.id, number: task.number, kind: 'overdue', recipients: [DEV2, CTO], deadline: task.deadline.toISOString(), day: pkDay() } });
+      await dispatcher.tick();
+      expect(mailsWith('Overdue', MARIAM, task.number)).toHaveLength(1);
+      expect(mailsWith('Overdue', OMAR, task.number)).toHaveLength(0);
+      // handed in: the CTO is the reviewer and an approval is locked on
+      t.mailer.clear();
+      await setStatus(task.id, 'submitted', DEV2);
+      expect(mailsWith('Waiting for your review', OMAR)).toHaveLength(1);
+    } finally {
+      await setPrefs(CTO, [], false);
+    }
   });
 });
 

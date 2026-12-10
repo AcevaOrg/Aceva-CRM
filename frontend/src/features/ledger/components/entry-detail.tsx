@@ -83,6 +83,8 @@ function EntryDetail({ id }: { id: string }) {
   const reversalOf = all.data?.find((x) => x.id === e.reversalOf);
   const reversedBy = all.data?.find((x) => x.id === e.reversedBy);
   const pendingReversal = all.data?.find((x) => x.reversalOf === e.id && x.status !== "reversed" && x.status !== "posted");
+  // A reversal of an entry that was corrected cannot be reversed (the original would come back next to its corrected copy).
+  const correctedCopy = reversalOf?.correctedBy;
 
   const doApprove = async () => {
     if ((live ? e.needsStepUp : e.ceoNotified) && !(await stepUp({ action: `Approve and post ${e.number}`, detail: `${formatMoney(Number(e.baseTotal.amount), { exact: true })} · ${e.description}` }))) return;
@@ -176,7 +178,7 @@ function EntryDetail({ id }: { id: string }) {
                 </Button>
               </>
             )}
-            {e.status === "posted" && !pendingReversal && canPrepare && (
+            {e.status === "posted" && !pendingReversal && !correctedCopy && canPrepare && (
               <Button variant="outline" onClick={doReverse} loading={reverse.isPending}>
                 <Undo2 /> Reverse
               </Button>
@@ -217,6 +219,11 @@ function EntryDetail({ id }: { id: string }) {
             <Banner tone="info">
               This entry reverses <Link className="font-mono font-semibold underline" href={`/finance/ledger/${reversalOf.id}`}>{reversalOf.number}</Link>
               {e.status !== "posted" ? ". When it is approved, the original is marked reversed." : "."}
+            </Banner>
+          )}
+          {correctedCopy && e.status === "posted" && (
+            <Banner tone="info">
+              This reversal cancels the entry that was already corrected by <span className="font-mono font-semibold">{correctedCopy}</span>. It cannot be reversed; enter a new entry instead.
             </Banner>
           )}
 

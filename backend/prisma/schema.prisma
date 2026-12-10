@@ -2304,6 +2304,9 @@ model LedgerAccount {
   systemRole            String?      @unique @map("system_role")
   /// A longer note (up to 2000 characters, checked by the database too). Bank accounts are ledger accounts: their note is here.
   notes                 String?
+  /// Module 10: what the account IS (24 roles), which decides its place in the statements. Null = not mapped yet. The database
+  /// checks it against the group, forces `cash` on a bank account and refuses a change once the account has posted lines in a closed month.
+  statementRole         AccountStatementRole? @map("statement_role")
   archivedAt            DateTime?    @map("archived_at") @db.Timestamptz(3)
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   createdBy             String?      @map("created_by") @db.Uuid
@@ -2457,6 +2460,11 @@ model JournalEntry {
   /// At most one reversal that is not rejected per entry (partial unique index "journal_entries_one_live_reversal",
   /// migration 20261112230000): a rejected reversal draft does not block a new one.
   reversalOfId   String?            @map("reversal_of_id") @db.Uuid
+  /// Module 11, the correction link: set on the CORRECTED COPY of a posted entry and pointing at the original it replaces (the original
+  /// is frozen by a trigger, so the link lives on the new entry). Manual source only, never itself; at most one copy that is not rejected
+  /// per original (partial unique index "journal_entries_one_live_correction"); the copy cannot be posted before the reversal of the
+  /// original is posted (trigger "journal_entries_correction_order", marker "(correction_needs_reversal)"). Migration 20261215110000.
+  correctsId     String?            @map("corrects_id") @db.Uuid
   makerId        String             @map("maker_id") @db.Uuid
   submittedAt    DateTime?          @map("submitted_at") @db.Timestamptz(3)
   /// The approval tier the amount needed when it was submitted (a level number).
@@ -2473,6 +2481,9 @@ model JournalEntry {
   project    FinanceProject?     @relation(fields: [projectId], references: [id])
   reversalOf JournalEntry?       @relation("Reversal", fields: [reversalOfId], references: [id])
   reversedBy JournalEntry[]      @relation("Reversal")
+  /// Module 11: the posted original this entry is the corrected copy of, and the copies of this entry (one at most is not rejected).
+  corrects    JournalEntry?      @relation("Correction", fields: [correctsId], references: [id])
+  correctedBy JournalEntry[]     @relation("Correction")
   lines      JournalLine[]
   events     JournalEntryEvent[]
   receipts   Receipt[]
@@ -2843,6 +2854,8 @@ model OutboxConsumption {
 }
 
 /// An in-app notification (the bell). One per recipient and dedupe key, so a retried event never creates a second one.
+/// Migration 20261215120100_m12_notification_rules adds, in SQL only: only read_at may change, once; no delete or truncate;
+/// and a partial index of the unread rows.
 model Notification {
   id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   recipientId   String    @map("recipient_id") @db.Uuid
@@ -4694,3 +4707,258 @@ model IntegrationCountFlag {
   @@index([resolvedById])
   @@map("integration_count_flags")
 }
+
+// ===== Modules 10 to 12: one block per module. A schema task adds models only between its own markers, one task at a time. =====
+
+// ===== M10 models BEGIN =====
+
+/// What a ledger account IS, for the financial statements (Module 10, design 3.2). The same 24 names and the same group table as
+/// backend/src/statements/rules/statement-roles.ts; a test compares them with the migration.
+enum AccountStatementRole {
+  // asset
+  cash
+  receivable
+  prepayment
+  tax_asset
+  other_asset
+  fixed_asset
+  accumulated_depreciation
+  // liability
+  payable
+  salary_payable
+  tax_payable
+  accrued
+  customer_advance
+  other_liability
+  loan
+  // equity
+  share_capital
+  retained_earnings
+  dividends
+  other_equity
+  // income
+  revenue
+  other_income
+  fx
+  // expense
+  expense
+  depreciation
+  finance_cost
+
+  @@map("account_statement_role")
+}
+
+/// The five statements of a closed month, one row per statement per close (Module 10, design 3.3). Insert-only (database triggers):
+/// a snapshot is never edited, deleted or truncated. `month` is a foreign key to finance_periods in the SQL (no relation here, so the
+/// finished FinancePeriod model stays untouched). Money inside `content` is a decimal string, in PKR.
+model StatementSnapshot {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// 'YYYY-MM'
+  month                 String
+  /// The close number: 1 for the first close of the month, 2 after a reopen and a second close.
+  version               Int
+  /// balance-sheet, income, cash-flow, equity, comprehensive
+  statementType         String    @map("statement_type")
+  fromDate              DateTime  @map("from_date") @db.Date
+  toDate                DateTime  @map("to_date") @db.Date
+  financeYearStartMonth Int       @map("finance_year_start_month")
+  usdRate               Decimal?  @map("usd_rate") @db.Decimal(18, 6)
+  usdRateDate           DateTime? @map("usd_rate_date") @db.Date
+  /// { sections, checks }, labels and codes copied in.
+  content               Json
+  contentSha256         String    @map("content_sha256")
+  /// close or backfill
+  source                String
+  createdBy             String?   @map("created_by") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([month, version, statementType])
+  @@index([month, statementType, version(sort: Desc)])
+  @@map("statement_snapshots")
+}
+
+/// A statement the Director marked final, for any range of closed months (Module 10, design 3.3). Insert-only. Not unique: after a
+/// reopen and a new close the same range can be marked again.
+model StatementFinal {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  statementType         String    @map("statement_type")
+  fromDate              DateTime  @map("from_date") @db.Date
+  toDate                DateTime  @map("to_date") @db.Date
+  financeYearStartMonth Int       @map("finance_year_start_month")
+  usdRate               Decimal?  @map("usd_rate") @db.Decimal(18, 6)
+  usdRateDate           DateTime? @map("usd_rate_date") @db.Date
+  content               Json
+  contentSha256         String    @map("content_sha256")
+  markedBy              String    @map("marked_by") @db.Uuid
+  markedAt              DateTime  @default(now()) @map("marked_at") @db.Timestamptz(3)
+
+  @@index([statementType, fromDate, toDate, markedAt(sort: Desc)])
+  @@map("statement_finals")
+}
+
+// ===== M10 models END =====
+
+// ===== M11 models BEGIN =====
+
+/// A saved arrangement of the finance spreadsheet (Module 11, design 3.1): filters, sort, column widths and frozen columns, totals
+/// functions. Private to its owner unless `shared` (then every holder of sheet.view sees it; only the owner changes it). A preference,
+/// not a financial record, so the owner may delete it (the service audits that). The definition holds ids, codes and settings only,
+/// never names or amounts. `owner_id` is a foreign key to employees in the SQL only (no relation here, so the finished Employee model
+/// stays untouched). The unique index on (owner_id, lower(name)) and the partial index on shared views exist only in the SQL.
+model SheetView {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId    String   @map("owner_id") @db.Uuid
+  /// 3 to 80 characters, already trimmed; two views of one person cannot share a name (ignoring capitals).
+  name       String
+  shared     Boolean  @default(false)
+  /// { version: 1, filters, sort, columns, totals ... } (backend/src/analysis/rules/sheet-view-rules.ts). An object, at most 16 KB.
+  definition Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy  String?  @map("created_by") @db.Uuid
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy  String?  @map("updated_by") @db.Uuid
+
+  @@index([ownerId])
+  @@map("sheet_views")
+}
+
+// ===== M11 models END =====
+
+// ===== M12 models BEGIN =====
+
+/// One link of the tamper-evident chain over audit_log (Module 12, RECONCILIATION A.1). A service appends one entry per audit row, in
+/// the order it chained them (seq), every 60 seconds; the nightly check recomputes every link. Insert-only (database triggers), and a
+/// guard trigger accepts only the next number continuing from the head's hash. audit_log itself is NOT touched (no column, no trigger).
+/// `audit_id` is a foreign key to audit_log in the SQL only (no relation here, so the finished AuditLog model stays untouched).
+/// The service always sends `seq` (head + 1): an identity value drawn and rolled back would leave a hole the check reports as missing.
+model AuditChainRow {
+  seq       Int      @id @default(autoincrement())
+  auditId   String   @unique @map("audit_id") @db.Uuid
+  /// 64 lower-case hex characters; 64 zeros for the first entry.
+  prevHash  String   @map("prev_hash")
+  hash      String
+  chainedAt DateTime @default(now()) @map("chained_at") @db.Timestamptz(3)
+
+  @@map("audit_chain")
+}
+
+/// One run of the chain check (Module 12). Insert-only. `headSeq` and `headHash` are the newest entry the check saw: the anchor the next
+/// check compares against. `anchor*` say which outside copy of the head THIS check was compared with. A passed check has no
+/// `brokenAtSeq` and no `reason`; a failed one has both. The checks live in the SQL (source, reason, verdict, numbers, head, anchor).
+model AuditIntegrityCheck {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  checkedAt    DateTime @default(now()) @map("checked_at") @db.Timestamptz(3)
+  /// job, manual or startup
+  source       String
+  ok           Boolean
+  rowsChecked  Int      @map("rows_checked")
+  headSeq      Int?     @map("head_seq")
+  headHash     String?  @map("head_hash")
+  brokenAtSeq  Int?     @map("broken_at_seq")
+  /// hash_mismatch, prev_hash_mismatch, gap, truncated or anchor_mismatch
+  reason       String?
+  anchorSeq    Int?     @map("anchor_seq")
+  anchorHash   String?  @map("anchor_hash")
+  /// previous_check or backup
+  anchorSource String?  @map("anchor_source")
+  durationMs   Int      @default(0) @map("duration_ms")
+
+  @@index([checkedAt(sort: Desc)])
+  @@map("audit_integrity_checks")
+}
+
+/// One backup run (Module 12), kept for ever as history. A run is `running`, then moves ONCE to `succeeded` or `failed`; a succeeded run
+/// has `dbRef`, `dbSha256` and `keyId` (database CHECK). After that the row is frozen except `prunedAt`, set once when retention removes
+/// the copy. `isMonthly` is the first successful run of a Pakistan month ("monthly" on the screen, "daily" otherwise). `dedupeKey` is
+/// backup.nightly:<day> or backup.manual:<uuid>. `triggeredBy` is the employee of a manual run (foreign key in the SQL only).
+model BackupRun {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// scheduled or manual
+  trigger         String
+  isMonthly       Boolean   @default(false) @map("is_monthly")
+  /// running, succeeded or failed
+  status          String    @default("running")
+  /// Where the copies go: local today; demo for the demo rows.
+  target          String
+  startedAt       DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(3)
+  /// Object keys inside the target.
+  dbRef           String?   @map("db_ref")
+  filesRef        String?   @map("files_ref")
+  manifestRef     String?   @map("manifest_ref")
+  /// Size of the encrypted objects.
+  dbBytes         BigInt?   @map("db_bytes")
+  filesBytes      BigInt?   @map("files_bytes")
+  /// SHA-256 (64 hex characters) of the encrypted objects.
+  dbSha256        String?   @map("db_sha256")
+  filesSha256     String?   @map("files_sha256")
+  filesCount      Int?      @map("files_count")
+  /// The key that sealed the copy (a fingerprint or label), never the key.
+  keyId           String?   @map("key_id")
+  pgDumpVersion   String?   @map("pg_dump_version")
+  /// The newest applied migration at backup time.
+  schemaMigration String?   @map("schema_migration")
+  /// The audit chain head at backup time (the outside anchor of the chain).
+  auditHeadSeq    Int?      @map("audit_head_seq")
+  auditHeadHash   String?   @map("audit_head_hash")
+  /// Short, no secrets, no connection string.
+  error           String?
+  triggeredBy     String?   @map("triggered_by") @db.Uuid
+  dedupeKey       String    @unique @map("dedupe_key")
+  prunedAt        DateTime? @map("pruned_at") @db.Timestamptz(3)
+
+  restoreTests  BackupRestoreTest[]
+  offsiteCopies BackupOffsiteCopy[]
+
+  @@index([startedAt(sort: Desc)])
+  @@index([status, startedAt(sort: Desc)])
+  @@map("backup_runs")
+}
+
+/// One attempt of the off-site copy of a backup run (Module 12), insert-only. `copy`: the run's objects were sent to the second server;
+/// `verified` means every one is there with the SHA-256 of the local copy. `remove`: after retention removed the local copy, the run's
+/// objects were removed from the second server; `verified` means they are gone. A failed attempt has a fixed, secret-free `error`.
+/// `destination` is a fingerprint of the server, port, user and folder, never the address. The partial unique index (one verified copy
+/// and one verified removal per run and destination), the CHECKs and the triggers are in the SQL only.
+model BackupOffsiteCopy {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  /// copy or remove
+  action      String
+  verified    Boolean
+  destination String
+  /// When the attempt ended.
+  copiedAt    DateTime @default(now()) @map("copied_at") @db.Timestamptz(3)
+  /// At most 300 characters; null when verified.
+  error       String?
+
+  run BackupRun @relation(fields: [runId], references: [id])
+
+  @@index([runId, copiedAt(sort: Desc)])
+  @@map("backup_offsite_copies")
+}
+
+/// A restore test (Module 12). Insert-only, and only about a run that succeeded. `automatic` is the server's own check (no person,
+/// `checks` says what it looked at); `manual` is a Director or CTO recording a real restore on a test server (a person, no `checks`).
+/// `testedBy` is a foreign key to employees in the SQL only.
+model BackupRestoreTest {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  /// automatic or manual
+  kind        String
+  testedAt    DateTime @default(now()) @map("tested_at") @db.Timestamptz(3)
+  testedBy    String?  @map("tested_by") @db.Uuid
+  ok          Boolean
+  durationMin Int      @default(0) @map("duration_min")
+  /// 3 to 500 characters.
+  note        String
+  checks      Json?
+
+  run BackupRun @relation(fields: [runId], references: [id])
+
+  @@index([testedAt(sort: Desc)])
+  @@index([runId])
+  @@map("backup_restore_tests")
+}
+
+// ===== M12 models END =====

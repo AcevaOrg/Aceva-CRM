@@ -6,6 +6,7 @@
  * Money amounts are decimal STRINGS with 2 decimals. PKR is the base currency;
  * USD entries keep the exchange rate used on the entry (plan §13).
  */
+import type { FinancialStatementRole } from "@aceva/contracts";
 import type { ApprovalStep, Attachment, Currency, Money, RoleKey } from "@/types";
 
 export type AccountGroup = "asset" | "liability" | "equity" | "income" | "expense";
@@ -56,6 +57,13 @@ export interface Account {
   balance: Money;
   /** For USD accounts: balance in USD. */
   foreignBalance?: Money;
+  /**
+   * Module 10: what the account IS in the financial statements. `null` = not mapped yet (the statements warn about it);
+   * `undefined` = the mock chart has not stored one (the screens then show the one derived from `kind`).
+   */
+  statementRole?: FinancialStatementRole | null;
+  /** Other comprehensive income flag (equity accounts only). */
+  isOci?: boolean;
 }
 
 export type EntryStatus = "draft" | "pending_approval" | "posted" | "reversed";
@@ -113,6 +121,8 @@ export interface JournalEntry {
   chain: ApprovalStep[];
   reversalOf?: string;
   reversedBy?: string;
+  /** Live mode: the number of the live corrected copy of this entry (a spreadsheet correction), when there is one. */
+  correctedBy?: string;
   attachments: Attachment[];
   history: EntryEvent[];
   /** Note left when an approver sent it back. */

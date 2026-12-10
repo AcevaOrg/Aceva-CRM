@@ -16,7 +16,9 @@ import {
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LevelMark } from "@/components/shared/level-mark";
-import { useMarkRead, useNotifications } from "@/features/system/hooks";
+import { useQueryClient } from "@tanstack/react-query";
+import { useMarkRead, useNotifications, useUnreadCount } from "@/features/system/hooks";
+import { notificationHref } from "@/features/system/live-map";
 import { NOTIFICATION_GROUP, type Notification } from "@/features/system/types";
 import { useCheckInState } from "@/features/attendance/check-in-state";
 import { canCheckInNow, startLabel } from "@/features/attendance/logic";
@@ -133,7 +135,8 @@ export function SessionRing({ secondsLeft, limitMin, isIdle }: { secondsLeft: nu
 
 function NotificationRow({ n, onOpen }: { n: Notification; onOpen: () => void }) {
   return (
-    <Link href={n.link ?? "/notifications"} onClick={onOpen} className={cn("flex gap-3 rounded-lg px-2.5 py-2 transition hover:bg-muted", !n.read && "bg-primary/5")}>
+    // only ever a path inside the app: anything else opens the notifications page
+    <Link href={notificationHref(n)} onClick={onOpen} className={cn("flex gap-3 rounded-lg px-2.5 py-2 transition hover:bg-muted", !n.read && "bg-primary/5")}>
       <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-primary")} aria-hidden />
       <span className="grid min-w-0 gap-0.5">
         <span className="text-[13px] font-medium leading-snug">{n.title}</span>
@@ -145,11 +148,20 @@ function NotificationRow({ n, onOpen }: { n: Notification; onOpen: () => void })
 }
 
 export function NotificationsPopover() {
-  const { data = [] } = useNotifications();
-  const markRead = useMarkRead();
   const [tab, setTab] = React.useState<"all" | "approvals" | "mentions">("all");
   const [open, setOpen] = React.useState(false);
-  const unread = data.filter((n) => !n.read).length;
+  const { data = [], isLoading } = useNotifications({ enabled: open });
+  const markRead = useMarkRead();
+  // The badge is the SERVER's total (the list holds only the newest notices), read once a minute.
+  const count = useUnreadCount().data;
+  const unread = count ?? 0;
+  // When that number changes, a notifications page that is open reads its list again.
+  const qc = useQueryClient();
+  const previous = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => {
+    if (previous.current !== undefined && count !== undefined && count !== previous.current) void qc.invalidateQueries({ queryKey: ["system", "notifications"] });
+    previous.current = count;
+  }, [count, qc]);
   const list = data.filter((n) => tab === "all" || NOTIFICATION_GROUP[n.type] === tab).slice(0, 8);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -157,14 +169,16 @@ export function NotificationsPopover() {
         <Button size="icon" variant="ghost" className="relative" aria-label={`Notifications, ${unread} unread`}>
           <Bell />
           {unread > 0 && (
-            <span className="absolute right-1 top-1 grid h-4 min-w-4 place-content-center rounded-full bg-danger px-1 text-[9.5px] font-bold text-white tabular">{unread}</span>
+            <span className="absolute right-1 top-1 grid h-4 min-w-4 place-content-center rounded-full bg-danger px-1 text-[9.5px] font-bold text-white tabular">
+              {unread > 99 ? "99+" : unread}
+            </span>
           )}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(92vw,380px)] p-0">
         <div className="flex items-center justify-between px-4 pb-2 pt-3">
           <p className="font-semibold">Notifications</p>
-          <Button size="sm" variant="ghost" onClick={() => markRead.mutate(undefined)} disabled={!unread}>
+          <Button size="sm" variant="ghost" onClick={() => markRead.mutate(undefined, { onError: (e) => toast.error(e.message) })} disabled={!unread}>
             <CheckCheck /> Mark all read
           </Button>
         </div>
@@ -184,9 +198,11 @@ export function NotificationsPopover() {
         <div className="max-h-[60vh] overflow-y-auto px-1.5 pb-1.5 scrollbar-thin">
           {list.length ? (
             list.map((n) => <NotificationRow key={n.id} n={n} onOpen={() => { setOpen(false); if (!n.read) markRead.mutate([n.id]); }} />)
+          ) : isLoading ? (
+            <p className="py-10 text-center text-[13px] text-muted-foreground">Loading…</p>
           ) : (
             <p className="flex items-center justify-center gap-2 py-10 text-[13px] text-muted-foreground">
-              <CircleCheck className="size-4" /> You&apos;re all caught up
+              <CircleCheck className="size-4" /> {tab === "all" && !unread ? "You're all caught up" : "Nothing new here"}
             </p>
           )}
         </div>

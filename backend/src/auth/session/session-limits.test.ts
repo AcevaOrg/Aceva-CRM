@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import {
   FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, IDLE_LOGOUT_TOLERANCE_MS, MAX_SESSION_MS, idleLimitMs, idleLogoutIsGenuine, nextNightlySignOut, sessionHardEnd,
@@ -71,5 +74,42 @@ describe('the nightly 2:00 AM sign-out (Pakistan time)', () => {
     expect(sessionHardEnd(pk('2026-12-10', '09:00'))).toBe(pk('2026-12-10', '09:00') + MAX_SESSION_MS);
     expect(sessionHardEnd(pk('2026-12-10', '14:00'))).toBe(pk('2026-12-11', '02:00')); // exactly 12 hours: both agree
     expect(sessionHardEnd(pk('2026-12-11', '03:00'))).toBe(pk('2026-12-11', '15:00'));
+  });
+});
+
+/** The browser's own timer: which screens use the 10-minute limit (frontend/src/hooks/use-session-timers.ts). */
+describe('the browser idle limit uses 10 minutes on the finance screens, and on Home while it shows the finance cards', () => {
+  const text = readFileSync(resolve(process.cwd(), '../frontend/src/hooks/use-session-timers.ts'), 'utf8');
+  type Pure = {
+    isFinanceRoute: (pathname: string) => boolean;
+    usesFinanceIdleLimit: (pathname: string, home: { financeCardsLive: boolean; seesInsights: boolean }) => boolean;
+  };
+  /** The file compiled in memory; its imports (React, the router, the session) are never called by the two pure functions. */
+  const hook = ((): Pure => {
+    const { outputText } = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const module = { exports: {} as Record<string, unknown> };
+    new Function('module', 'exports', 'require', outputText)(module, module.exports, () => ({}));
+    return module.exports as unknown as Pure;
+  })();
+  const shown = { financeCardsLive: true, seesInsights: true };
+
+  it('Home counts as a finance screen only when the cards are live AND the viewer may see them', () => {
+    expect(hook.usesFinanceIdleLimit('/', shown)).toBe(true);
+    expect(hook.usesFinanceIdleLimit('/', { ...shown, financeCardsLive: false })).toBe(false); // demo figures, or no Module 11
+    expect(hook.usesFinanceIdleLimit('/', { ...shown, seesInsights: false })).toBe(false); // no finance card for this person
+  });
+
+  it('the finance routes keep the limit whatever Home shows, and other screens never get it', () => {
+    for (const path of ['/finance', '/finance/insights', '/payroll', '/payroll/runs/PR-1', '/billing']) {
+      expect(hook.usesFinanceIdleLimit(path, { financeCardsLive: false, seesInsights: false }), path).toBe(true);
+    }
+    for (const path of ['/tasks', '/people', '/audit', '/financeX', '/approvals']) expect(hook.usesFinanceIdleLimit(path, shown), path).toBe(false);
+  });
+
+  it('the timer asks it with Module 11 being live and the viewer holding insights.view, and sends that answer with the idle sign-out', () => {
+    expect(text).toMatch(/const seesInsights = useCan\("insights\.view"\);/);
+    expect(text).toMatch(/const onFinanceScreen = usesFinanceIdleLimit\(pathname, \{ financeCardsLive: HOME_FINANCE_LIVE, seesInsights \}\);/);
+    expect(text).toMatch(/const limitMin = onFinanceScreen \? 10 : 30;/);
+    expect(text).toMatch(/signOutIdle\(onFinanceScreen\)/);
   });
 });

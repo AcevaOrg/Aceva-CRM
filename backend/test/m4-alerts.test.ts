@@ -199,7 +199,9 @@ describe('M4 who sees security alerts, and who checks them (maker-checker)', () 
 
   it('nobody checks an alert about themselves: the Director checks the CTO, the CTO checks the Director', async () => {
     await t.as(CTO).post('/api/v1/activity/export').send({ rows: 800, format: 'xlsx', module: 'People', dataset: 'Staff list' }).expect(200);
-    await t.as(DIRECTOR).post('/api/v1/activity/export').send({ rows: 900, format: 'pdf', module: 'Payroll', dataset: 'Payroll run' }).expect(200);
+    // A payroll export is built by the server (the browser may no longer record one through POST /activity/export): write its activity record.
+    const director = await prisma.employee.findUniqueOrThrow({ where: { empId: DIRECTOR }, select: { id: true } });
+    recorder.record({ employeeId: director.id, empId: DIRECTOR, occurredAt: t.clock.now(), action: 'export', module: 'Payroll', target: 'Payroll run', description: 'Exported 900 rows of Payroll run (PDF)', financeLinked: true, details: { rows: 900, format: 'pdf', dataset: 'Payroll run' } });
     await settle();
     const [aboutCto] = await alertsOf(CTO, 'large_export');
     const [aboutDirector] = await alertsOf(DIRECTOR, 'large_export');

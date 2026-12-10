@@ -18,6 +18,7 @@ import { formatDate } from "@/lib/dates";
 import { useCan } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
 import { useSaveWeights, useWeightVersions } from "../hooks";
+import { live12 } from "../live";
 import type { WeightsVersion } from "../types";
 import { ChipsEditor, NumberInput, RecentChanges, SettingsSection } from "./settings-kit";
 import { LiveHolidaysSection, LiveLeaveTypesSection, LiveScheduleSection } from "./settings-attendance-live";
@@ -454,8 +455,8 @@ export function ScoreWeightsSection() {
           ))}
         </ul>
       </section>
-      {/* Live, the version history above is the record (who, when, why); the demo change log is mock data. */}
-      {!isLive("m6") && <RecentChanges section="score-weights" />}
+      {/* Live, the version history above is the record (who, when, why); the demo change log is mock data. With m12e the screen shows the server's history. */}
+      {!isLive("m6") && !live12("e") && <RecentChanges section="score-weights" />}
     </div>
   );
 }

@@ -1,13 +1,12 @@
 "use client";
 /**
- * "Security and records" in LIVE mode: the sign-in rules, how long records are kept, and backups.
+ * "Security and records" in LIVE mode: the sign-in rules, and how long messages and files are kept.
  *
  * The sign-in rules are fixed in the server (backend/src/auth: password.service, auth.service, session/session-limits),
- * so they are shown here, not edited. Message and file retention is the same setting as under Messages > Channels. The
- * app has no backup feature of its own, and the page says so instead of showing made-up copies.
+ * so they are shown here, not edited. Message and file retention is the same setting as under Messages > Channels.
  */
 import * as React from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { useTwoFactorStatus } from "@/features/auth/hooks";
 import { RetentionCard } from "@/features/comms/components/channels-admin-screen";
 import { useCan } from "@/lib/auth/viewer";
@@ -51,41 +50,5 @@ export function LiveSecuritySection() {
 export function LiveRetentionSection() {
   // The same people who run Messages set these (the Director and the CTO).
   const canSet = useCan("comms.admin");
-  return (
-    <div className="grid gap-5">
-      {canSet ? <RetentionCard className="" /> : <p className="text-[13px] text-muted-foreground">The Director or the CTO sets how long messages and files are kept.</p>}
-      <Card>
-        <CardHeader>
-          <CardTitle>Everything else</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <Facts
-            items={[
-              ["Activity records", "Kept. Nobody can change or delete them"],
-              ["Accounting entries", "Kept. A mistake is fixed with a new entry that reverses it"],
-              ["Quiet sales leads", "Archived after the number of months set under Sales targets and rules"],
-            ]}
-          />
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-export function LiveBackupsSection() {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>This app does not make backups itself</CardTitle>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <Facts
-          items={[
-            ["Your data (people, tasks, accounts)", "It is in your Supabase database. Supabase makes daily backups only on its paid plans. Check yours in Supabase under Database, then Backups"],
-            ["Uploaded files (documents, photos)", "They are on your server, not in the database, so they need their own backup"],
-          ]}
-        />
-      </CardContent>
-    </Card>
-  );
+  return canSet ? <RetentionCard className="" /> : <p className="text-[13px] text-muted-foreground">The Director or the CTO sets how long messages and files are kept.</p>;
 }

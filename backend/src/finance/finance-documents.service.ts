@@ -7,6 +7,7 @@ import type { RequestInfo } from '../access/decorators';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
 import { dec, money, round2, sum, ZERO, type Decimal } from '../common/money';
 import { dayOf, dbDate } from '../common/pakistan-time';
+import { escapeHtml as esc } from '../common/text-safety';
 import type { Currency, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { detectFileType, safeFileName } from '../storage/file-type';
@@ -207,7 +208,6 @@ export class FinanceDocumentsService {
     const inv: Omit<InvoiceView, 'internalNotes'> = await this.invoice(id);
     const party = await this.prisma.party.findUniqueOrThrow({ where: { id: inv.partyId } });
     await this.audit.record({ actorId: actor.id, action: 'finance.invoice.document_viewed', targetType: 'invoice', targetId: inv.number, ...client });
-    const esc = (s: string | null | undefined) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
     const statusLabel = { unpaid: 'Unpaid', part_paid: 'Part paid', paid: 'Paid' }[inv.status];
     const rows = inv.lines.map((l) => `<tr><td>${esc(l.description)}</td><td class="n">${esc(l.quantity)}</td><td class="n">${esc(l.unitPrice)}</td><td class="n">${esc(l.amount)}</td></tr>`).join('');
     return `<!doctype html>

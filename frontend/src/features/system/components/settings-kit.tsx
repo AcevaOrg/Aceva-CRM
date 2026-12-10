@@ -1,6 +1,7 @@
 "use client";
 /** Shared building blocks for Settings sections (spec §9.12). */
 import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowRight, Eye, Plus, RotateCcw, Save, Star, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,19 +15,27 @@ import { NotConnectedYet } from "@/components/shared/demo-only-gate";
 import { ErrorState } from "@/components/shared/states";
 import { DEMO_ONLY_PARTS } from "@/lib/api/http";
 import { useViewer } from "@/lib/auth/viewer";
+import { isLive } from "@/lib/api/http";
+import { ApiError } from "@/lib/api/mock";
 import { formatDateTime, formatRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { useSaveSettings, useSettings, useSettingsHistory } from "../hooks";
+import { isLiveStoredSection } from "../api";
+import { systemKeys, useSaveSettings, useSettings, useSettingsHistory } from "../hooks";
+import { live12 } from "../live";
+import { changedValues, oneLine, SETTINGS_REASON_MAX, SETTINGS_REASON_MIN } from "../live-map";
 import { sectionMeta } from "../logic";
 import type { SettingsRecord, SettingsSectionKey, SettingsValues } from "../types";
 
 /**
  * Who may edit a section: settings.manage (the Director). ★ sections also need the Director role and a step-up.
- * The CEO / Founder / Owner and others with settings.view see every value read-only.
+ * The CEO / Founder / Owner and others with settings.view see every value read-only. With m12e live the password and session
+ * rules are read only for everybody (they are the numbers the login code uses), and without Module 15 live the sales rules wait for it.
  */
 export function useSectionAccess(section: SettingsSectionKey) {
   const viewer = useViewer();
   const meta = sectionMeta(section);
+  if (live12("e") && section === "security") return { canEdit: false, reason: "Read only: these rules are fixed in the system and cannot be changed here.", protected: false };
+  if (live12("e") && !isLive("m15") && section === "sales") return { canEdit: false, reason: undefined, protected: false };
   const canManage = !!viewer?.can("settings.manage");
   const roleOk = !meta.protected || viewer?.employee.role === "director";
   return {
@@ -36,22 +45,54 @@ export function useSectionAccess(section: SettingsSectionKey) {
   };
 }
 
-/** Save with a required reason, plus step-up for ★ sections. Resolves true when saved. */
+const hasCode = (e: unknown, code: string) => e instanceof ApiError && e.code === code;
+
+/**
+ * Save with a required reason. Resolves true when saved.
+ * Mock: ★ sections confirm again first. Live (stored sections): only the changed fields and the version that was loaded are sent; the
+ * server asks for "confirm again" when it wants it, and answers 409 version_conflict when someone else saved first (then the latest
+ * values are loaded and the person makes the change again).
+ */
 export function useSectionSaver(section: SettingsSectionKey) {
   const askReason = useReason();
   const stepUp = useStepUp();
   const save = useSaveSettings();
+  const qc = useQueryClient();
   const meta = sectionMeta(section);
-  const run = async (values: SettingsValues) => {
-    const reason = await askReason({ title: `Save ${meta.label.toLowerCase()}`, description: "Every settings change is saved in the audit log with your reason.", confirmLabel: "Save change" });
+  const live = isLiveStoredSection(section);
+
+  const run = async (values: SettingsValues, record?: SettingsRecord) => {
+    const send = live && record ? changedValues(record.values, values) : values;
+    if (live && !Object.keys(send).length) return false;
+    const reason = await askReason({
+      title: `Save ${meta.label.toLowerCase()}`,
+      description: "Every settings change is saved in the audit log with your reason.",
+      confirmLabel: "Save change",
+      minLength: live ? SETTINGS_REASON_MIN : undefined,
+    });
     if (!reason) return false;
-    if (meta.protected && !(await stepUp({ action: `Change ${meta.label.toLowerCase()}`, detail: "★ section: the Director only." }))) return false;
+    const confirmAgain = () => stepUp({ action: `Change ${meta.label.toLowerCase()}`, detail: "★ section: the Director only." });
+    if (!live && meta.protected && !(await confirmAgain())) return false;
+    const attempt = () =>
+      save.mutateAsync({ section, values: send, reason: live ? oneLine(reason).slice(0, SETTINGS_REASON_MAX) : reason, version: record?.version ?? null });
     try {
-      await save.mutateAsync({ section, values, reason });
+      try {
+        await attempt();
+      } catch (e) {
+        if (!live || !hasCode(e, "step_up_required")) throw e;
+        if (!(await confirmAgain())) return false;
+        await attempt();
+      }
       toast.success(`${meta.label} saved`, { description: "Logged in the audit trail." });
       return true;
     } catch (e) {
-      toast.error((e as Error).message);
+      if (hasCode(e, "version_conflict") || hasCode(e, "nothing_changed")) {
+        void qc.invalidateQueries({ queryKey: systemKeys.settings(section) });
+        void qc.invalidateQueries({ queryKey: systemKeys.settingsHistory(section) });
+      }
+      if (hasCode(e, "version_conflict")) {
+        toast.error("Someone else changed this setting", { duration: 15_000, description: "The latest values are loaded now. Check them, then make your change again." });
+      } else toast.error((e as Error).message);
       return false;
     }
   };
@@ -60,33 +101,36 @@ export function useSectionSaver(section: SettingsSectionKey) {
 
 /**
  * Loads a section, keeps a draft, and renders the frame with Save / Reset.
- * children receive (draft, setDraft, canEdit).
+ * children receive (draft, setDraft, canEdit). `invalid` may say why the draft cannot be saved yet (then Save is off).
  */
 export function SettingsSection<T extends SettingsValues>(props: {
   section: SettingsSectionKey;
   children: (draft: T, set: (patch: Partial<T>) => void, canEdit: boolean) => React.ReactNode;
   hideSave?: boolean;
+  invalid?: (draft: T) => string | null;
 }) {
-  // These values live in the browser only (no server side yet): once people sign in for real, say so instead.
-  if (!DEMO_ONLY_PARTS) return <NotConnectedYet title={sectionMeta(props.section).label} compact />;
-  return <DemoSettingsSection<T> {...props} />;
+  // Values with no server side live in the browser only: once people sign in for real, say so instead.
+  if (!DEMO_ONLY_PARTS && !isLiveStoredSection(props.section)) return <NotConnectedYet title={sectionMeta(props.section).label} compact />;
+  return <LoadedSettingsSection<T> {...props} />;
 }
 
-function DemoSettingsSection<T extends SettingsValues>({
+function LoadedSettingsSection<T extends SettingsValues>({
   section,
   children,
   hideSave,
+  invalid,
 }: {
   section: SettingsSectionKey;
   children: (draft: T, set: (patch: Partial<T>) => void, canEdit: boolean) => React.ReactNode;
   hideSave?: boolean;
+  invalid?: (draft: T) => string | null;
 }) {
   const q = useSettings(section);
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!q.data) return <Skeleton className="h-96 rounded-xl" />;
   // Remount the body when the saved record changes, so the draft starts from it.
   return (
-    <SectionBody<T> key={`${q.data.updatedAt}`} section={section} record={q.data} hideSave={hideSave}>
+    <SectionBody<T> key={`${q.data.version ?? q.data.updatedAt}`} section={section} record={q.data} hideSave={hideSave} invalid={invalid}>
       {children}
     </SectionBody>
   );
@@ -97,35 +141,45 @@ function SectionBody<T extends SettingsValues>({
   record,
   children,
   hideSave,
+  invalid,
 }: {
   section: SettingsSectionKey;
   record: SettingsRecord;
   children: (draft: T, set: (patch: Partial<T>) => void, canEdit: boolean) => React.ReactNode;
   hideSave?: boolean;
+  invalid?: (draft: T) => string | null;
 }) {
   const access = useSectionAccess(section);
+  const canEdit = access.canEdit && record.canEdit !== false;
   const { save, saving } = useSectionSaver(section);
   const [draft, setDraft] = React.useState<T>(() => structuredClone(record.values) as T);
-  const q = { data: record };
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(q.data.values);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(record.values);
+  const problem = dirty ? (invalid?.(draft) ?? null) : null;
   const set = (patch: Partial<T>) => setDraft((d) => ({ ...d, ...patch }));
 
   return (
     <div className="grid gap-5">
       <Card>
-        <CardContent className="grid gap-5 pt-5">{children(draft, set, access.canEdit)}</CardContent>
+        <CardContent className="grid gap-5 pt-5">{children(draft, set, canEdit)}</CardContent>
         {!hideSave && (
           <CardFooter className="flex-wrap justify-between gap-3">
             <span className="text-[12px] text-muted-foreground">
-              Last changed {formatRelative(q.data.updatedAt)} by <EmpChip empId={q.data.updatedBy} size="sm" showId={false} className="align-middle" />
+              {record.isDefault || !record.updatedAt ? (
+                "These are the starting values: nothing has been saved yet."
+              ) : (
+                <>
+                  Last changed {formatRelative(record.updatedAt)} by <EmpChip empId={record.updatedBy} size="sm" showId={false} className="align-middle" />
+                </>
+              )}
+              {problem && <span className="block text-danger">{problem}</span>}
             </span>
-            {access.canEdit ? (
+            {canEdit ? (
               <span className="flex gap-2">
-                <Button variant="ghost" disabled={!dirty} onClick={() => setDraft(structuredClone(q.data.values) as T)}>
+                <Button variant="ghost" disabled={!dirty} onClick={() => setDraft(structuredClone(record.values) as T)}>
                   <RotateCcw /> Reset
                 </Button>
-                <Button disabled={!dirty} loading={saving} onClick={() => save(draft)}>
+                <Button disabled={!dirty || !!problem} loading={saving} onClick={() => save(draft, record)}>
                   <Save /> Save changes
                 </Button>
               </span>
@@ -137,7 +191,8 @@ function SectionBody<T extends SettingsValues>({
           </CardFooter>
         )}
       </Card>
-      <RecentChanges section={section} />
+      {/* With m12e live, the screen shows the server's history under every section it does not store itself. */}
+      {(!live12("e") || isLiveStoredSection(section)) && <RecentChanges section={section} />}
     </div>
   );
 }
@@ -152,11 +207,11 @@ export function RecentChanges({ section }: { section: SettingsSectionKey }) {
         {h.data.map((r) => (
           <li key={r.id} className="grid gap-1.5 rounded-xl border border-border bg-card px-4 py-3 text-[12.5px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <EmpChip empId={r.empId} size="sm" />
+              {r.empId === "system" ? <Badge tone="outline">System</Badge> : <EmpChip empId={r.empId} size="sm" />}
               <span className="text-muted-foreground">{formatDateTime(r.at)}</span>
             </div>
-            {r.changes?.slice(0, 4).map((c) => (
-              <p key={c.field} className="flex flex-wrap items-center gap-1.5">
+            {r.changes?.slice(0, 4).map((c, i) => (
+              <p key={`${c.field}-${i}`} className="flex flex-wrap items-center gap-1.5">
                 <span className="font-medium">{c.field}</span>
                 <span className="font-mono text-muted-foreground line-through">{c.from}</span>
                 <ArrowRight className="size-3 text-muted-foreground" />
@@ -226,7 +281,7 @@ export function ChipsEditor({ value, onChange, disabled, placeholder = "Add item
 }
 
 /** Number input with a unit suffix. */
-export function NumberInput({ value, onChange, suffix, disabled, id, min = 0, step = 1, className }: { value: number; onChange: (n: number) => void; suffix?: string; disabled?: boolean; id?: string; min?: number; step?: number; className?: string }) {
+export function NumberInput({ value, onChange, suffix, disabled, id, min = 0, max, step = 1, className, label }: { value: number; onChange: (n: number) => void; suffix?: string; disabled?: boolean; id?: string; min?: number; max?: number; step?: number; className?: string; label?: string }) {
   return (
     <div className={cn("flex h-9 items-stretch overflow-hidden rounded-lg border border-input bg-card focus-within:border-ring focus-within:outline-2 focus-within:outline-ring/30", disabled && "opacity-60", className)}>
       <input
@@ -235,7 +290,9 @@ export function NumberInput({ value, onChange, suffix, disabled, id, min = 0, st
         inputMode="decimal"
         placeholder="0"
         min={min}
+        max={max}
         step={step}
+        aria-label={label}
         disabled={disabled}
         value={Number.isFinite(value) ? value : ""}
         onChange={(e) => onChange(e.target.value === "" ? 0 : Number(e.target.value))}

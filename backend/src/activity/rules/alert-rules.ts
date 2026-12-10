@@ -13,8 +13,8 @@ import { PKT_OFFSET_MS } from './activity-time';
 import { plainIp } from './ip-ranges';
 
 /**
- * The alert rules. These defaults apply until they are saved on the Settings screen (module_settings "alert_rules"; an
- * older "alert-rules" row in system_settings is still read before the first save).
+ * The "alert-rules" settings section (system_settings). These defaults apply while no row exists; they are the values the
+ * Settings screen shows (frontend mocks/seed/system.ts). Module 12 builds the screen that changes them.
  */
 export interface AlertRuleSettings {
   newDevice: boolean;
