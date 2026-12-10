@@ -533,6 +533,12 @@ export const liveCommsApi = {
     saveBlob(await http.blob(`${API}/files/${id}/download`), fileName);
   },
 
+  /** The same checked download, kept in the page (to show a shared image in the chat instead of saving it). */
+  fileBlob: async (id: string): Promise<Blob> => http.blob(`${API}/files/${id}/download`),
+
+  /** Saves a file already loaded in the page (the image viewer's Download button). */
+  saveBlob: (blob: Blob, fileName: string): void => saveBlob(blob, fileName),
+
   /** GET /comms/policy: the retention policy everyone is told */
   policy: async (): Promise<CommsPolicyView> => http.getPassive<CommsPolicyView>(`${API}/policy`),
 

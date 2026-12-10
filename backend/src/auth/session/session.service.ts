@@ -6,7 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeBus } from '../../redis/realtime-bus.service';
 import { CryptoService } from '../crypto.service';
 import { parseUserAgent } from '../user-agent';
-import { FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, MAX_SESSION_MS } from './session-limits';
+import { FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, MAX_SESSION_MS, sessionHardEnd } from './session-limits';
 import { CachedSession, SessionStore } from './session-store';
 
 /** The fixed session limits (plan section 6) live in session-limits.ts; they are also exported from here. */
@@ -58,7 +58,8 @@ export interface NewSession {
  * Sessions (plan section 6).
  *  - The browser holds a random token in an HttpOnly cookie. Only the SHA-256 hash of it is stored.
  *  - Every live session is kept in Redis (fast check) AND in the PostgreSQL `sessions` table (permanent record).
- *  - Verified on every request: 30 minutes idle (10 on finance screens), 12 hours in total.
+ *  - Verified on every request: 30 minutes idle (10 on finance screens), 12 hours in total, and never past 2:00 AM
+ *    Pakistan time (everyone still signed in is signed out then; the sweeper ends them within a minute).
  *  - Ending a session removes it from both stores at once, on every device when asked.
  *  - Every ending is passed to Module 4 as an `auth.logout` event.
  */
@@ -84,7 +85,8 @@ export class SessionService {
     const tokenHash = this.crypto.sha256(token);
     const csrfHash = this.crypto.sha256(csrfToken);
     const device = parseUserAgent(input.userAgent);
-    const absoluteExpiresAt = new Date(now.getTime() + MAX_SESSION_MS);
+    // 12 hours, or the nightly 2:00 AM sign-out if that comes first (session-limits.ts).
+    const absoluteExpiresAt = new Date(sessionHardEnd(now.getTime()));
 
     const row = await this.prisma.session.create({
       data: {
@@ -120,7 +122,7 @@ export class SessionService {
       csrfHash,
       pgSyncedAt: now.getTime(),
     };
-    await this.store.set(tokenHash, session, MAX_SESSION_MS / 1000);
+    await this.store.set(tokenHash, session, (absoluteExpiresAt.getTime() - now.getTime()) / 1000);
     return { token, csrfToken, session };
   }
 
@@ -194,7 +196,8 @@ export class SessionService {
   }
 
   private async endIfExpired(session: CachedSession, now: number, idleLimit: number): Promise<SessionCheck | null> {
-    if (now >= session.absoluteExpiresAt) {
+    // The 2:00 AM rule is checked from the sign-in time too, so sessions stored before it existed also end at 2:00 AM.
+    if (now >= Math.min(session.absoluteExpiresAt, sessionHardEnd(session.createdAt))) {
       await this.end(session.id, 'max_duration');
       return { ok: false, reason: 'expired' };
     }

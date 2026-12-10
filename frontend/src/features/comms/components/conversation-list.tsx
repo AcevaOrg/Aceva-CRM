@@ -6,16 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tip } from "@/components/ui/overlays";
 import { ErrorState, ListSkeleton } from "@/components/shared/states";
-import { formatRelative, formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { isToday } from "date-fns";
 import { useConversations } from "../hooks";
+import { conversationListTime } from "../logic";
 import type { Conversation } from "../types";
 import { ConversationAvatar, useConversationTitle } from "./bits";
-
-function when(iso: string) {
-  return isToday(new Date(iso)) ? formatTime(iso) : formatRelative(iso).replace(" ago", "");
-}
 
 export function ConversationList({
   activeId,
@@ -112,7 +107,7 @@ function Section({ title, items, activeId, title_ }: { title: string; items: Con
                 <span className="grid min-w-0 flex-1">
                   <span className="flex min-w-0 items-center justify-between gap-2">
                     <span className={cn("truncate text-[13px]", c.unread ? "font-semibold" : "font-medium")}>{title_(c)}</span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground tabular">{when(c.lastMessageAt)}</span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground tabular">{conversationListTime(c.lastMessageAt)}</span>
                   </span>
                   <span className="flex min-w-0 items-center justify-between gap-2">
                     <span className={cn("truncate text-[12px]", c.unread ? "text-foreground" : "text-muted-foreground")}>{c.lastMessagePreview ?? c.topic ?? "No messages yet"}</span>

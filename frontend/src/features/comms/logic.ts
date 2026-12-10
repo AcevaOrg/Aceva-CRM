@@ -1,12 +1,12 @@
 /**
  * Pure communication rules (plan §19). Mirrored on the server; unit-test these.
  */
-import { isSameDay, isToday, isYesterday } from "date-fns";
+import { formatDistanceStrict, isSameDay, isToday, isYesterday } from "date-fns";
 import { COMMS_FILE_MAX_BYTES } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
 import type { Employee } from "@/types";
 import { isTopLevelRole } from "@/types";
-import { formatWeekdayLong } from "@/lib/dates";
+import { formatTime, formatWeekdayLong } from "@/lib/dates";
 import type { Message } from "./types";
 
 /**
@@ -22,6 +22,26 @@ export function checkFile(name: string, size: number): string | null {
   if (!ALLOWED_EXTENSIONS.includes(ext)) return `“.${ext || "?"}” files can't be shared. Allowed: ${ALLOWED_EXTENSIONS.join(", ")}.`;
   if (size > FILE_LIMIT_BYTES) return `Files must be ${Math.round(FILE_LIMIT_BYTES / 1024 / 1024)} MB or smaller.`;
   return null;
+}
+
+/** Pictures the chat shows in its image viewer (with a Download button); every other file is downloaded. */
+const VIEWABLE_IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"];
+const VIEWABLE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+export function isViewableImage(fileName: string, mimeType: string): boolean {
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  const type = mimeType.split(";")[0].trim().toLowerCase();
+  return VIEWABLE_IMAGE_TYPES.includes(type) && VIEWABLE_IMAGE_EXTENSIONS.includes(ext);
+}
+
+/**
+ * The time beside a conversation in the list: the time today, otherwise how long ago ("3 days"). A conversation with no
+ * messages yet has no time (the server sends none, and the 1970 placeholder used for sorting would read "57 years").
+ */
+export function conversationListTime(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime()) || at.getTime() <= 0) return "";
+  if (isSameDay(at, now)) return formatTime(at);
+  return formatDistanceStrict(at, now, { addSuffix: true }).replace(" ago", "");
 }
 
 export const QUICK_REACTIONS = ["👍", "🎉", "✅", "👀", "🙏", "😂"];
