@@ -37,14 +37,15 @@ function liveList(viewer: Parameters<ApprovalProvider["list"]>[0]): ApprovalItem
   if (!cache || cache.viewer !== me || Date.now() - cache.at > 15_000) refresh(me);
   if (!cache || cache.viewer !== me) return [];
   const entries: ApprovalItem[] = cache.entries
-    .filter((e) => e.canApprove)
+    // Module 11: a corrected copy is listed too while it waits for the reversal of its original ("Approve JE-... first").
+    .filter((e) => e.canApprove || !!e.approvalWaitsForNumber)
     .map((e) => ({
       id: `journal_entry:${e.id}`,
       type: "journal_entry" as const,
       refId: e.id,
       refNumber: e.number,
       title: e.description,
-      subtitle: `${SOURCE_LABEL[e.source] ?? e.source} · Needs ${e.requiredApproverLabel ?? "approval"}${e.currency === "USD" ? ` · USD at ${Number(e.exchangeRate).toFixed(2)}` : ""}`,
+      subtitle: `${e.approvalWaitsForNumber ? `Approve ${e.approvalWaitsForNumber} first · ` : ""}${SOURCE_LABEL[e.source] ?? e.source} · Needs ${e.requiredApproverLabel ?? "approval"}${e.currency === "USD" ? ` · USD at ${Number(e.exchangeRate).toFixed(2)}` : ""}`,
       requester: e.makerEmpId,
       amount: { amount: e.totalBase, currency: "PKR" },
       createdAt: e.submittedAt ?? e.createdAt,

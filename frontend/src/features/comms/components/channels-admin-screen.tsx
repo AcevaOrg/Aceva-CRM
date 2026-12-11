@@ -17,6 +17,7 @@ import { SelectOrType } from "@/components/ui/select-or-type";
 import { numberProblem } from "@/components/ui/select-or-type-value";
 import { ApiError } from "@/lib/api/mock";
 import { formatDateTime } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 import { useAdminChannels, useCommsAudit, useRetentionSettings, useSaveRetention } from "../hooks";
 import { retentionNotice } from "../logic";
 
@@ -158,7 +159,7 @@ const PERIODS: Array<{ value: string; label: string }> = [
  * retention". The comms admins record management's decision here ("confirm again", with a reason, audited). Everyone sees
  * it in conversation details. Automatic removal is not switched on in this release.
  */
-function RetentionCard() {
+export function RetentionCard({ className = "mt-6 max-w-2xl" }: { className?: string }) {
   const q = useRetentionSettings(true);
   const save = useSaveRetention();
   const stepUp = useStepUp();
@@ -193,7 +194,7 @@ function RetentionCard() {
     }
   };
   return (
-    <section className="mt-6 max-w-2xl rounded-xl border border-border bg-card p-4">
+    <section className={cn("rounded-xl border border-border bg-card p-4", className)}>
       <h2 className="mb-1 text-[14px] font-semibold">Retention</h2>
       <p className="mb-3 text-[12.5px] text-muted-foreground">{retentionNotice(current)}</p>
       <div className="grid gap-3 sm:grid-cols-2">

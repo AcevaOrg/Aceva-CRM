@@ -312,9 +312,9 @@ export function reverseEntry(id: string, by: string, reason: string): JournalEnt
  * Spreadsheet edit of a posted row (M11): never changes the posted entry. Creates a reversing
  * draft and a corrected draft for normal approval (plan §15).
  */
-export function correctionFor(entryId: string, lineId: string, field: "description" | "debit" | "credit", value: string, by: string) {
+export function correctionFor(entryId: string, lineId: string, field: "description" | "debit" | "credit", value: string, by: string, reason?: string) {
   const e = findEntry(entryId);
-  const reversal = reverseEntry(e.id, by, `correcting ${field} on line`);
+  const reversal = reverseEntry(e.id, by, reason?.trim() || `correcting ${field} on line`);
   const lines = e.lines.map((l) => {
     const copy: Omit<JournalLine, "id"> = { ...l };
     if (l.id === lineId) {

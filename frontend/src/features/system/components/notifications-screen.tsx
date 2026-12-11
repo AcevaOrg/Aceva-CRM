@@ -4,7 +4,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import {
   AlarmClock, AtSign, Bell, BellOff, CalendarDays, CheckCheck, CircleCheck, ClipboardCheck, CreditCard, Gauge, Inbox, ListTodo, Lock, MessageSquare, MessageSquareReply,
-  Megaphone, Plug, Receipt, Repeat, ShieldAlert, Sunrise, Wallet,
+  Megaphone, Newspaper, Plug, Receipt, Repeat, ShieldAlert, Sunrise, Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,8 @@ import type { Permission } from "@/lib/auth/permissions";
 import { useCan, useViewer } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
 import { useMarkRead, useNotificationPrefs, useNotifications, useSaveNotificationPrefs } from "../hooks";
+import { live12 } from "../live";
+import { notificationHref } from "../live-map";
 import { NOTIFICATION_LABEL } from "../logic";
 import { ESSENTIAL_TYPES, NOTIFICATION_GROUP, type Notification, type NotificationPrefs, type NotificationType } from "../types";
 
@@ -30,7 +32,8 @@ const ICON: Record<NotificationType, React.ElementType> = {
   message_mention: AtSign, announcement: Megaphone, renewal_due: Repeat, invoice_overdue: CreditCard,
   invoice_due: CreditCard, invoice_draft_ready: CreditCard, usage_alert: Gauge,
   message_new: MessageSquare, message_reply: MessageSquareReply, meeting_invited: CalendarDays, meeting_cancelled: CalendarDays,
-  sales_commission_decided: Wallet,
+  sales_daily_report: Sunrise, sales_proof_requested: Sunrise, sales_commission_decided: Wallet,
+  daily_summary: Newspaper,
 };
 
 /** Email preference groups; a group shows only to people who can receive those notifications. */
@@ -42,7 +45,7 @@ const PREF_GROUPS: { title: string; types: NotificationType[]; permission?: Perm
   { title: "Pay and results", types: ["payslip_available", "scorecard_released"] },
   { title: "Messages", types: ["message_new", "message_reply", "message_mention", "announcement", "meeting_invited", "meeting_cancelled"] },
   { title: "Security", types: ["security_alert"] },
-  { title: "Sales", types: ["sales_reply", "sales_follow_up", "sales_commission_decided"], permission: "sales.own" },
+  { title: "Sales", types: ["sales_reply", "sales_follow_up", "sales_daily_report", "sales_proof_requested", "sales_commission_decided"], permission: "sales.own" },
   { title: "Sales tools", types: ["sales_tool_problem"], permission: "integrations.view" },
   { title: "Finance", types: ["renewal_due", "invoice_overdue", "invoice_due", "invoice_draft_ready", "usage_alert"], permission: "billing.view" },
 ];
@@ -127,7 +130,7 @@ export function NotificationsScreen() {
                     return (
                       <li key={n.id} className="border-b border-border last:border-0">
                         <Link
-                          href={n.link ?? "#"}
+                          href={notificationHref(n)}
                           onClick={() => !n.read && markRead.mutate([n.id])}
                           className={cn("flex gap-3 px-4 py-3 transition hover:bg-muted/60", !n.read && "bg-primary/[0.04]")}
                         >
@@ -141,7 +144,7 @@ export function NotificationsScreen() {
                                 <span className="shrink-0 text-[11.5px] text-muted-foreground">{formatRelative(n.at)}</span>
                               </Tip>
                             </span>
-                            {n.body && <span className="text-[12.5px] text-muted-foreground">{n.body}</span>}
+                            {n.body && <span className="whitespace-pre-line text-[12.5px] text-muted-foreground">{n.body}</span>}
                             <span className="text-[11px] text-muted-foreground">{NOTIFICATION_LABEL[n.type]}</span>
                           </span>
                           {!n.read && <span className="mt-2 size-2 shrink-0 rounded-full bg-primary" aria-label="Unread" />}
@@ -204,7 +207,11 @@ function PrefsForm({ saved }: { saved: NotificationPrefs }) {
               <label className="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3">
                 <span className="grid gap-0.5">
                   <span className="text-[13px] font-medium">Daily summary email</span>
-                  <span className="text-[12px] text-muted-foreground">One email each morning for your team instead of many single emails.</span>
+                  <span className="text-[12px] text-muted-foreground">
+                    {live12("c")
+                      ? "On weekdays at 8:30 AM, one summary email instead of single emails about tasks, scorecards, payslips and leave or attendance correction answers. Approvals, security alerts and all other notices are still emailed at once."
+                      : "One email each morning for your team instead of many single emails."}
+                  </span>
                 </span>
                 <Switch checked={draft.dailySummary} onCheckedChange={(v) => setDraft({ ...draft, dailySummary: v })} aria-label="Daily summary email" />
               </label>

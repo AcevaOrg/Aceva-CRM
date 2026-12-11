@@ -60,9 +60,16 @@ describe('sign-in with authenticator codes switched off', () => {
   it('reports two-step login as off and refuses a new set-up', async () => {
     const person = await t.signIn(DIRECTOR);
     const status = await person.get('/api/v1/auth/2fa').expect(200);
-    expect(status.body).toEqual({ required: false, enabled: false });
+    expect(status.body).toEqual({ required: false, enabled: false, available: false });
     const setup = await person.post('/api/v1/auth/2fa/setup').expect(409);
     expect(setup.body.code).toBe('two_factor_off');
+  });
+
+  it('the settings screen says two-step login is switched off here, not that it is required', async () => {
+    const person = await t.signIn(DIRECTOR);
+    const view = await person.get('/api/v1/settings/security').expect(200);
+    expect(view.body.values.twoFactor).toMatch(/^SWITCHED OFF on this server \(TWO_FACTOR=off\)/);
+    expect(view.body.values.twoFactor).not.toMatch(/Required for/);
   });
 
   it('still locks the account after five wrong passwords', async () => {

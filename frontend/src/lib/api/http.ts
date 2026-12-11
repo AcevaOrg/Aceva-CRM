@@ -26,12 +26,18 @@ export function apiOrigin(): string {
 export const isLive = (module: string) => API_MODE === "live" || LIVE_MODULES.includes(module.toLowerCase());
 
 /**
- * Some parts have no server side in this code yet and keep their data in the browser: Statements (M10), the finance
- * spreadsheet and Insights (M11), the audit log, backups and several settings (M12), and pieces of My sales day. They
- * are shown only in the full demo. Once people sign in for real (M2 live) they are hidden or say they are not connected,
- * so no invented data ever appears next to real data. Remove each part from this rule when its live version arrives.
+ * Some parts have no server side in this code yet and keep their data in the browser: a few settings and pieces of My
+ * sales day. They are shown only in the full demo. Once people sign in for real (M2 live) they are hidden or say they are
+ * not connected, so no invented data ever appears next to real data. Remove each part from this rule when its live
+ * version arrives.
  */
 export const DEMO_ONLY_PARTS = !isLive("m2");
+
+/**
+ * Pages whose server side has its own switch (Statements, the finance spreadsheet, Insights, the audit log): shown in the
+ * full demo, and with the real sign-in only once one of the page's switches is on, so sample data never stands in.
+ */
+export const serverPartOn = (modules: readonly string[]) => DEMO_ONLY_PARTS || modules.some(isLive);
 
 type Params = Record<string, string | number | boolean | undefined | null>;
 
@@ -68,7 +74,7 @@ export function toApiError(status: number, body: unknown, fallback: string): Api
     details = { ...(details ?? {}), warnings: b.warnings.map((w) => w.message) };
     message = b.warnings.map((w) => w.message).join(" ");
   }
-  return new ApiError(b.code ?? CODE_BY_STATUS[status] ?? "http_error", message, status, details);
+  return new ApiError(b.code ?? CODE_BY_STATUS[status] ?? "http_error", message, status, details, body ?? undefined);
 }
 
 /** Calls that are allowed to fail with 401 without it meaning "your session ended". */
@@ -182,6 +188,6 @@ export const http = {
   delete: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),
   /** Multipart upload (files). */
   upload: <T>(path: string, form: FormData) => request<T>("POST", path, form),
-  /** A file download as a Blob (sent with the session cookie, so the server checks permission). */
-  blob: (path: string) => request<Blob>("GET", path, undefined, undefined, "blob"),
+  /** A file download as a Blob (sent with the session cookie, so the server checks permission). `params` is the query string (exports). */
+  blob: (path: string, params?: Params) => request<Blob>("GET", path, undefined, params, "blob"),
 };

@@ -38,7 +38,9 @@ import { ReconciliationService } from './reconciliation.service';
 /**
  * Module 9: finance ledger (plan section 13). Owner: Track C.
  * Exports LedgerPostingPort for Module 8, LedgerQueryService for Module 10, and the invoice life cycle with the documents
- * service for Module 13 (customer billing extends Module 9's invoices; it never writes money itself). Imports nothing from Module 8.
+ * service for Module 13 (customer billing extends Module 9's invoices; it never writes money itself); JournalService
+ * (Module 11 creates drafts through the normal rules) and PeriodsService (Module 10 reads the period status). Imports nothing
+ * from Module 8.
  */
 @Module({
   imports: [OrgModule],
@@ -75,6 +77,6 @@ import { ReconciliationService } from './reconciliation.service';
     // Private file storage for receipts (the same kind as employee documents: a private folder today, S3/R2 later).
     { provide: FILE_STORAGE, inject: [ENV], useFactory: (env: Env) => new LocalFileStorage(env.FILE_STORAGE_ROOT) },
   ],
-  exports: [LedgerPostingPort, LedgerQueryService, InvoiceLifecycleService, FinanceDocumentsService, JournalService, MasterDataService],
+  exports: [LedgerPostingPort, LedgerQueryService, InvoiceLifecycleService, FinanceDocumentsService, JournalService, MasterDataService, PeriodsService],
 })
 export class FinanceModule {}

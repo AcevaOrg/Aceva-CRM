@@ -43,6 +43,8 @@ export const notificationTypeSchema = z.enum([
   'invoice_due',
   'invoice_draft_ready',
   'usage_alert',
+  // Module 12 daily summary
+  'daily_summary',
 ]);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
 
@@ -50,6 +52,23 @@ export type NotificationType = z.infer<typeof notificationTypeSchema>;
 export const ESSENTIAL_NOTIFICATION_TYPES = ['approval_waiting', 'payroll_ready', 'leave_requested', 'extension_requested', 'security_alert'] as const satisfies readonly NotificationType[];
 
 export const isEssentialNotificationType = (type: NotificationType): boolean => (ESSENTIAL_NOTIFICATION_TYPES as readonly NotificationType[]).includes(type);
+
+/** The longest app path a notice can link to. */
+export const NOTIFICATION_LINK_MAX = 300;
+
+/**
+ * An app path and nothing else: one leading slash, then letters, digits and `/ _ ? = & % . # -`. A scheme, a host, `//host` and a
+ * backslash can never match, so a notice cannot send a person to another site.
+ */
+export const notificationLinkSchema = z
+  .string()
+  .max(NOTIFICATION_LINK_MAX)
+  .regex(/^\/[A-Za-z0-9/_?=&%.#-]*$/, 'A link is a path inside the app, such as /approvals')
+  .refine((v) => !v.startsWith('//'), { message: 'A link is a path inside the app, such as /approvals' });
+
+/** GET /notifications/unread-count: how many of the caller's own notices are unread (the bell polls it). */
+export const notificationUnreadCountViewSchema = z.strictObject({ count: z.number().int().min(0) });
+export type NotificationUnreadCountView = z.infer<typeof notificationUnreadCountViewSchema>;
 
 /** GET /notifications (the caller's own only). */
 export const notificationViewSchema = z.object({

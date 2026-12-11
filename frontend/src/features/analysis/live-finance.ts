@@ -10,7 +10,7 @@ import { liveLedgerApi } from "@/features/ledger/live-api";
 import type { Account } from "@/features/ledger/types";
 import { http } from "@/lib/api/http";
 import { formatMonthShort, isoDay, monthKey } from "@/lib/dates";
-import { pctChange } from "./logic";
+import { kpiDelta } from "./logic";
 import type { FinanceKpis, MonthlySeries } from "./types";
 
 /** Each account's net debit (debit minus credit, PKR) over every posted entry up to and including the day. */
@@ -68,13 +68,13 @@ export async function liveFinanceKpis(now: Date = new Date()): Promise<FinanceKp
     asOf: now.toISOString(),
     currency: "PKR",
     cash: pkr(cashNow),
-    cashDelta: pctChange(cashNow, cashPrev),
+    cashDelta: kpiDelta(cashNow, cashPrev),
     revenue: pkr(cur.revenue),
-    revenueDelta: pctChange(cur.revenue, prev.revenue),
+    revenueDelta: kpiDelta(cur.revenue, prev.revenue),
     expenses: pkr(cur.expenses),
-    expensesDelta: pctChange(cur.expenses, prev.expenses),
+    expensesDelta: kpiDelta(cur.expenses, prev.expenses),
     profit: pkr(cur.profit),
-    profitDelta: pctChange(cur.profit, prev.profit),
+    profitDelta: kpiDelta(cur.profit, prev.profit),
     unpaidInvoices: { amount: aging.total, currency: "PKR" },
     unpaidCount: aging.items.length,
     overdueCount: aging.items.filter((i) => i.dueDate < today).length,

@@ -8,6 +8,7 @@ import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
 import { pkClockLabel, pkDate } from '../common/pakistan-time';
+import { escapeHtml } from '../common/text-safety';
 import { noteActivity } from '../common/request-context';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
@@ -295,8 +296,4 @@ function toAlertView(r: Prisma.SecurityAlertGetPayload<{ include: typeof ALERT_I
     kind: r.kind,
     ...(r.check ? { checkedBy: r.check.checker.empId, checkedAt: r.check.checkedAt.toISOString(), note: r.check.note } : {}),
   };
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

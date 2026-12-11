@@ -159,6 +159,8 @@ export interface TwoFactorStatus {
   required: boolean;
   enabled: boolean;
   enabledAt?: string;
+  /** False when the server has two-step login switched off. */
+  available?: boolean;
 }
 
 const twoFactorTable = () => table<{ empId: string; enabled: boolean; enabledAt?: string }>("auth.2fa", () => []);

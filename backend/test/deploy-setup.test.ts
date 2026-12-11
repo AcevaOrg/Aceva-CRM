@@ -243,7 +243,8 @@ describe('after the bootstrap: first sign-in, finance settings and account roles
   it('assigning a role needs the Director and "confirm again"; every role is listed', async () => {
     const make = async (code: string, group: 'asset' | 'liability' | 'income' | 'expense', extra: { isBank?: boolean; currency?: 'PKR' | 'USD'; parent?: string; archivedAt?: Date } = {}) => {
       const a = await prisma.ledgerAccount.create({
-        data: { code, name: `Account ${code}`, group, isBank: extra.isBank ?? false, currency: extra.currency ?? 'PKR', parentId: extra.parent ? accounts[extra.parent] : null, archivedAt: extra.archivedAt ?? null },
+        // a bank account is cash in the statements (Module 10 database rule; the account service gives it the same role)
+        data: { code, name: `Account ${code}`, group, isBank: extra.isBank ?? false, statementRole: extra.isBank ? 'cash' : null, currency: extra.currency ?? 'PKR', parentId: extra.parent ? accounts[extra.parent] : null, archivedAt: extra.archivedAt ?? null },
       });
       accounts[code] = a.id;
     };
@@ -361,6 +362,8 @@ describe('the bootstrap with the chart of accounts', () => {
       ['accounts_payable', 'accounts_receivable', 'employee_advances', 'fx_gain_loss', 'payroll_deductions', 'salary_expense', 'salary_payable', 'tax_payable'],
     );
     expect(rows.filter((a) => a.group === 'equity').every((a) => a.requiresOwnerApproval)).toBe(true);
+    // Module 10: a chart loaded after the migrations carries its statement roles, so no account starts as "not mapped yet"
+    expect(rows.map((a) => `${a.code} ${a.statementRole}`).sort()).toEqual(expected.map((a) => `${a.code} ${a.statementRole}`).sort());
     expect(await prisma.auditLog.count({ where: { action: 'finance.account.created' } })).toBe(expected.length);
     expect(await prisma.financeSetting.count()).toBe(0);
   });

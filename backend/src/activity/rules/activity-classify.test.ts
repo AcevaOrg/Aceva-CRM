@@ -30,9 +30,10 @@ describe('which module a request belongs to', () => {
     expect(moduleOf('/api/v1/finance/somewhere-new')).toBe('Finance');
     expect(moduleOf('/api/v1/tasks/:id/approve')).toBe('Tasks');
     expect(moduleOf('/api/v1/new-thing/:id')).toBe('New thing'); // a module not listed yet still gets a readable name
-    // the login accounts list belongs to People; /accounts (the M9 chart of accounts) and the locked-accounts list are untouched
+    // the login accounts list belongs to People; /accounts is the M9 chart of accounts (Ledger) and only the locked-accounts
+    // list under it belongs to Module 4
     expect(moduleOf('/api/v1/login-accounts')).toBe('People');
-    expect(moduleOf('/api/v1/accounts')).toBe('Activity');
+    expect(moduleOf('/api/v1/accounts')).toBe('Ledger');
     expect(moduleOf('/api/v1/accounts/locked')).toBe('Activity');
     expect(withoutPrefix('/api/v1')).toBe('/');
   });
@@ -45,6 +46,77 @@ describe('which module a request belongs to', () => {
     expect(exportDataKind('People')).toBe('employee');
     expect(exportDataKind('Activity')).toBe('employee');
     expect(exportDataKind('Tasks')).toBeNull();
+  });
+});
+
+describe('the API routes of Module 9 and of Modules 10 to 12 have a module label and a finance class', () => {
+  const route = (path: string) => `/api/v1${path}`;
+
+  it('labels the routes of Modules 10 to 12 with names the activity search already offers', () => {
+    expect(moduleOf(route('/reports/balance-sheet'))).toBe('Statements');
+    expect(moduleOf(route('/statements/:type'))).toBe('Statements');
+    expect(moduleOf(route('/sheet'))).toBe('Spreadsheet');
+    expect(moduleOf(route('/ledger/rows'))).toBe('Spreadsheet'); // longest prefix: not Ledger
+    expect(moduleOf(route('/ledger/export'))).toBe('Ledger');
+    expect(moduleOf(route('/ledger/reports/trial-balance'))).toBe('Ledger');
+    expect(moduleOf(route('/insights/kpis'))).toBe('Insights');
+    expect(moduleOf(route('/backups/status'))).toBe('Settings');
+    expect(moduleOf(route('/dashboard/home'))).toBe('Home');
+    expect(moduleOf(route('/audit/export'))).toBe('Audit');
+    expect(moduleOf(route('/notifications/unread-count'))).toBe('Notifications');
+  });
+
+  it('labels the Module 9 routes, and leaves only the locked-accounts list of Module 4 under /accounts', () => {
+    expect(moduleOf(route('/accounts'))).toBe('Ledger');
+    expect(moduleOf(route('/accounts/:id'))).toBe('Ledger');
+    expect(moduleOf(route('/accounts/locked'))).toBe('Activity');
+    for (const path of ['/journal-entries/:id/approve', '/parties/:id', '/invoices', '/payments', '/receipts/:id', '/exchange-rates', '/finance-projects']) expect(moduleOf(route(path)), path).toBe('Ledger');
+    for (const path of ['/bank-accounts', '/bank-statements', '/transfers']) expect(moduleOf(route(path)), path).toBe('Banking');
+    expect(moduleOf(route('/bills/:id'))).toBe('Bills and expenses');
+    expect(moduleOf(route('/periods/:month/approve-close'))).toBe('Month close');
+  });
+
+  it('counts every one of those routes as finance data (a refused attempt is a "finance attempt")', () => {
+    const financePaths = [
+      '/reports/profit-and-loss',
+      '/sheet',
+      '/insights/ar-aging',
+      '/ledger/export',
+      '/journal-entries',
+      '/bank-accounts',
+      '/bank-statements',
+      '/transfers',
+      '/invoices/:id',
+      '/bills',
+      '/payments',
+      '/receipts/:id',
+      '/exchange-rates',
+      '/finance-projects',
+      '/periods/:month/close',
+    ];
+    for (const path of financePaths) expect(isFinanceApi(route(path)), path).toBe(true);
+    for (const path of ['/ledgerish', '/reportsX', '/sheets', '/notifications', '/dashboard/home', '/backups/status', '/audit', '/settings/alert-rules', '/accounts/locked']) {
+      expect(isFinanceApi(route(path)), path).toBe(false);
+    }
+  });
+
+  it('a refused attempt on a new finance route is recorded against the right module and as finance-linked', () => {
+    expect(classifyBlocked({ method: 'GET', route: route('/ledger/export'), params: {} })).toMatchObject({ action: 'blocked', module: 'Ledger', financeLinked: true });
+    expect(classifyBlocked({ method: 'GET', route: route('/reports/balance-sheet'), params: {} })).toMatchObject({ module: 'Statements', financeLinked: true });
+    expect(classifyBlocked({ method: 'GET', route: route('/sheet'), params: {} })).toMatchObject({ module: 'Spreadsheet', financeLinked: true });
+    expect(classifyBlocked({ method: 'GET', route: route('/insights/kpis'), params: {} })).toMatchObject({ module: 'Insights', financeLinked: true });
+    expect(classifyBlocked({ method: 'POST', route: route('/accounts'), params: {} })).toMatchObject({ module: 'Ledger', financeLinked: true });
+    // not finance: the Settings label of the backup screens and the Home label of the dashboard
+    expect(classifyBlocked({ method: 'GET', route: route('/backups/status'), params: {} })).toMatchObject({ module: 'Settings', financeLinked: false });
+    expect(classifyBlocked({ method: 'GET', route: route('/dashboard/home'), params: {} })).toMatchObject({ module: 'Home', financeLinked: false });
+  });
+
+  it('a successful export of the new routes is an export of finance data (the large-export alert reads the module)', () => {
+    for (const [path, module] of [['/ledger/export', 'Ledger'], ['/reports/balance-sheet/export', 'Statements'], ['/sheet/export', 'Spreadsheet']] as const) {
+      expect(classifyRequest({ method: 'GET', route: route(path), params: {} })).toMatchObject({ action: 'export', module, financeLinked: true });
+      expect(exportDataKind(module)).toBe('finance');
+    }
+    expect(exportDataKind(moduleOf(route('/audit/export')))).toBe('employee'); // the audit log is "employee data": a large audit export still alerts
   });
 });
 

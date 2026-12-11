@@ -145,6 +145,7 @@ const accountView = (notes: string | null): AccountView => ({
   isHeader: false,
   requiresOwnerApproval: false,
   isOci: false,
+  statementRole: null,
   systemRole: null,
   notes,
   active: true,

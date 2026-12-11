@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiAs, openAs } from './auth-helpers';
+import { API, apiAs, openAs } from './auth-helpers';
 
 /** Module 1 screens against the real server, logged in for real (password, authenticator code, session cookie). */
 
@@ -86,7 +86,7 @@ test('the Director gives Finance duty in the screen, and two-step login becomes 
   await page.getByRole('dialog').getByRole('button', { name: 'Give duty' }).click();
   await expect(page.getByText(/Finance duty given to Ali Raza/)).toBeVisible();
   // two-step login became mandatory for Ali at once: a fresh login is told to set up the authenticator
-  const fresh = await playwright.request.newContext({ baseURL: 'http://localhost:4100/api/v1/' });
+  const fresh = await playwright.request.newContext({ baseURL: `${API}/` });
   const login = await (await fresh.post('auth/login', { data: { empId: 'ACV-0008', password: 'Demo-Passw0rd-2026' } })).json();
   expect(login.status).toBe('2fa_setup_required');
   const me = await (await (await apiAs(playwright, 'ACV-0008')).get('/auth/me')).json();

@@ -385,9 +385,18 @@ describe('insert-only history tables', () => {
       await inRolledBackTransaction(prisma, async (tx) => {
         await tx.$executeRawUnsafe(insert); // adding rows works
       });
-      for (const change of [`UPDATE ${table} SET id = id`, `DELETE FROM ${table}`, `TRUNCATE ${table}`]) {
+      // audit_log is pointed at by audit_chain (Module 12), and PostgreSQL refuses a plain TRUNCATE of a table that another table
+      // references before any trigger runs; with CASCADE the table's own insert-only trigger answers. Both are refused.
+      const referenced = table === 'audit_log';
+      const changes: Array<[string, RegExp]> = [
+        [`UPDATE ${table} SET id = id`, /insert-only/],
+        [`DELETE FROM ${table}`, /insert-only/],
+        [`TRUNCATE ${table}`, referenced ? /referenced in a foreign key constraint/ : /insert-only/],
+        ...(referenced ? ([[`TRUNCATE ${table} CASCADE`, /insert-only/]] as Array<[string, RegExp]>) : []),
+      ];
+      for (const [change, expected] of changes) {
         const message = await sqlError(`${insert}; ${change}`);
-        expect(message, `${table}: ${change}`).toMatch(/insert-only/);
+        expect(message, `${table}: ${change}`).toMatch(expected);
       }
     });
   }

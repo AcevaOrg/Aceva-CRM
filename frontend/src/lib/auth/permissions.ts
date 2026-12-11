@@ -16,7 +16,7 @@ export const PERMISSIONS = [
   "payroll.view_own", "payroll.view", "payroll.prepare", "payroll.review", "payroll.approve", "payroll.export",
   "finance.view", "finance.entry_create", "finance.entry_approve", "finance.close", "finance.close_approve", "finance.reopen", "finance.authority_manage", "finance.export",
   "statements.view", "statements.export", "sheet.view", "sheet.import", "insights.view",
-  "audit.view", "settings.view", "settings.manage", "backup.view",
+  "audit.view", "audit.export", "settings.view", "settings.manage", "backup.view", "backup.manage",
   "billing.view", "billing.manage", "subscriptions.view", "subscriptions.manage",
   "comms.use", "comms.admin", "announcements.publish",
   "sales.own", "sales.team", "sales.all", "sales.targets", "sales.commission_view", "sales.commission_approve", "sales.export",
@@ -73,7 +73,7 @@ const OWNER: Permission[] = [
   "task.view_team", "performance.view_team", "performance.view_all", "attendance.view_team",
   "payroll.view", "payroll.export",
   "finance.view", "finance.export", "statements.view", "statements.export", "sheet.view", "insights.view",
-  "audit.view", "settings.view", "backup.view",
+  "audit.view", "audit.export", "settings.view", "backup.view",
   "billing.view", "subscriptions.view",
   "sales.own", "sales.team", "sales.all", "sales.commission_view", "sales.export",
   "integrations.view", "announcements.publish",
@@ -98,7 +98,7 @@ const DIRECTOR: Permission[] = [
   "payroll.view", "payroll.approve", "payroll.export",
   "finance.view", "finance.entry_approve", "finance.close_approve", "finance.reopen", "finance.authority_manage", "finance.export", "people.approve_hire",
   "statements.view", "statements.export", "sheet.view", "insights.view",
-  "audit.view", "settings.view", "settings.manage", "backup.view",
+  "audit.view", "audit.export", "settings.view", "settings.manage", "backup.view", "backup.manage",
   "billing.view", "subscriptions.view", "subscriptions.manage",
   "sales.own", "sales.team", "sales.all", "sales.targets", "sales.commission_view", "sales.commission_approve", "sales.commission_hold", "sales.export",
   "integrations.view", "integrations.manage",
@@ -107,7 +107,7 @@ const DIRECTOR: Permission[] = [
 /** L3 CTO: runs development, security events, backups and the sales tool connections. No finance, payroll or sales data. */
 const CTO: Permission[] = [
   ...MANAGER,
-  "activity.security", "settings.view", "backup.view", "integrations.view", "integrations.manage",
+  "activity.security", "settings.view", "backup.view", "backup.manage", "integrations.view", "integrations.manage",
 ];
 
 /** L4 Sales: own leads, deals, follow-ups and daily report. Manages nobody. */

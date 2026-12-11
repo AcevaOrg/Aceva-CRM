@@ -3,6 +3,8 @@
  * Owner: Developer A (cycle 4), reviewed by Developer B and the CTO. Spec §9.10.
  * This file is the API contract for the module.
  */
+import type { ExportedFile } from "@/components/shared/dialogs";
+import type { Account } from "@/features/ledger/types";
 import type { Currency } from "@/types";
 
 export type StatementType =
@@ -66,6 +68,13 @@ export interface ReportTable {
 
 export type StatementStatus = "draft" | "final" | "snapshot";
 
+/** A warning that does not block by itself. `unmapped_account` names an account with no statement role (link to the chart of accounts). */
+export interface StatementWarning {
+  code: "unmapped_account" | "usd_not_revalued";
+  message: string;
+  accountId?: string;
+}
+
 export interface Statement {
   type: StatementType;
   title: string;
@@ -73,15 +82,29 @@ export interface Statement {
   from: string;
   to: string;
   currency: Currency;
-  /** PKR per USD used for display when currency is USD. */
+  /** PKR per USD used for display when currency is USD ("1.00" or "1.000000" for PKR). */
   rate: string;
+  /** The day of the saved rate the USD figures use (live mode); null for PKR or when the mock gives none. */
+  rateDate: string | null;
   compare?: { from: string; to: string };
   sections: StatementSection[];
   table?: ReportTable;
   checks: StatementCheck[];
+  /** Things the person should know about; they do not block by themselves (live mode; the mock has none). */
+  warnings: StatementWarning[];
   status: StatementStatus;
   snapshotAt?: string;
+  /** Which saved version of a closed month this is (1 = first close, 2 = after a reopen and a second close ...). */
+  snapshotVersion?: number;
+  /** A snapshot or final that a later reopen replaced; shown only when asked for. */
+  superseded?: boolean;
+  /** Emp-ID of the Director who marked it final. */
   finalBy?: string;
+  finalAt?: string;
+  /** A sentence the server wants shown under the status line ("the closed-month snapshot is still being prepared" ...). */
+  notice?: string;
+  /** The stored content's SHA-256 and whether it still verifies (snapshot or final only). */
+  integrity?: { sha256: string; verified: boolean; liveMatches: boolean | null };
   generatedAt: string;
   /** For the general ledger: which account is shown. */
   accountId?: string;
@@ -89,12 +112,61 @@ export interface Statement {
 
 export interface StatementParams {
   type: StatementType;
-  /** YYYY-MM-DD (local) */
+  /** YYYY-MM-DD (Pakistan day) */
   from: string;
   to: string;
+  /** PKR unless the person switched the display to USD (never stored, never in a file name except `-usd-`). */
   currency: Currency;
   compare: boolean;
+  /** The general ledger needs an account (a real UUID in live mode). */
   accountId?: string;
+  /** A saved version of a whole closed month (live mode). Missing = the current one, or live figures. */
+  version?: number;
+  /** The profit report: by project (default) or by client. */
+  by?: "project" | "client";
+}
+
+/** One saved version of a closed month's five statements (`GET /statements/snapshots/:month`). */
+export interface StatementSnapshotVersion {
+  version: number;
+  createdAt: string;
+  /** The Director who approved the close; null for a repair run with no known approver. */
+  byEmpId: string | null;
+  source: "close" | "backfill";
+  /** The version a plain request for the month returns. */
+  current: boolean;
+  /** When a later reopen made it out of date; null for the current one. */
+  supersededAt: string | null;
+  /** The stored content still matches its stored SHA-256. */
+  verified: boolean;
+  types: StatementType[];
+}
+
+export interface StatementSnapshotList {
+  month: string;
+  versions: StatementSnapshotVersion[];
+}
+
+/** The two file formats the statements offer: CSV, and "pdf" = the printable page the browser saves as PDF (no Excel, decision D15). */
+export type StatementFileFormat = "csv" | "pdf";
+
+/**
+ * The service functions of the module. The mock (`api.ts`) and the real API (`live-api.ts`) both implement exactly this, so the
+ * screens never know which one they talk to. The JSDoc of each implementation names the endpoint.
+ */
+export interface StatementsApi {
+  /** One statement or report (live: `GET /statements/:type` or `GET /reports/:type`). */
+  get: (p: StatementParams) => Promise<Statement>;
+  /** Mark a statement final (the Director only). Rejects with the server's own words when it is refused (409). */
+  markFinal: (p: StatementParams) => Promise<void>;
+  /** The accounts the general-ledger picker offers (posting accounts only). */
+  accounts: () => Promise<Account[]>;
+  /** The file the server built, with the watermark line the SERVER wrote into it. Live only; the mock refuses. */
+  exportFile: (p: StatementParams, format: StatementFileFormat) => Promise<ExportedFile>;
+  /** The saved versions of a closed month. */
+  snapshots: (month: string) => Promise<StatementSnapshotList>;
+  /** The first month of the finance year (1 to 12; the mock keeps July). Drives the date presets. */
+  financeYearStartMonth: () => Promise<number>;
 }
 
 export const STATEMENT_META: Record<StatementType, { title: string; short: string; description: string; isStatement: boolean }> = {

@@ -18,9 +18,12 @@ import { formatDate } from "@/lib/dates";
 import { useCan } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
 import { useSaveWeights, useWeightVersions } from "../hooks";
+import { live12 } from "../live";
 import type { WeightsVersion } from "../types";
 import { ChipsEditor, NumberInput, RecentChanges, SettingsSection } from "./settings-kit";
 import { LiveHolidaysSection, LiveLeaveTypesSection, LiveScheduleSection } from "./settings-attendance-live";
+import { LiveTaskSizesSection } from "./settings-tasks-live";
+import { LiveCompanySection } from "./settings-company-live";
 
 /** Label + hint on the left, control on the right. */
 export function SettingRow({ label, hint, htmlFor, children, className }: { label: string; hint?: React.ReactNode; htmlFor?: string; children: React.ReactNode; className?: string }) {
@@ -40,6 +43,11 @@ export function SettingRow({ label, hint, htmlFor, children, className }: { labe
 type Company = { legalName: string; tradingName: string; ntn: string; secpNumber: string; address: string; phone: string; website: string; emailDomain: string; outreachPostalAddress: string };
 
 export function CompanySection() {
+  // Live (m13): the details printed on invoices. The mock below is the old demo and runs only without the backend.
+  return isLive("m13") ? <LiveCompanySection /> : <MockCompanySection />;
+}
+
+function MockCompanySection() {
   return (
     <SettingsSection<Company> section="company">
       {(d, set, can) => (
@@ -272,6 +280,10 @@ export function LeaveTypesSection() {
 type TaskSizes = { sizes: { size: string; meaning: string; hours: number; points: number; days: number | null }[] };
 
 export function TaskSizesSection() {
+  return isLive("m5") ? <LiveTaskSizesSection /> : <MockTaskSizesSection />;
+}
+
+function MockTaskSizesSection() {
   return (
     <SettingsSection<TaskSizes> section="task-sizes">
       {(d, set, can) => {
@@ -443,8 +455,8 @@ export function ScoreWeightsSection() {
           ))}
         </ul>
       </section>
-      {/* Live, the version history above is the record (who, when, why); the demo change log is mock data. */}
-      {!isLive("m6") && <RecentChanges section="score-weights" />}
+      {/* Live, the version history above is the record (who, when, why); the demo change log is mock data. With m12e the screen shows the server's history. */}
+      {!isLive("m6") && !live12("e") && <RecentChanges section="score-weights" />}
     </div>
   );
 }

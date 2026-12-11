@@ -28,6 +28,11 @@ export function useTwoFactorStatus() {
   return useQuery({ queryKey: authKeys.twoFactor(empId), queryFn: authApi.twoFactorStatus, enabled: !!empId });
 }
 
+/** True once the server says two-step login is switched off: the screens then leave every mention of it out. */
+export function useTwoStepOff() {
+  return useTwoFactorStatus().data?.available === false;
+}
+
 export function useSetTwoFactor() {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (enabled: boolean) => authApi.setTwoFactor(enabled), onSuccess: () => qc.invalidateQueries({ queryKey: ["auth"] }) });

@@ -5,6 +5,7 @@ import { dayOf, dbDate } from '../common/pakistan-time';
 import type { AccountGroup, JournalEntryStatus, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { notFound } from './finance-errors';
+import { naturalSign } from './figures/account-classes';
 
 export interface Balance {
   baseDebit: Decimal;
@@ -19,21 +20,24 @@ type Db = PrismaService | Prisma.TransactionClient;
 export type EntryStanding = JournalEntryStatus | 'reversed';
 
 /**
- * The standing of each entry. A payment whose entry is "reversed" (for example a bounced receipt) is neither paid nor
- * committed. A reversing entry still in draft or waiting for approval changes nothing: the ledger counts posted lines only,
- * and releasing the amount before the decision would let a replacement be recorded beside a payment that still stands if
- * the reversal is rejected. A rejected reversal changes nothing. A posted reversing entry that is itself reversed (posted)
- * gives the payment back, as the ledger does.
+ * The standing of each entry, and the day it is dated. A payment whose entry is "reversed" (for example a bounced receipt) is
+ * neither paid nor committed. A reversing entry still in draft or waiting for approval changes nothing: the ledger counts
+ * posted lines only, and releasing the amount before the decision would let a replacement be recorded beside a payment that
+ * still stands if the reversal is rejected. A rejected reversal changes nothing. A posted reversing entry that is itself
+ * reversed (posted) gives the payment back, as the ledger does.
+ * `asOf` (a day, YYYY-MM-DD) gives the standing the ledger showed at the end of that day: only reversing entries dated on or
+ * before it take anything back (the ledger counts posted lines by the date of the entry). Without it every posted reversing
+ * entry counts.
  */
-export async function entryStandings(db: Db, ids: string[]): Promise<Map<string, { standing: EntryStanding; postedAt: Date | null }>> {
+export async function entryStandings(db: Db, ids: string[], asOf?: string): Promise<Map<string, { standing: EntryStanding; postedAt: Date | null; day: string }>> {
   const wanted = [...new Set(ids)];
   if (!wanted.length) return new Map();
-  const entries = await db.journalEntry.findMany({ where: { id: { in: wanted } }, select: { id: true, status: true, postedAt: true } });
+  const entries = await db.journalEntry.findMany({ where: { id: { in: wanted } }, select: { id: true, status: true, postedAt: true, entryDate: true } });
   // Follow the chain of POSTED reversals level by level (an entry has at most one reversal that is not rejected).
   const reversal = new Map<string, string>();
   let level = entries.filter((e) => e.status === 'posted').map((e) => e.id);
   while (level.length) {
-    const rows = await db.journalEntry.findMany({ where: { reversalOfId: { in: level }, status: 'posted' }, select: { id: true, reversalOfId: true } });
+    const rows = await db.journalEntry.findMany({ where: { reversalOfId: { in: level }, status: 'posted', ...(asOf ? { entryDate: { lte: dbDate(asOf) } } : {}) }, select: { id: true, reversalOfId: true } });
     for (const r of rows) reversal.set(r.reversalOfId!, r.id);
     level = rows.map((r) => r.id);
   }
@@ -41,11 +45,11 @@ export async function entryStandings(db: Db, ids: string[]): Promise<Map<string,
     const by = reversal.get(id);
     return !!by && !takenBack(by);
   };
-  return new Map(entries.map((e) => [e.id, { standing: takenBack(e.id) ? ('reversed' as const) : e.status, postedAt: e.postedAt }]));
+  return new Map(entries.map((e) => [e.id, { standing: takenBack(e.id) ? ('reversed' as const) : e.status, postedAt: e.postedAt, day: dayOf(e.entryDate) }]));
 }
 
-/** +1 when the account's natural balance is a debit (assets, expenses). */
-export const naturalSign = (group: AccountGroup) => (group === 'asset' || group === 'expense' ? 1 : -1);
+/** +1 when the account's natural balance is a debit (assets, expenses). The one definition is in figures/account-classes.ts. */
+export { naturalSign };
 
 const DAY_MS = 86_400_000;
 const daysFrom = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
@@ -137,8 +141,13 @@ export class LedgerQueryService {
    * What has been paid on invoices / bills: `paid` counts allocations of payments whose entries are POSTED; `committed` counts
    * every allocation whose payment entry is not rejected (so the same open amount cannot be allocated twice). A payment taken
    * back by a posted reversing entry counts in neither (see entryStandings).
+   * `asOf` (a day, YYYY-MM-DD) is for reports "as at" a past day: `paid` then counts only payment entries dated on or before
+   * that day and not taken back by a posted reversing entry dated on or before it, so an invoice paid later still shows as
+   * open and one whose payment was reversed later still shows as paid on that day. Without it (the default) every posted
+   * payment that has not been taken back counts. `committed` is never limited by `asOf`: it exists to stop double
+   * allocation today.
    */
-  async allocationTotals(kind: 'invoice' | 'bill', ids: string[], db: Db = this.prisma): Promise<Map<string, { paid: Decimal; committed: Decimal }>> {
+  async allocationTotals(kind: 'invoice' | 'bill', ids: string[], db: Db = this.prisma, asOf?: string): Promise<Map<string, { paid: Decimal; committed: Decimal }>> {
     const map = new Map<string, { paid: Decimal; committed: Decimal }>();
     if (!ids.length) return map;
     const field = kind === 'invoice' ? 'invoiceId' : 'billId';
@@ -147,12 +156,15 @@ export class LedgerQueryService {
       select: { invoiceId: true, billId: true, amount: true, payment: { select: { journalEntryId: true } } },
     });
     const entryIds = [...new Set(rows.map((r) => r.payment.journalEntryId).filter((x): x is string => !!x))];
-    const entries = await entryStandings(db, entryIds);
+    const today = await entryStandings(db, entryIds);
+    const onDay = asOf ? await entryStandings(db, entryIds, asOf) : today;
     for (const r of rows) {
       const id = (kind === 'invoice' ? r.invoiceId : r.billId)!;
-      const s = r.payment.journalEntryId ? entries.get(r.payment.journalEntryId)?.standing : undefined;
+      const entryId = r.payment.journalEntryId;
+      const s = entryId ? today.get(entryId)?.standing : undefined;
+      const then = entryId ? onDay.get(entryId) : undefined;
       const cur = map.get(id) ?? { paid: ZERO, committed: ZERO };
-      if (s === 'posted') cur.paid = cur.paid.plus(r.amount);
+      if (then?.standing === 'posted' && (!asOf || then.day <= asOf)) cur.paid = cur.paid.plus(r.amount);
       if (s && s !== 'rejected' && s !== 'reversed') cur.committed = cur.committed.plus(r.amount);
       map.set(id, cur);
     }
@@ -174,7 +186,8 @@ export class LedgerQueryService {
     });
     const entries = await this.postedIds(invoices.map((i) => i.journalEntryId!));
     const posted = invoices.filter((i) => entries.has(i.journalEntryId!));
-    const paid = await this.allocationTotals('invoice', posted.map((i) => i.id));
+    // "As at" the given day: a payment dated after it does not count as paid yet.
+    const paid = await this.allocationTotals('invoice', posted.map((i) => i.id), this.prisma, date);
     const buckets: AgingView['buckets'] = [
       { label: '0-30', amount: '0.00', count: 0 },
       { label: '31-60', amount: '0.00', count: 0 },

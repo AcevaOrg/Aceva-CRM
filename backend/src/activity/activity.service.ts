@@ -29,6 +29,7 @@ import { appNow, browserDay, browserDetails, browserWords, parseBrowserDetails, 
 import { changesFromAudit, type FieldDiff } from './rules/activity-changes';
 import { deviceLabel, financeScreenAccess, isFinanceModule, moduleOf } from './rules/activity-classify';
 import { dayWindow, daysBetween, MINUTE_MS, pakistanDay, sessionStateNow } from './rules/activity-time';
+import { refusedExportFamily } from './rules/export-record';
 
 /** Activity search returns at most this many rows (newest first); narrow the filters for more. */
 export const SEARCH_LIMIT = 2000;
@@ -81,6 +82,8 @@ export class ActivityService {
    * or employee data, can start an alert mail: a person who signs in again gets no new allowance.
    */
   private readonly exports = new PersonSignalThrottle(10, 20, 60_000);
+  /** Refused export records (finance data): at most this many audit rows a minute, whoever keeps trying. */
+  private readonly refusedExports = new PersonSignalThrottle(5, 10, 60_000);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -170,9 +173,29 @@ export class ActivityService {
   /**
    * POST /activity/export: the screens build the file; the server records that the export happened. A flood from one
    * session or one person is ignored (recorded: false), so it cannot fill the tables or the Director's mailbox.
+   * Finance, statement, spreadsheet, ledger, payroll and audit data is refused (403 `export_not_recordable`): the server builds
+   * those files itself (ExportRecorder: confirm again, watermark, audit row, row count), a browser may not "record" them.
    */
-  logExport(actor: Actor, sessionId: string | null, dto: ExportLogRequest, request: { ip: string | null; requestId: string | null }): SignalResponse {
+  async logExport(actor: Actor, sessionId: string | null, dto: ExportLogRequest, request: { ip: string | null; requestId: string | null }): Promise<SignalResponse> {
     const now = this.clock.now();
+    const family = refusedExportFamily(dto.module, dto.dataset);
+    if (family) {
+      // One audit row per refused attempt, but a flood of attempts cannot fill the audit log (the answer is the same 403).
+      if (this.refusedExports.allow(actor.id, sessionId, now.getTime())) {
+        await this.audit.record({
+          actorId: actor.id,
+          action: 'activity.export_refused',
+          targetType: 'activity_export',
+          outcome: 'denied',
+          reason: 'export_not_recordable',
+          details: { family, module: dto.module ?? null, dataset: dto.dataset ?? null, format: dto.format, rows: dto.rows },
+          ip: request.ip,
+          requestId: request.requestId,
+        });
+      }
+      // The 403 below is also recorded by the Module 4 blocked-attempt filter, as a finance attempt where the module says so.
+      throw new ForbiddenException({ statusCode: 403, code: 'export_not_recordable', message: 'Finance, statement, spreadsheet, payroll and audit files are recorded by the server when it makes them' });
+    }
     if (!this.exports.allow(actor.id, sessionId, now.getTime())) return { ok: true, recorded: false };
     const module = dto.module ?? 'Activity';
     const what = dto.dataset ?? `${module} data`;

@@ -4,18 +4,17 @@
  *
  * Mails are short and plain, name the task by its number and carry a link to it. They never hold a secret or a pay figure.
  */
+import { escapeHtml } from '../../common/text-safety';
 import type { ReminderKind } from './task-reminders';
 import { formatPkDateTime } from './task-format';
+
+/** Kept for the performance mails, which import escapeHtml from this file. */
+export { escapeHtml } from '../../common/text-safety';
 
 export interface MailText {
   subject: string;
   text: string;
   html: string;
-}
-
-/** Escapes text for the HTML twin. */
-export function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
 /** The first `max` characters of a comment, with "..." when it was cut. */

@@ -4,6 +4,7 @@ import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
+import { correctionOrderProblem } from '../analysis/rules/sheet-edit-rules';
 import { StepUpService } from '../auth/step-up.service';
 import { Clock } from '../common/clock';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
@@ -44,6 +45,10 @@ export interface DraftInput {
   exchangeRate?: Decimal | null;
   projectId?: string | null;
   reversalOfId?: string | null;
+  /** Module 11: the posted original this draft is the corrected copy of (manual source only; the database refuses anything else). */
+  correctsId?: string | null;
+  /** The note of the `created` history event (default: none for a manual entry, "Created from <source>" for the others). */
+  note?: string | null;
   makerId: string;
   lines: LineDraft[];
   /**
@@ -233,13 +238,15 @@ export class JournalService {
         status: 'draft',
         projectId: input.projectId ?? null,
         reversalOfId: input.reversalOfId ?? null,
+        correctsId: input.correctsId ?? null,
         makerId: input.makerId,
         createdBy: ctx.actorId,
         updatedBy: ctx.actorId,
       },
     });
     await tx.journalLine.createMany({ data: p.lines.map((l, i) => ({ entryId: entry.id, lineNo: i + 1, ...l })) });
-    await tx.journalEntryEvent.create({ data: { entryId: entry.id, action: 'created', actorId: ctx.actorId, note: input.source === 'manual' ? null : `Created from ${input.source}` } });
+    const createdNote = input.note?.trim() || (input.source === 'manual' ? null : `Created from ${input.source}`);
+    await tx.journalEntryEvent.create({ data: { entryId: entry.id, action: 'created', actorId: ctx.actorId, note: createdNote } });
     await this.audit.record(
       { actorId: ctx.actorId, action: 'finance.entry.created', targetType: 'journal_entry', targetId: entry.number, details: { source: input.source, currency: input.currency, lines: p.lines.length }, ip: ctx.ip, userAgent: ctx.userAgent },
       tx,
@@ -247,8 +254,12 @@ export class JournalService {
     return entry;
   }
 
-  /** Draft -> Pending approval, with the approval tier the amount needs stored on the entry. */
-  async submitTx(tx: Prisma.TransactionClient, entryId: string, ctx: AuditCtx): Promise<{ id: string; number: string; requiredLevel: number }> {
+  /**
+   * Draft -> Pending approval, with the approval tier the amount needs stored on the entry. `from.importRef` is given only by the commit of
+   * a CSV import: it goes into the event so that the whole import makes one "approval waiting" notice for each person. The entry's own
+   * history, audit rows and place in the approval inbox are the same either way.
+   */
+  async submitTx(tx: Prisma.TransactionClient, entryId: string, ctx: AuditCtx, from?: { importRef: string }): Promise<{ id: string; number: string; requiredLevel: number }> {
     const e = await tx.journalEntry.findUnique({ where: { id: entryId }, include: { lines: { include: { account: { select: { requiresOwnerApproval: true } } } } } });
     if (!e) throw notFound('Entry');
     if (e.status !== 'draft') throw conflict('invalid_transition', 'Only a draft can be submitted');
@@ -260,9 +271,9 @@ export class JournalService {
     if (e.lines.length < 2 || !d.equals(c) || !bd.equals(bc) || !bd.equals(e.totalBase) || d.lte(0)) {
       throw badRequest('unbalanced_entry', 'Total debits must equal total credits');
     }
-    const maker = await tx.employee.findUnique({ where: { id: e.makerId }, select: { level: { select: { number: true } } } });
+    const maker = await tx.employee.findUnique({ where: { id: e.makerId }, select: { empId: true, level: { select: { number: true } } } });
     const tier = requiredApprovalLevel(maker?.level.number ?? null);
-    if (!tier.ok) throw conflict('no_eligible_approver', 'Nobody is senior enough to approve an entry made by its maker');
+    if (!tier.ok || !maker) throw conflict('no_eligible_approver', 'Nobody is senior enough to approve an entry made by its maker');
     const { count } = await tx.journalEntry.updateMany({
       where: { id: entryId, status: 'draft' },
       data: { status: 'pending_approval', submittedAt: this.clock.now(), requiredLevel: tier.level, updatedBy: ctx.actorId },
@@ -281,6 +292,9 @@ export class JournalService {
         tx,
       );
     }
+    // The Director's "approval waiting" notice (every source, system entries too). Emp-IDs and the number only: no amounts.
+    const payload = { entryNumber: e.number, source: e.source, makerEmpId: maker.empId, requiredLevel: tier.level as 1 | 2, ownerNotice: notice };
+    await this.outbox.emit({ type: 'ledger.entry.submitted', actor: maker.empId, payload: from ? { ...payload, importRef: from.importRef } : payload }, tx);
     return { id: e.id, number: e.number, requiredLevel: tier.level };
   }
 
@@ -360,6 +374,7 @@ export class JournalService {
     if (!e) throw notFound('Entry');
     if (e.status !== 'pending_approval') throw conflict('invalid_transition', 'Only an entry waiting for approval can be approved');
     await this.assertMayDecide(actor, e, 'approve', client);
+    await this.assertCorrectionOrder(e.correctsId);
     await this.assertOpen(this.prisma, dayOf(e.entryDate));
     if (dec(e.totalBase).gt(await this.stepUpAbove(this.prisma))) {
       // Plan section 16: posting large entries asks for the password (and code) again.
@@ -410,38 +425,9 @@ export class JournalService {
     const reversalId = await withDbRules(async () => {
       try {
         return await this.prisma.$transaction(async (tx) => {
-          const e = await tx.journalEntry.findUnique({ where: { id }, include: { lines: { orderBy: { lineNo: 'asc' } }, reversedBy: { where: { status: { not: 'rejected' } }, take: 1, select: { id: true } } } });
-          if (!e) throw notFound('Entry');
-          if (e.status !== 'posted') throw conflict('invalid_transition', 'Only a posted entry can be reversed');
-          if (e.reversedBy.length > 0) throw conflict('already_reversed', 'This entry already has a reversing entry');
-          const day = date ?? this.today();
-          const draft = await this.createDraftTx(
-            tx,
-            {
-              date: day,
-              description: `Reversal of ${e.number}: ${reason.trim()}`.slice(0, 300),
-              source: 'reversal',
-              currency: e.currency,
-              exchangeRate: dec(e.exchangeRate),
-              projectId: e.projectId,
-              reversalOfId: e.id,
-              makerId: actor.id,
-              mirror: true,
-              lines: e.lines.map((l) => ({
-                accountId: l.accountId,
-                description: l.description,
-                debit: dec(l.credit),
-                credit: dec(l.debit),
-                baseDebit: dec(l.baseCredit),
-                baseCredit: dec(l.baseDebit),
-                partyId: l.partyId,
-                employeeId: l.employeeId,
-              })),
-            },
-            ctx,
-          );
-          await tx.journalEntryEvent.create({ data: { entryId: e.id, action: 'reversal_created', actorId: actor.id, note: `${draft.number}: ${reason.trim()}` } });
-          await this.audit.record({ actorId: actor.id, action: 'finance.entry.reversal_created', targetType: 'journal_entry', targetId: e.number, reason: reason.trim(), details: { reversal: draft.number }, ...client }, tx);
+          const draft = await this.reverseTx(tx, ctx, id, reason, date);
+          await tx.journalEntryEvent.create({ data: { entryId: id, action: 'reversal_created', actorId: actor.id, note: `${draft.number}: ${reason.trim()}` } });
+          await this.audit.record({ actorId: actor.id, action: 'finance.entry.reversal_created', targetType: 'journal_entry', targetId: draft.originalNumber, reason: reason.trim(), details: { reversal: draft.number }, ...client }, tx);
           return draft.id;
         });
       } catch (error) {
@@ -450,6 +436,70 @@ export class JournalService {
       }
     });
     return this.view(actor, reversalId);
+  }
+
+  /**
+   * The core of a reversal, inside the caller's transaction: the entry must be posted and have no reversal that is not rejected
+   * (404, 409 `invalid_transition`, 409 `already_reversed`), and, when it is itself a reversal, the entry it cancels must have no live
+   * corrected copy (409 `already_corrected`, naming the copy); then the reversing DRAFT is created (the lines swapped, the original PKR
+   * amounts kept, the original currency, rate and project), dated `date` (default today), made by `ctx.actorId`. The draft's own history
+   * and audit rows are written by `createDraftTx`. The note on the ORIGINAL entry is the caller's: `reverse()` writes
+   * `reversal_created`, a spreadsheet correction (Module 11) writes `correction_created` and makes its corrected copy in the same
+   * transaction.
+   */
+  async reverseTx(tx: Prisma.TransactionClient, ctx: AuditCtx, id: string, reason: string, date?: string): Promise<{ id: string; number: string; originalNumber: string }> {
+    const e = await tx.journalEntry.findUnique({ where: { id }, include: { lines: { orderBy: { lineNo: 'asc' } }, reversedBy: { where: { status: { not: 'rejected' } }, take: 1, select: { id: true } } } });
+    if (!e) throw notFound('Entry');
+    if (e.status !== 'posted') throw conflict('invalid_transition', 'Only a posted entry can be reversed');
+    if (e.reversedBy.length > 0) throw conflict('already_reversed', 'This entry already has a reversing entry');
+    if (e.reversalOfId) {
+      // Module 11: the entry this reversal cancels was corrected (a live corrected copy points at it). Reversing the reversal would
+      // bring the original back next to its corrected copy, and the books would count the event twice.
+      const copy = await tx.journalEntry.findFirst({ where: { correctsId: e.reversalOfId, status: { not: 'rejected' } }, select: { number: true } });
+      if (copy) throw conflict('already_corrected', `This reversal cancels the entry that was already corrected by ${copy.number}; enter a new entry instead`, { correctedBy: copy.number });
+    }
+    const day = date ?? this.today();
+    const draft = await this.createDraftTx(
+      tx,
+      {
+        date: day,
+        description: `Reversal of ${e.number}: ${reason.trim()}`.slice(0, 300),
+        source: 'reversal',
+        currency: e.currency,
+        exchangeRate: dec(e.exchangeRate),
+        projectId: e.projectId,
+        reversalOfId: e.id,
+        makerId: ctx.actorId,
+        mirror: true,
+        lines: e.lines.map((l) => ({
+          accountId: l.accountId,
+          description: l.description,
+          debit: dec(l.credit),
+          credit: dec(l.debit),
+          baseDebit: dec(l.baseCredit),
+          baseCredit: dec(l.baseDebit),
+          partyId: l.partyId,
+          employeeId: l.employeeId,
+        })),
+      },
+      ctx,
+    );
+    return { id: draft.id, number: draft.number, originalNumber: e.number };
+  }
+
+  /**
+   * Module 11: a corrected copy (an entry with `correctsId`) cannot post before the reversal of the entry it corrects has posted, or the
+   * books would count the entry twice. 409 `correction_needs_reversal`, naming the reversal to approve first (`waitsFor`). Any other
+   * entry passes. The database trigger `journal_entries_correction_order` is the backstop of this check.
+   */
+  private async assertCorrectionOrder(correctsId: string | null): Promise<void> {
+    if (!correctsId) return;
+    const [original, reversal] = await Promise.all([
+      this.prisma.journalEntry.findUnique({ where: { id: correctsId }, select: { number: true } }),
+      this.prisma.journalEntry.findFirst({ where: { reversalOfId: correctsId, status: { not: 'rejected' } }, select: { number: true, status: true } }),
+    ]);
+    const problem = correctionOrderProblem({ correctsId, correctsNumber: original?.number ?? null }, reversal);
+    if (problem) throw conflict(problem.code, problem.message, { waitsFor: problem.waitsForNumber });
   }
 
   private async assertMayDecide(actor: Actor, e: { id: string; makerId: string; number: string; requiredLevel: number | null }, what: 'approve' | 'reject', client: RequestInfo): Promise<void> {

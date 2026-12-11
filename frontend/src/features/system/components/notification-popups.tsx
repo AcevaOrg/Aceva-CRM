@@ -14,7 +14,7 @@ import { newArrivals, popupPlan } from "../notification-popups";
 export function NotificationPopups() {
   const router = useRouter();
   const empId = useSession((s) => s.empId);
-  const { data } = useNotifications();
+  const { data } = useNotifications({ poll: true });
   const { mutate: markRead } = useMarkRead();
   /** The ids seen at the last look, for this person. A different person (sign-out, sign-in) starts again, silently. */
   const known = React.useRef<{ empId: string; ids: Set<string> } | null>(null);

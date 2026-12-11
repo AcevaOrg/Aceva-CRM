@@ -68,6 +68,7 @@ export class NotificationEventsConsumer implements OnModuleInit {
           title: `Your leave request ${p.requestNumber} was ${p.decision}`,
           body: null,
           link: '/leave',
+          mayWait: true, // Module 12: a manager with the daily summary on reads it there
         });
         return;
       }
@@ -78,6 +79,7 @@ export class NotificationEventsConsumer implements OnModuleInit {
           title: `Your attendance correction for ${p.date} was ${p.decision}`,
           body: null,
           link: '/attendance',
+          mayWait: true,
         });
         return;
       }
@@ -95,7 +97,7 @@ export class NotificationEventsConsumer implements OnModuleInit {
       }
       case 'payslip.issued': {
         const p = event.payload;
-        await notify(await this.person(tx, p.empId), { type: 'payslip_available', title: `Your payslip for ${p.month} is available`, body: null, link: '/payroll/payslips' }, true);
+        await notify(await this.person(tx, p.empId), { type: 'payslip_available', title: `Your payslip for ${p.month} is available`, body: null, link: '/payroll/payslips', mayWait: true }, true);
         return;
       }
       case 'finance.period.reopened': {

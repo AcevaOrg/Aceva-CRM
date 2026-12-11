@@ -676,6 +676,98 @@ export const commsMemberRemovedV1 = defineEvent(
   }),
 );
 
+// ---------- Modules 10 to 12: statements, spreadsheet, notifications, audit chain and backups ----------
+// Written once by the shared registry task. No amounts and no internal UUIDs: people by Emp-ID, entries by their number,
+// months as "2026-10". The one id that is not an Emp-ID or a number is the attendance correction's own id, because a
+// correction has no public number (the M7 decided event carries the same id, so the two can be matched). These payloads
+// are strict objects: a field that is not listed (an amount, a balance, an internal id) is refused, not silently dropped.
+
+/** M9 (month close approved): the month's books are final. Module 10 takes its statement snapshots from this. byEmpId = the approver. */
+export const financePeriodClosedV1 = defineEvent(
+  'finance.period.closed',
+  1,
+  z.strictObject({ month: monthString, byEmpId: empIdSchema }),
+);
+
+/** M9: Finance asked for a month to be closed. The Director's "approval waiting" notice. byEmpId = who asked. */
+export const financePeriodCloseRequestedV1 = defineEvent(
+  'finance.period.close_requested',
+  1,
+  z.strictObject({ month: monthString, byEmpId: empIdSchema }),
+);
+
+/** Why the Owner is told (information only) about an entry that waits for the Director. */
+export const LEDGER_OWNER_NOTICES = ['capital_or_loan', 'large_amount'] as const;
+
+/**
+ * M9: a journal entry was submitted for approval (every source: manual and automatic postings). `requiredLevel` is the level
+ * that must approve it (2 = the Director, 1 = the Owner, for an entry the Director made). `ownerNotice` is set when the
+ * Owner is also told, view only. `importRef` is set only when the commit of a CSV import submitted the entry: the 12 hex
+ * characters that name that import (not a record id), so that the whole import makes ONE "approval waiting" notice for each
+ * person instead of one for each entry. An entry submitted later by hand carries none. No amount.
+ */
+export const ledgerEntrySubmittedV1 = defineEvent(
+  'ledger.entry.submitted',
+  1,
+  z.strictObject({
+    entryNumber: z.string().min(1),
+    source: z.string().min(1),
+    makerEmpId: empIdSchema,
+    requiredLevel: z.union([z.literal(1), z.literal(2)]),
+    ownerNotice: z.enum(LEDGER_OWNER_NOTICES).nullable(),
+    importRef: z.string().regex(/^[0-9a-f]{12}$/).optional(),
+  }),
+);
+
+/**
+ * M7: an attendance correction was asked. approverEmpId = who must decide it (the request is refused when nobody is above).
+ * No internal id: the person and the day name it (only one request per person and day can wait at a time).
+ */
+export const attendanceCorrectionRequestedV1 = defineEvent(
+  'attendance.correction.requested',
+  1,
+  z.strictObject({ empId: empIdSchema, date: dayString, approverEmpId: empIdSchema }),
+);
+
+/** Why a check of the audit hash chain failed. */
+export const AUDIT_CHAIN_FAILURE_REASONS = ['hash_mismatch', 'prev_hash_mismatch', 'gap', 'truncated', 'anchor_mismatch'] as const;
+
+/**
+ * M12: the audit hash chain was checked (actor "system"). `rows` = chained rows, `headSeq` = the newest chained row (null
+ * while nothing is chained), `brokenAtSeq` (the FIRST broken row) and `reason` are set only when `ok` is false. A check goes on past
+ * the first break, so a failed check also carries `newestBrokenAtSeq` and `brokenRows` (how many are broken).
+ */
+export const auditIntegrityCheckedV1 = defineEvent(
+  'audit.integrity.checked',
+  1,
+  z.strictObject({
+    ok: z.boolean(),
+    rows: z.number().int().min(0),
+    headSeq: z.number().int().min(0).nullable(),
+    brokenAtSeq: z.number().int().min(0).nullable(),
+    reason: z.enum(AUDIT_CHAIN_FAILURE_REASONS).nullable(),
+    newestBrokenAtSeq: z.number().int().min(0).optional(),
+    brokenRows: z.number().int().min(1).optional(),
+  }),
+);
+
+/** The kinds of backup copy: the nightly one, and the first successful one of a month, which is kept longer. */
+export const BACKUP_KINDS = ['daily', 'monthly'] as const;
+
+/** M12: a backup run ended (actor = the person who started it, or "system"). `copiesKept` = copies left after pruning. */
+export const backupCompletedV1 = defineEvent(
+  'backup.completed',
+  1,
+  z.strictObject({ kind: z.enum(BACKUP_KINDS), ok: z.boolean(), copiesKept: z.number().int().min(0) }),
+);
+
+/** M12: a restore test was recorded. byEmpId = the Director or CTO who did it; null for the automatic monthly check. */
+export const backupRestoreTestedV1 = defineEvent(
+  'backup.restore_tested',
+  1,
+  z.strictObject({ ok: z.boolean(), byEmpId: empIdSchema.nullable() }),
+);
+
 /** Every known event, by type and version. */
 export const outboxEventSchemas = {
   'auth.login': { 1: authLoginV1 },
@@ -724,6 +816,13 @@ export const outboxEventSchemas = {
   'comms.member.removed': { 1: commsMemberRemovedV1 },
   'comms.meeting.invited': { 1: commsMeetingInvitedV1 },
   'comms.meeting.cancelled': { 1: commsMeetingCancelledV1 },
+  'finance.period.closed': { 1: financePeriodClosedV1 },
+  'finance.period.close_requested': { 1: financePeriodCloseRequestedV1 },
+  'ledger.entry.submitted': { 1: ledgerEntrySubmittedV1 },
+  'attendance.correction.requested': { 1: attendanceCorrectionRequestedV1 },
+  'audit.integrity.checked': { 1: auditIntegrityCheckedV1 },
+  'backup.completed': { 1: backupCompletedV1 },
+  'backup.restore_tested': { 1: backupRestoreTestedV1 },
 } as const;
 
 export type OutboxEventType = keyof typeof outboxEventSchemas;
@@ -775,6 +874,13 @@ export const outboxEventSchema = z.discriminatedUnion('type', [
   commsMemberRemovedV1,
   commsMeetingInvitedV1,
   commsMeetingCancelledV1,
+  financePeriodClosedV1,
+  financePeriodCloseRequestedV1,
+  ledgerEntrySubmittedV1,
+  attendanceCorrectionRequestedV1,
+  auditIntegrityCheckedV1,
+  backupCompletedV1,
+  backupRestoreTestedV1,
 ]);
 
 export type OutboxEvent = z.infer<typeof outboxEventSchema>;

@@ -31,6 +31,24 @@ async function settle(): Promise<void> {
 const eventsOf = (empId: string, where: Record<string, unknown> = {}) =>
   prisma.activityEvent.findMany({ where: { employee: { empId }, ...where }, orderBy: { occurredAt: 'asc' } });
 const alertsOf = (empId: string, kind: 'salary_views' | 'finance_attempts' | 'large_export') => prisma.securityAlert.findMany({ where: { employee: { empId }, kind } });
+/**
+ * The activity record of a finance export the SERVER built (the ExportRecorder's note, written by the action recorder). A browser can
+ * no longer say "I exported finance data" through POST /activity/export: that answers 403 (see shared-exports.test.ts).
+ */
+async function serverExport(empId: string, module: string, rows: number, format: string, dataset?: string): Promise<void> {
+  const employee = await prisma.employee.findUniqueOrThrow({ where: { empId }, select: { id: true } });
+  recorder.record({
+    employeeId: employee.id,
+    empId,
+    occurredAt: t.clock.now(),
+    action: 'export',
+    module,
+    target: dataset ?? null,
+    description: `Exported ${rows.toLocaleString('en-US')} rows of ${dataset ?? `${module} data`} (${format.toUpperCase()})`,
+    financeLinked: true,
+    details: { rows, format, ...(dataset ? { dataset } : {}) },
+  });
+}
 
 beforeAll(async () => {
   t = await createTestApp();
@@ -232,7 +250,7 @@ describe('M4 screens opened, and repeated attempts to open finance screens', () 
 describe('M4 exports are recorded, and large exports of finance or employee data raise an alert', () => {
   it('records every export; a large finance export raises one alert', async () => {
     await t.as(DIRECTOR).post('/api/v1/activity/export').send({ rows: 120, format: 'xlsx' }).expect(200);
-    await t.as(DIRECTOR).post('/api/v1/activity/export').send({ rows: 1240, format: 'pdf', module: 'Ledger', dataset: 'General ledger' }).expect(200);
+    await serverExport(DIRECTOR, 'Ledger', 1240, 'pdf', 'General ledger');
     await settle();
     const exports = await eventsOf(DIRECTOR, { action: 'export' });
     expect(exports.map((e) => e.description)).toEqual(['Exported 120 rows of Activity data (XLSX)', 'Exported 1,240 rows of General ledger (PDF)']);
@@ -272,7 +290,7 @@ describe('M4 exports are recorded, and large exports of finance or employee data
     const send = (module: string, rows: number) => t.as(SALES1).post('/api/v1/activity/export').send({ rows, format: 'pdf', module }).expect(200);
     await send('People', 600);
     await send('People', 900);
-    await send('Ledger', 700);
+    await serverExport(SALES1, 'Ledger', 700, 'pdf');
     await settle();
     expect(await eventsOf(SALES1, { action: 'export' })).toHaveLength(3);
     expect((await alertsOf(SALES1, 'large_export')).map((a) => a.rule).sort()).toEqual(['Large export of employee data', 'Large export of finance data']);

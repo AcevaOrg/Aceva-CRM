@@ -30,8 +30,10 @@ const MODULE_BY_PREFIX: Array<[string, string]> = [
   ['/approvals', 'Approvals'],
   ['/activity', 'Activity'],
   ['/sessions', 'Activity'],
-  ['/accounts', 'Activity'],
-  ['/login-accounts', 'People'], // the login accounts list (GET /login-accounts); /accounts itself is the M9 chart of accounts
+  // `/accounts` is Module 9's chart of accounts (a finance route); only the locked-accounts list belongs to Module 4.
+  ['/accounts', 'Ledger'],
+  ['/accounts/locked', 'Activity'],
+  ['/login-accounts', 'People'], // the login accounts list (GET /login-accounts)
   ['/tasks', 'Tasks'],
   ['/projects', 'Tasks'],
   ['/performance', 'Performance'],
@@ -54,10 +56,30 @@ const MODULE_BY_PREFIX: Array<[string, string]> = [
   ['/finance/sheet', 'Spreadsheet'],
   ['/finance/insights', 'Insights'],
   ['/statements', 'Statements'],
+  // Module 9 API routes (they have no /finance prefix) and the API routes of Modules 10 to 12.
+  ['/ledger', 'Ledger'],
+  ['/ledger/rows', 'Spreadsheet'],
+  ['/journal-entries', 'Ledger'],
+  ['/parties', 'Ledger'],
+  ['/invoices', 'Ledger'],
+  ['/payments', 'Ledger'],
+  ['/receipts', 'Ledger'],
+  ['/exchange-rates', 'Ledger'],
+  ['/finance-projects', 'Ledger'],
+  ['/bank-accounts', 'Banking'],
+  ['/bank-statements', 'Banking'],
+  ['/transfers', 'Banking'],
+  ['/bills', 'Bills and expenses'],
+  ['/periods', 'Month close'],
+  ['/reports', 'Statements'],
+  ['/sheet', 'Spreadsheet'],
+  ['/insights', 'Insights'],
   ['/billing', 'Billing'],
   ['/subscriptions', 'Subscriptions'],
   ['/settings', 'Settings'],
+  ['/backups', 'Settings'],
   ['/audit', 'Audit'],
+  ['/dashboard', 'Home'],
   ['/messages', 'Messages'],
   ['/announcements', 'Announcements'],
   ['/meetings', 'Meetings'],
@@ -70,7 +92,31 @@ const MODULE_BY_PREFIX: Array<[string, string]> = [
 export const MODULE_LABELS: readonly string[] = [...new Set(MODULE_BY_PREFIX.map(([, label]) => label))];
 
 /** API areas whose data is finance data (kept 10 years; a refused request here counts as a "finance attempt"). */
-const FINANCE_API_PREFIXES = ['/finance', '/payroll', '/payslips', '/statements', '/billing', '/subscriptions'];
+const FINANCE_API_PREFIXES = [
+  '/finance',
+  '/payroll',
+  '/payslips',
+  '/statements',
+  '/billing',
+  '/subscriptions',
+  // Module 9's routes have no /finance prefix: without these a refused attempt on them was not counted as a "finance attempt".
+  '/ledger',
+  '/journal-entries',
+  '/bank-accounts',
+  '/bank-statements',
+  '/transfers',
+  '/invoices',
+  '/bills',
+  '/payments',
+  '/receipts',
+  '/exchange-rates',
+  '/finance-projects',
+  '/periods',
+  // Modules 10 and 11.
+  '/reports',
+  '/sheet',
+  '/insights',
+];
 
 const matches = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 

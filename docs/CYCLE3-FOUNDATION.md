@@ -67,9 +67,12 @@ Nobody is notified about their own action. The only exception is a payslip: the 
 - The reader runs every 10 seconds and the email sender every 15 seconds.
 - `BACKGROUND_WORKERS=on|off` controls this. The default is on, except under `NODE_ENV=test`, where tests run each step themselves. The browser tests switch it on.
 
-**Not built (Module 12 proper):**
-- The daily summary email (the preference is stored).
-- Notifications for Modules 4, 5 and 6 events, which don't exist yet.
+**Added later by Module 12** (merged 1 December 2026; docs/M10-M12-DECISIONS.md, part E):
+- The daily summary (a `daily_summary` notice at 08:30 on working days; routine notices of Modules 1 to 12 wait for it).
+- The notices of Modules 4 to 9 and 12 that this core did not make, by a second reader, `m12-notifications`
+  (docs/EVENTS.md).
+- `GET /notifications/unread-count`, "a poll is not activity" on the list, and database guards: a notice can only be
+  marked read.
 
 This supersedes decision D16 ("nothing is emailed yet").
 

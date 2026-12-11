@@ -5,9 +5,13 @@ import { ThemeProvider } from "next-themes";
 import { Toaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/overlays";
 import { makeQueryClient } from "@/lib/api/query-client";
+import { useSession } from "@/lib/auth/session";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = React.useState(makeQueryClient);
+  // Whatever way a person leaves (button, idle timeout, a refused session), the next person on this browser must not find the figures
+  // of the last one in the query cache (balances, statements, saved versions): drop every cached answer when the stage becomes signed_out.
+  React.useEffect(() => useSession.subscribe((state, previous) => state.stage === "signed_out" && previous.stage !== "signed_out" && client.clear()), [client]);
   return (
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={client}>
