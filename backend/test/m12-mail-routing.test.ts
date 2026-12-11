@@ -19,7 +19,7 @@ import { HANDLED_EVENT_TYPES, MAPPING_ROW_IDS, MAPPING_TABLE } from '../src/noti
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { pair, postEntry } from './helpers/finance-fixtures';
-import { deliverAll } from './helpers/notifications';
+import { deliverAll, mailEveryKind } from './helpers/notifications';
 import { createEmployee } from './helpers/people';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
@@ -70,6 +70,7 @@ let seq = 9000;
 beforeAll(async () => {
   prisma = createTestPrisma();
   t = await createTestApp();
+  mailEveryKind(t);
   await t.signInAll();
   outbox = t.app.get(OutboxService);
   dispatcher = t.app.get(OutboxDispatcher);

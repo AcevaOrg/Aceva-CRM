@@ -2,6 +2,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { isEmployeeEmailType } from "@aceva/contracts";
 import {
   AlarmClock, AtSign, Bell, BellOff, CalendarDays, CheckCheck, CircleCheck, ClipboardCheck, CreditCard, Gauge, Inbox, ListTodo, Lock, MessageSquare, MessageSquareReply,
   Megaphone, Newspaper, Plug, Receipt, Repeat, ShieldAlert, Sunrise, Wallet,
@@ -186,7 +187,10 @@ function PrefsForm({ saved }: { saved: NotificationPrefs }) {
 
   const isOn = (t: NotificationType) => ESSENTIAL_TYPES.includes(t) || draft?.email[t] !== false;
   const dirty = !!draft && !!prefs.data && JSON.stringify(draft) !== JSON.stringify(prefs.data);
-  const groups = PREF_GROUPS.filter((g) => !g.permission || !!viewer?.can(g.permission));
+  // Employees are emailed only a few kinds (the server decides), so they get a switch for those and no others.
+  const groups = PREF_GROUPS.filter((g) => !g.permission || !!viewer?.can(g.permission))
+    .map((g) => (isManager ? g : { ...g, types: g.types.filter(isEmployeeEmailType) }))
+    .filter((g) => g.types.length > 0);
 
   return (
     <Card className="h-fit xl:sticky xl:top-20">
@@ -194,7 +198,9 @@ function PrefsForm({ saved }: { saved: NotificationPrefs }) {
         <div>
           <CardTitle>Email preferences</CardTitle>
           <CardDescription>
-            These switches control emails only: every notification still appears here and in the bell. Emails come from an @acevatech.com address. Approvals and security alerts can&apos;t be turned off.
+            {isManager
+              ? "These switches control emails only: every notification still appears here and in the bell. Emails come from an @acevatech.com address. Approvals and security alerts can't be turned off."
+              : "You get emails only about new tasks, meetings, announcements and attendance approvals. Every notification still appears here and in the bell."}
           </CardDescription>
         </div>
       </CardHeader>

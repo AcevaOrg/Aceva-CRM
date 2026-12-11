@@ -224,10 +224,10 @@ export class TaskMail {
         continue;
       }
       try {
-        // Module 12: a person who switched this kind of mail off, or a manager who reads the daily summary, gets no single mail for
-        // a non-essential notice (the bell notice is made by the reader m12-notifications either way). Approvals and security stay on.
+        // An employee is emailed only about a newly assigned task. A manager who switched a kind of mail off, or reads the daily
+        // summary, gets no single mail for a non-essential notice. The bell notice is made by the reader m12-notifications either way.
         if (type && !(await this.prefs.sendsNow(to.empId, type))) {
-          this.logger.debug(`No mail to ${to.empId}: ${type} is switched off or left to the daily summary`);
+          this.logger.debug(`No mail to ${to.empId}: ${type} is not emailed to them, is switched off or is left to the daily summary`);
           continue;
         }
         await this.mailer.send({ to: to.email, subject: mail.subject, text: mail.text, html: mail.html });

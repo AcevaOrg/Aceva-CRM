@@ -18,6 +18,7 @@ import { TaskReminders, type ReminderJobPayload } from '../src/tasks/task-remind
 import { TaskRepeat } from '../src/tasks/task-repeat.service';
 import { TaskWorkflowService } from '../src/tasks/task-workflow.service';
 import { createTestApp, type TestApp } from './helpers/app';
+import { mailEveryKind } from './helpers/notifications';
 import { createEmployee } from './helpers/people';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
@@ -51,6 +52,7 @@ const ids: Record<string, string> = {};
 
 beforeAll(async () => {
   t = await createTestApp();
+  mailEveryKind(t);
   prisma = createTestPrisma();
   outbox = t.app.get(OutboxService);
   dispatcher = t.app.get(OutboxDispatcher);

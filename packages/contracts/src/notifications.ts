@@ -53,6 +53,15 @@ export const ESSENTIAL_NOTIFICATION_TYPES = ['approval_waiting', 'payroll_ready'
 
 export const isEssentialNotificationType = (type: NotificationType): boolean => (ESSENTIAL_NOTIFICATION_TYPES as readonly NotificationType[]).includes(type);
 
+/**
+ * The only notices an employee is emailed: a newly assigned task, the answer to an attendance correction, a meeting
+ * (invitation or cancellation) and an announcement. Everything else reaches an employee in the app only. The Owner, the
+ * Director and the CTO are emailed every kind.
+ */
+export const EMPLOYEE_EMAIL_TYPES = ['task_assigned', 'correction_answered', 'meeting_invited', 'meeting_cancelled', 'announcement'] as const satisfies readonly NotificationType[];
+
+export const isEmployeeEmailType = (type: NotificationType): boolean => (EMPLOYEE_EMAIL_TYPES as readonly NotificationType[]).includes(type);
+
 /** The longest app path a notice can link to. */
 export const NOTIFICATION_LINK_MAX = 300;
 

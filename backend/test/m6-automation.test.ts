@@ -19,6 +19,7 @@ import { NotBuiltSalesSource, SALES_SOURCE, type SalesSource } from '../src/perf
 import { ScorecardMonthly } from '../src/performance/scorecard-monthly.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, type TestApp } from './helpers/app';
+import { mailEveryKind } from './helpers/notifications';
 import { createEmployee } from './helpers/people';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
@@ -64,6 +65,7 @@ const ids: Record<string, string> = {};
 
 beforeAll(async () => {
   t = await createTestApp();
+  mailEveryKind(t);
   prisma = createTestPrisma();
   prismaService = t.app.get(PrismaService);
   monthly = t.app.get(ScorecardMonthly);

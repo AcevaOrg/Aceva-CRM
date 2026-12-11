@@ -42,7 +42,8 @@ const LIST_LIMIT = 100;
  * The notification core (minimal Module 12, Cycle 3 foundation). `create` is called inside a module's transaction
  * (usually an outbox reader): the notification and its email delivery row are written together, at most once per
  * recipient and dedupe key. The email itself is sent later by NotificationDeliveryService.
- * Approvals and security alerts (ESSENTIAL_NOTIFICATION_TYPES) are always emailed, whatever the person's choices.
+ * An employee is emailed only the EMPLOYEE_EMAIL_TYPES. To a manager, approvals and security alerts
+ * (ESSENTIAL_NOTIFICATION_TYPES) are always emailed, whatever their choices.
  */
 @Injectable()
 export class NotificationService {
@@ -66,11 +67,12 @@ export class NotificationService {
       RETURNING id`;
     const id = rows[0]?.id;
     if (!id) return false;
-    const prefs = essential ? null : await tx.notificationPreference.findUnique({ where: { employeeId: n.recipientId }, select: { emailOff: true } });
+    const appOnly = await this.emailChoices.staysInApp(n.recipientId, n.type, tx);
+    const prefs = essential || appOnly ? null : await tx.notificationPreference.findUnique({ where: { employeeId: n.recipientId }, select: { emailOff: true } });
     const turnedOff = !essential && !!prefs?.emailOff.includes(n.type);
     // Asked only when it can matter: a notice that may wait, is not essential and would otherwise be mailed.
-    const summaryReader = !essential && !turnedOff && !!n.mayWait && (await this.emailChoices.summaryReaderIds([n.recipientId], tx)).has(n.recipientId);
-    const email = emailDecision({ essential, turnedOff, mayWait: !!n.mayWait, summaryReader, sentElsewhere: n.sentElsewhere });
+    const summaryReader = !appOnly && !essential && !turnedOff && !!n.mayWait && (await this.emailChoices.summaryReaderIds([n.recipientId], tx)).has(n.recipientId);
+    const email = emailDecision({ appOnly, essential, turnedOff, mayWait: !!n.mayWait, summaryReader, sentElsewhere: n.sentElsewhere });
     await tx.notificationDelivery.create({
       data: { notificationId: id, channel: 'email', status: email.status, note: email.note, nextAttemptAt: now },
     });

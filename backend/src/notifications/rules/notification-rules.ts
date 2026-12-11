@@ -57,6 +57,8 @@ export const NOTIFICATION_TYPE_LABELS: Readonly<Record<NotificationType, string>
 /** The mailers older than the notification core that send their own email for some notices: the core sends no second one. */
 export type SentElsewhere = 'tasks.mail' | 'performance.mail' | 'activity.alert-mail' | 'scorecard.monthly';
 
+/** The delivery note of a notice the person reads in the app only (an employee, and not one of the kinds employees are emailed). */
+export const APP_ONLY_NOTE = 'app_only';
 /** The delivery note of a notice whose type the person switched off. */
 export const TURNED_OFF_NOTE = 'turned_off';
 /** The delivery note of a notice that waits for the person's daily summary (the summary counts the rows with this note). */
@@ -65,6 +67,8 @@ export const HELD_FOR_SUMMARY_NOTE = 'daily_summary';
 export const sentByNote = (sender: SentElsewhere): string => `sent_by:${sender}`;
 
 export interface EmailDecisionInput {
+  /** An employee reads this kind of notice in the app only (`NotificationPrefsService.staysInApp`). */
+  appOnly?: boolean;
   /** An approval or a security alert. */
   essential: boolean;
   /** The person switched the email of this type off. */
@@ -84,13 +88,15 @@ export interface EmailDecision {
 
 /**
  * What happens to the email of a new notice, in this order:
- *  1. not essential and the type is switched off: skipped `turned_off`;
- *  2. not essential, it may wait, and the person reads the daily summary: skipped `daily_summary`;
- *  3. another mailer sends it: skipped `sent_by:<name>` (never a second email);
- *  4. else it is waiting to be sent.
- * An essential notice can only be skipped by rule 3: no choice of the person ever holds it back.
+ *  1. an employee reads this kind in the app only: skipped `app_only`;
+ *  2. not essential and the type is switched off: skipped `turned_off`;
+ *  3. not essential, it may wait, and the person reads the daily summary: skipped `daily_summary`;
+ *  4. another mailer sends it: skipped `sent_by:<name>` (never a second email);
+ *  5. else it is waiting to be sent.
+ * An essential notice can only be skipped by rules 1 and 4: no choice of the person ever holds it back.
  */
 export function emailDecision(input: EmailDecisionInput): EmailDecision {
+  if (input.appOnly) return { status: 'skipped', note: APP_ONLY_NOTE };
   if (!input.essential && input.turnedOff) return { status: 'skipped', note: TURNED_OFF_NOTE };
   if (!input.essential && input.mayWait && input.summaryReader) return { status: 'skipped', note: HELD_FOR_SUMMARY_NOTE };
   if (input.sentElsewhere) return { status: 'skipped', note: sentByNote(input.sentElsewhere) };
