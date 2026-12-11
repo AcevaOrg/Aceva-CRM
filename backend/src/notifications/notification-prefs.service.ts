@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { isEssentialNotificationType, type NotificationType } from '@aceva/contracts';
+import { isEmployeeEmailType, isEssentialNotificationType, type NotificationType } from '@aceva/contracts';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -44,13 +44,23 @@ export class NotificationPrefsService {
   }
 
   /**
-   * The hook of the older mailers: may a single mail of this kind go to this person NOW? Always for an essential type (no database
-   * call). Unknown people are not asked about (the caller already looked them up): answer yes.
+   * True when this person reads a notice of this kind in the app only: an employee is emailed just the EMPLOYEE_EMAIL_TYPES,
+   * a manager every kind. The database is asked only for the other kinds.
+   */
+  async staysInApp(employeeId: string, type: NotificationType, db: Db = this.prisma): Promise<boolean> {
+    if (isEmployeeEmailType(type)) return false;
+    return (await db.employee.count({ where: { id: employeeId, ...HOLDS_MANAGER_PERMISSION } })) === 0;
+  }
+
+  /**
+   * The hook of the older mailers: may a single mail of this kind go to this person NOW? Never for a kind the person reads in the
+   * app only; else always for an essential type. Unknown people are not asked about (the caller already looked them up): answer yes.
    */
   async sendsNow(empId: string, type: NotificationType): Promise<boolean> {
-    if (isEssentialNotificationType(type)) return true;
     const person = await this.prisma.employee.findUnique({ where: { empId }, select: { id: true, notificationPreference: { select: { emailOff: true } } } });
     if (!person) return true;
+    if (await this.staysInApp(person.id, type)) return false;
+    if (isEssentialNotificationType(type)) return true;
     if (person.notificationPreference?.emailOff.includes(type)) return false;
     return !(await this.summaryReaderIds([person.id])).has(person.id);
   }

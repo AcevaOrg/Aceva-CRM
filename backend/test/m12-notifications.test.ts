@@ -8,6 +8,7 @@ import { NotificationPrefsService } from '../src/notifications/notification-pref
 import { NotificationService, type NewNotification } from '../src/notifications/notification.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, type TestApp } from './helpers/app';
+import { mailEveryKind } from './helpers/notifications';
 import { createEmployee } from './helpers/people';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
@@ -46,6 +47,7 @@ const ids: Record<string, string> = {};
 beforeAll(async () => {
   prisma = createTestPrisma();
   t = await createTestApp();
+  mailEveryKind(t);
   await t.signInAll();
   notifications = t.app.get(NotificationService);
   for (const e of await prisma.employee.findMany({ select: { id: true, empId: true } })) ids[e.empId] = e.id;
