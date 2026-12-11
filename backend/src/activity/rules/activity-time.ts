@@ -1,3 +1,4 @@
+import { PAKISTAN_UTC_OFFSET_MS } from '@aceva/contracts';
 import { minuteOnTheClock, type ClockSpan } from './on-the-clock';
 
 /**
@@ -18,8 +19,8 @@ import { minuteOnTheClock, type ClockSpan } from './on-the-clock';
  *    5-minute rule is applied before splitting, so a quiet stretch across midnight is judged as a whole.
  */
 
-/** Pakistan Standard Time is UTC+5 all year. */
-export const PKT_OFFSET_MS = 5 * 3_600_000;
+/** Pakistan Standard Time is UTC+5 all year (the shared constant, @aceva/contracts). */
+export const PKT_OFFSET_MS = PAKISTAN_UTC_OFFSET_MS;
 export const MINUTE_MS = 60_000;
 export const DAY_MS = 86_400_000;
 /** Five minutes without mouse or keyboard use counts as idle (plan section 8). */

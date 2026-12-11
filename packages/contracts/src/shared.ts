@@ -5,6 +5,46 @@ import { z } from 'zod';
  * defining their own, so a day, a month or an amount means the same thing everywhere.
  */
 
+/** Pakistan is UTC+5 all year (no daylight saving): a UTC instant plus this is the Pakistan wall-clock time. */
+export const PAKISTAN_UTC_OFFSET_MS = 5 * 3_600_000;
+
+/**
+ * Working hours are 7 PM to 2 AM Pakistan time, so the company's day changes at 2:00 AM, not at midnight: everyone still
+ * signed in is signed out then (server), and the chat starts a new day then (web).
+ */
+export const COMPANY_DAY_CHANGES_AT_HOUR = 2;
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
+/** A UTC instant plus this, read as UTC, is the company-day clock: midnight on it is 2:00 AM in Pakistan. */
+const COMPANY_DAY_SHIFT_MS = PAKISTAN_UTC_OFFSET_MS - COMPANY_DAY_CHANGES_AT_HOUR * HOUR_MS;
+const ms = (at: Date | number) => (typeof at === 'number' ? at : at.getTime());
+
+/** The Pakistan calendar date ('YYYY-MM-DD') of a moment: changes at midnight. For records (invoices, payments, entries). */
+export function pakistanCalendarDay(at: Date | number): string {
+  return new Date(ms(at) + PAKISTAN_UTC_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** The company day ('YYYY-MM-DD') of a moment: changes at 2:00 AM Pakistan time, so 1:00 AM on the 11th is the 10th. */
+export function companyDayOf(at: Date | number): string {
+  return new Date(ms(at) + COMPANY_DAY_SHIFT_MS).toISOString().slice(0, 10);
+}
+
+/** The company month ('YYYY-MM') of a moment: 1:00 AM on 1 January is still December. */
+export function companyMonthOf(at: Date | number): string {
+  return companyDayOf(at).slice(0, 7);
+}
+
+/** When a company day starts: 2:00 AM Pakistan time on that date, as a UTC instant. */
+export function companyDayStart(day: string): Date {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) - COMPANY_DAY_SHIFT_MS);
+}
+
+/** When a company day ends (not included): 2:00 AM Pakistan time on the next date. */
+export function companyDayEnd(day: string): Date {
+  return new Date(companyDayStart(day).getTime() + DAY_MS);
+}
+
 /** A Pakistan calendar day, 'YYYY-MM-DD'. */
 export const daySchema = z.iso.date();
 

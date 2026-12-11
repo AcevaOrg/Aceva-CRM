@@ -4,8 +4,9 @@ import { buildTrend, inMonth, isMonth, monthLabel, monthOf, monthsBefore, months
 describe('months (Pakistan time, UTC+5)', () => {
   it('names the month of a moment in Pakistan time, not UTC', () => {
     expect(monthOf(new Date('2026-11-17T10:00:00Z'))).toBe('2026-11');
-    // 20:00 UTC on 31 Oct is already 01:00 on 1 Nov in Pakistan
-    expect(monthOf(new Date('2026-10-31T20:00:00Z'))).toBe('2026-11');
+    // 20:00 UTC on 31 Oct is 01:00 on 1 Nov in Pakistan: still October (the company month ends at 2:00 AM)
+    expect(monthOf(new Date('2026-10-31T20:00:00Z'))).toBe('2026-10');
+    expect(monthOf(new Date('2026-10-31T21:00:00Z'))).toBe('2026-11');
     expect(monthOf(new Date('2026-10-31T18:59:59Z'))).toBe('2026-10');
   });
 
@@ -27,18 +28,19 @@ describe('months (Pakistan time, UTC+5)', () => {
     expect(() => nextMonth('nope')).toThrow();
   });
 
-  it('a month runs from midnight Pakistan time on the 1st to midnight on the 1st of the next month', () => {
+  it('a month runs from 2:00 AM Pakistan time on the 1st to 2:00 AM on the 1st of the next month', () => {
     const w = monthWindow('2026-11');
-    expect(w.start.toISOString()).toBe('2026-10-31T19:00:00.000Z');
-    expect(w.end.toISOString()).toBe('2026-11-30T19:00:00.000Z');
-    expect(monthWindow('2026-12').end.toISOString()).toBe('2026-12-31T19:00:00.000Z');
+    expect(w.start.toISOString()).toBe('2026-10-31T21:00:00.000Z');
+    expect(w.end.toISOString()).toBe('2026-11-30T21:00:00.000Z');
+    expect(monthWindow('2026-12').end.toISOString()).toBe('2026-12-31T21:00:00.000Z');
   });
 
   it('inMonth includes the first instant and leaves out the next month first instant', () => {
-    expect(inMonth(new Date('2026-10-31T19:00:00.000Z'), '2026-11')).toBe(true);
-    expect(inMonth(new Date('2026-10-31T18:59:59.999Z'), '2026-11')).toBe(false);
-    expect(inMonth(new Date('2026-11-30T18:59:59.999Z'), '2026-11')).toBe(true);
-    expect(inMonth(new Date('2026-11-30T19:00:00.000Z'), '2026-11')).toBe(false);
+    expect(inMonth(new Date('2026-10-31T21:00:00.000Z'), '2026-11')).toBe(true);
+    expect(inMonth(new Date('2026-10-31T20:59:59.999Z'), '2026-11')).toBe(false);
+    expect(inMonth(new Date('2026-10-31T19:00:00.000Z'), '2026-11')).toBe(false); // midnight is no longer the edge
+    expect(inMonth(new Date('2026-11-30T20:59:59.999Z'), '2026-11')).toBe(true);
+    expect(inMonth(new Date('2026-11-30T21:00:00.000Z'), '2026-11')).toBe(false);
   });
 
   it('labels a month for mails', () => {
@@ -53,9 +55,9 @@ describe('which tasks belong to a month', () => {
     expect(taskBelongsToMonth({ personal: false, deadline: new Date('2026-10-15T08:00:00Z') }, '2026-11')).toBe(false);
     // due 23:30 Pakistan time on 31 Oct = 18:30 UTC: still October
     expect(taskBelongsToMonth({ personal: false, deadline: new Date('2026-10-31T18:30:00Z') }, '2026-10')).toBe(true);
-    // due 00:30 Pakistan time on 1 Nov = 19:30 UTC on 31 Oct: November
-    expect(taskBelongsToMonth({ personal: false, deadline: new Date('2026-10-31T19:30:00Z') }, '2026-10')).toBe(false);
-    expect(taskBelongsToMonth({ personal: false, deadline: new Date('2026-10-31T19:30:00Z') }, '2026-11')).toBe(true);
+    // due 00:30 Pakistan time on 1 Nov = 19:30 UTC on 31 Oct: still October (the month ends at 2:00 AM)
+    expect(taskBelongsToMonth({ personal: false, deadline: new Date('2026-10-31T19:30:00Z') }, '2026-10')).toBe(true);
+    expect(taskBelongsToMonth({ personal: false, deadline: new Date('2026-10-31T19:30:00Z') }, '2026-11')).toBe(false);
   });
 
   it('a personal to-do never belongs to a month', () => {
@@ -64,15 +66,16 @@ describe('which tasks belong to a month', () => {
 });
 
 describe('the monthly job', () => {
-  it('has one job per month and runs 10 minutes past midnight Pakistan time on the 1st of the next month', () => {
+  it('has one job per month and runs 10 minutes past 2:00 AM Pakistan time on the 1st of the next month', () => {
     expect(scorecardJobKey('2026-10')).toBe('scorecard.monthly:2026-10');
-    expect(scorecardRunAt('2026-10').toISOString()).toBe('2026-10-31T19:10:00.000Z');
-    expect(scorecardRunAt('2026-12').toISOString()).toBe('2026-12-31T19:10:00.000Z');
+    expect(scorecardRunAt('2026-10').toISOString()).toBe('2026-10-31T21:10:00.000Z');
+    expect(scorecardRunAt('2026-12').toISOString()).toBe('2026-12-31T21:10:00.000Z');
   });
 
   it('keeps the job of the month that just closed and the current one, never older months', () => {
     expect(monthsToEnsure(new Date('2026-11-17T10:00:00Z'))).toEqual(['2026-10', '2026-11']);
-    expect(monthsToEnsure(new Date('2026-10-31T19:05:00Z'))).toEqual(['2026-10', '2026-11']);
+    expect(monthsToEnsure(new Date('2026-10-31T19:05:00Z'))).toEqual(['2026-09', '2026-10']); // 00:05 on 1 Nov is still October
+    expect(monthsToEnsure(new Date('2026-10-31T21:05:00Z'))).toEqual(['2026-10', '2026-11']);
     expect(monthsToEnsure(new Date('2027-01-02T10:00:00Z'))).toEqual(['2026-12', '2027-01']);
   });
 });

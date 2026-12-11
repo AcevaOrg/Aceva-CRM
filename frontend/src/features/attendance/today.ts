@@ -8,6 +8,7 @@ import * as React from "react";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TodayResponse } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
+import { companyToday } from "@/lib/dates";
 import { useSession } from "@/lib/auth/session";
 import { liveAttendanceApi } from "./live-api";
 
@@ -43,6 +44,15 @@ export function useLiveToday() {
     refetchInterval: 60_000,
     staleTime: 15_000,
   });
+}
+
+/**
+ * Today's work day for attendance screens: the server's (live: the shift's own day, from the work schedule in Settings;
+ * at 1 AM on a 7 PM to 2 AM shift it is the evening's date), otherwise the company day (it changes at 2:00 AM).
+ */
+export function useAttendanceToday(): string {
+  const live = useLiveToday();
+  return live.data?.date ?? companyToday();
 }
 
 /** Check in or out on the server; every attendance and approvals view refreshes afterwards. */

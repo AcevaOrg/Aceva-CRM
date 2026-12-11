@@ -13,7 +13,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { EmployeeSelect } from "@/components/shared/pickers";
 import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate, isoDay, pkCalendarDay } from "@/lib/dates";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useAddUsageReading, useDecideRenewal, useSaveSubscription, useSetSubscriptionCost } from "../hooks";
 import { money, SUB_CATEGORY } from "../logic";
@@ -294,7 +294,7 @@ export function UsageReadingDialog({ sub, onClose }: { sub: Subscription; onClos
 /** What a service cost in one month. "Estimated" unless the amount comes from the provider's own invoice (plan section 18). */
 export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose: () => void }) {
   const save = useSetSubscriptionCost();
-  const [month, setMonth] = React.useState(isoDay(new Date()).slice(0, 7));
+  const [month, setMonth] = React.useState(pkCalendarDay().slice(0, 7)); // a billing month is a calendar month
   const [amount, setAmount] = React.useState(Number(sub.cost.amount).toFixed(2));
   const [estimated, setEstimated] = React.useState(true);
   const [reference, setReference] = React.useState("");

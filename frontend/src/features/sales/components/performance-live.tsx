@@ -22,7 +22,7 @@ import { EmpChip } from "@/components/shared/emp-chip";
 import { StatCard } from "@/components/shared/metrics";
 import { EmptyState, ErrorState } from "@/components/shared/states";
 import { useUrlState } from "@/hooks/use-url-state";
-import { isoDay, monthKey } from "@/lib/dates";
+import { companyMonthKey, companyToday } from "@/lib/dates";
 import { STAGE_META, SOURCE_LABEL } from "../logic";
 import {
   useLiveDashboard,
@@ -45,7 +45,7 @@ const errorText = (e: unknown, fallback: string) => (e instanceof Error ? e.mess
 
 export function LiveTodayCards({ empId, canLog, onLog }: { empId: string; canLog: boolean; onLog: () => void }) {
   const p = useLiveProgress(empId);
-  const log = useLiveLog(isoDay(new Date()), empId);
+  const log = useLiveLog(companyToday(), empId);
   if (p.isPending) return <Skeleton className="h-48 rounded-xl" />;
   if (p.isError) return <ErrorState error={p.error} onRetry={() => p.refetch()} />;
   const r = dayResult(p.data.today.met);
@@ -139,7 +139,7 @@ export function LiveWidgetTargets() {
 /* ---------------- the daily log form ---------------- */
 
 export function LiveDailyLogSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const day = isoDay(new Date());
+  const day = companyToday();
   const log = useLiveLog(day);
   const save = useSaveLiveLog();
   return (
@@ -466,7 +466,7 @@ export function LiveDashboard() {
 /* ---------------- targets ---------------- */
 
 export function LiveTargetsTab() {
-  const month = monthKey();
+  const month = companyMonthKey();
   const q = useLiveTargets(month);
   const [editing, setEditing] = React.useState<SalesTargetsRowView | null>(null);
   if (q.isPending) return <Skeleton className="h-48 rounded-xl" />;
@@ -525,7 +525,7 @@ function TargetsDialog({ row, month, onClose }: { row: SalesTargetsRowView; mont
   const setDaily = useSetDailyTargets();
   const setMonthly = useSetMonthlyTargets();
   const num = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
-  const [from, setFrom] = React.useState(isoDay(new Date()));
+  const [from, setFrom] = React.useState(companyToday());
   const [d, setD] = React.useState<Record<string, string>>(Object.fromEntries(SALES_DAILY_METRICS.map((k) => [k, num(row.daily?.[k])])));
   const [meetings, setMeetings] = React.useState(num(row.monthly?.meetingsBooked));
   const [proposals, setProposals] = React.useState(num(row.monthly?.proposalsSent));
@@ -551,7 +551,7 @@ function TargetsDialog({ row, month, onClose }: { row: SalesTargetsRowView; mont
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Daily targets from" htmlFor="tg-from">
-            <Input id="tg-from" type="date" min={isoDay(new Date())} value={from} onChange={(e) => setFrom(e.target.value)} />
+            <Input id="tg-from" type="date" min={companyToday()} value={from} onChange={(e) => setFrom(e.target.value)} />
           </Field>
           <span />
           {SALES_DAILY_METRICS.map((k) => (

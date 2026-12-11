@@ -18,7 +18,7 @@ import { NotesField } from "@/components/shared/notes-field";
 import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { useCan } from "@/lib/auth/viewer";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate, pkCalendarDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useCreateInvoice, useCustomerList } from "../hooks";
 import { DEFAULT_REMINDERS, dueDateFrom, invoiceTotals, lineAmount, reminderLabel, reminderSchedule } from "../logic";
@@ -80,7 +80,7 @@ function InvoiceEditorForm() {
   const canAddCustomer = canManageBilling && canCreateClients;
   const [addingCustomer, setAddingCustomer] = React.useState(false);
   const [sending, setSending] = React.useState<"draft" | "send" | null>(null);
-  const today = isoDay(new Date());
+  const today = pkCalendarDay(); // record date: the Pakistan calendar date
   // One key per form: sending it again (a retry, a double click) returns the same draft instead of a second invoice.
   const requestKey = React.useMemo(() => crypto.randomUUID(), []);
 

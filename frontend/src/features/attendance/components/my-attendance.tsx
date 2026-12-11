@@ -7,7 +7,7 @@ import { MonthCalendar } from "@/components/shared/month-calendar";
 import { StatCard } from "@/components/shared/metrics";
 import { ErrorState } from "@/components/shared/states";
 import { Skeleton } from "@/components/ui/misc";
-import { formatClock, formatTime, isoDay, monthKey } from "@/lib/dates";
+import { companyTodayDate, formatClock, formatTime, monthKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useWorkHours } from "../check-in-state";
 import { useMonthAttendance } from "../hooks";
@@ -16,6 +16,7 @@ import type { AttendanceDay, DayStatus } from "../types";
 import { CheckInCard } from "./check-in-card";
 import { DaySheet } from "./day-sheet";
 import { HowCheckInWorks } from "./how-check-in-works";
+import { useAttendanceToday } from "../today";
 
 const CELL_BG: Partial<Record<DayStatus, string>> = {
   on_time: "bg-success/[0.07]",
@@ -41,11 +42,11 @@ export function StatusLegend({ className }: { className?: string }) {
 }
 
 export function MyAttendance() {
-  const [month, setMonth] = React.useState(() => new Date());
+  const [month, setMonth] = React.useState(() => companyTodayDate());
   const key = monthKey(month);
   const q = useMonthAttendance(key);
   const [selected, setSelected] = React.useState<AttendanceDay | null>(null);
-  const today = isoDay(new Date());
+  const today = useAttendanceToday(); // the server's work day (at 1 AM, the evening's date)
   const hours = useWorkHours();
 
   const days = q.data ?? [];

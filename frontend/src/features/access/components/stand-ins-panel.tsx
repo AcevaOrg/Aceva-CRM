@@ -16,7 +16,7 @@ import { useLookup } from "@/hooks/use-directory";
 import { isLive } from "@/lib/api/http";
 import { chainAbove } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDate, isoDay } from "@/lib/dates";
+import { companyToday, formatDate } from "@/lib/dates";
 import { useCreateStandIn, useEndStandIn, useStandIns } from "../hooks";
 import { descendantIds, isManager, standInCandidates, standInStatus, validateStandIn } from "../logic";
 import type { StandIn } from "../types";
@@ -129,7 +129,7 @@ function AddStandInDialog({ onClose }: { onClose: () => void }) {
   const selfOk = isManager(me);
   const [manager, setManager] = React.useState(selfOk ? me.empId : "");
   const [standIn, setStandIn] = React.useState("");
-  const [from, setFrom] = React.useState(isoDay(new Date()));
+  const [from, setFrom] = React.useState(companyToday()); // the company day: at 1 AM it is still the evening's date
   const [to, setTo] = React.useState("");
   const [reason, setReason] = React.useState("");
   const managerEmp = lookup.employee(manager);

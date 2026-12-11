@@ -14,7 +14,7 @@ import { TimeField } from "@/components/ui/time-field";
 import { useReason } from "@/components/shared/dialogs";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { isLive } from "@/lib/api/http";
-import { formatDate } from "@/lib/dates";
+import { companyToday, formatDate } from "@/lib/dates";
 import { useCan } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
 import { useSaveWeights, useWeightVersions } from "../hooks";
@@ -158,7 +158,7 @@ function MockHolidaysSection() {
           <>
             <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
               {sorted.map((h) => {
-                const past = h.date < new Date().toISOString().slice(0, 10);
+                const past = h.date < companyToday(); // a holiday's night shift runs until 2 AM the day after
                 return (
                   <li key={h.date + h.name} className={cn("flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]", past && "text-muted-foreground")}>
                     <span className="flex items-center gap-3">

@@ -148,11 +148,11 @@ describe('M15.6 measures', () => {
     expect((await progress(KAMRAN)).today).toMatchObject({ met: null, metrics: { leadsAdded: { target: null, met: null } } });
   });
 
-  it('days are Pakistan days: a lead added at 23:59 belongs to the day before', async () => {
+  it('days are company days (2:00 AM to 2:00 AM Pakistan time): a lead added at 01:59 belongs to the day before', async () => {
     const id = await newLead(SAAD);
-    await prisma.salesLead.update({ where: { id }, data: { createdAt: new Date(pkInstant(today).getTime() - 60_000) } });
+    await prisma.salesLead.update({ where: { id }, data: { createdAt: new Date(pkInstant(today, 2 * 60).getTime() - 60_000) } });
     expect((await progress(SAAD)).today.metrics.leadsAdded.value).toBe(0);
-    await prisma.salesLead.update({ where: { id }, data: { createdAt: pkInstant(today) } });
+    await prisma.salesLead.update({ where: { id }, data: { createdAt: pkInstant(today, 2 * 60) } });
     expect((await progress(SAAD)).today.metrics.leadsAdded.value).toBe(1);
   });
 
@@ -197,13 +197,13 @@ describe('M15.6 daily log', () => {
 // ================================================================================================= reports and proof
 
 describe('M15.6 nightly report', () => {
-  it('runs at 00:30 Pakistan time, apart from the 02:00 archive job', async () => {
+  it('runs at 02:30 Pakistan time, after the company day ends at 2:00 AM and apart from the 02:00 archive job', async () => {
     await reports().scheduleFor(inDays(1));
     const job = await prisma.scheduledJob.findUniqueOrThrow({ where: { dedupeKey: `${SALES_DAILY_REPORT_JOB}:${inDays(1)}` } });
-    expect(job.runAt).toEqual(pkInstant(inDays(1), 30));
-    expect(job.runAt.toISOString().slice(11, 16)).toBe('19:30'); // 00:30 in Pakistan (UTC+5) is 19:30 UTC the day before
+    expect(job.runAt).toEqual(pkInstant(inDays(1), 2 * 60 + 30));
+    expect(job.runAt.toISOString().slice(11, 16)).toBe('21:30'); // 02:30 in Pakistan (UTC+5) is 21:30 UTC the day before
     expect(SALES_DAILY_REPORT_JOB).not.toBe(SALES_NIGHTLY_JOB);
-    expect(pkInstant(inDays(1), 2 * 60).getTime() - job.runAt.getTime()).toBe(90 * 60_000);
+    expect(job.runAt.getTime() - pkInstant(inDays(1), 2 * 60).getTime()).toBe(30 * 60_000);
   });
 
   it('builds one report per salesperson and working day, keeping the targets, measures, log version and result it used', async () => {

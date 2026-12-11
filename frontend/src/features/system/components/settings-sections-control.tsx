@@ -17,7 +17,7 @@ import { StatCard } from "@/components/shared/metrics";
 import { NotConnectedYet } from "@/components/shared/demo-only-gate";
 import { ErrorState } from "@/components/shared/states";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDate, formatDateTime, formatRelative, formatTime } from "@/lib/dates";
+import { formatDate, formatDateTime, formatRelative, formatTime, pkCalendarDay } from "@/lib/dates";
 import { formatMoneyCompact } from "@/lib/format";
 import type { TaxSlab } from "@/features/payroll/types";
 import { canRunBackup } from "../api";
@@ -118,7 +118,7 @@ export function CurrenciesSection() {
                   variant="outline"
                   disabled={!Number(rate)}
                   onClick={() => {
-                    set({ rates: [{ date: new Date().toISOString().slice(0, 10), rate: Number(rate), by: me }, ...d.rates] });
+                    set({ rates: [{ date: pkCalendarDay(), rate: Number(rate), by: me }, ...d.rates] });
                     setRate("");
                   }}
                 >

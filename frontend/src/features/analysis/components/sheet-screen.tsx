@@ -21,7 +21,7 @@ import { useCorrection } from "@/features/ledger/hooks";
 import { GROUP_LABEL, GROUP_ORDER, STATUS_LABEL } from "@/features/ledger/logic";
 import type { AccountGroup, EntryStatus } from "@/features/ledger/types";
 import { useCan } from "@/lib/auth/viewer";
-import { formatDate, formatMonthKey } from "@/lib/dates";
+import { formatDate, formatMonthKey, pkCalendarDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useDeleteView, useSavedViews, useSaveView, useSheetRows, useUpdateDraftLine } from "../hooks";
@@ -216,7 +216,7 @@ function LedgerSheet() {
                 variant="outline"
                 onClick={async () => {
                   const f = await exportData({ title: "Ledger spreadsheet", seal: "highly", formats: ["csv", "xlsx"], stepUp: true, rows: shown.length });
-                  if (f === "csv") apiRef.current?.exportDataAsCsv({ fileName: `aceva-ledger-${new Date().toISOString().slice(0, 10)}.csv`, columnKeys: columns.filter((c) => c.field).map((c) => c.field as string) });
+                  if (f === "csv") apiRef.current?.exportDataAsCsv({ fileName: `aceva-ledger-${pkCalendarDay()}.csv`, columnKeys: columns.filter((c) => c.field).map((c) => c.field as string) });
                 }}
               >
                 <FileDown /> Export

@@ -8,7 +8,7 @@ import {
   type SalesMetricResult,
   type SalesMonthlyTargetsView,
 } from '@aceva/contracts';
-import { addDays, dbDate, firstDayOfMonth, nextMonth, pkDate, pkInstant } from '../common/pakistan-time';
+import { companyDay, companyDayRange, companyMonthRange, dbDate } from '../common/pakistan-time';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SALES_MANAGE, SALES_OWN } from './sales-access.service';
@@ -26,9 +26,17 @@ type MonthlyTargetRow = Prisma.SalesMonthlyTargetGetPayload<{ include: { setBy: 
 export const SALES_DEPARTMENT = 'dep-sales';
 
 /** [start, end) of a Pakistan day, as instants. */
-export const dayRange = (day: string) => ({ gte: pkInstant(day), lt: pkInstant(addDays(day, 1)) });
+/** A sales day is a company day: 2:00 AM to 2:00 AM Pakistan time (days before COMPANY_DAY_FROM: midnight to midnight). */
+export const dayRange = (day: string) => {
+  const { start, end } = companyDayRange(day);
+  return { gte: start, lt: end };
+};
 /** [start, end) of a month (Pakistan time), as instants. */
-export const monthRange = (month: string) => ({ gte: pkInstant(firstDayOfMonth(month)), lt: pkInstant(firstDayOfMonth(nextMonth(month))) });
+/** A sales month is a company month: from 2:00 AM on the 1st (work done at 1 AM on the 1st counts for the month ending). */
+export const monthRange = (month: string) => {
+  const { start, end } = companyMonthRange(month);
+  return { gte: start, lt: end };
+};
 
 /**
  * Module 15.6: what is measured, against which targets (plan section 20; approved decisions 10-12 and the M15.6 answers).
@@ -162,10 +170,12 @@ export class SalesMetricsService {
         (SELECT count(*) FROM sales_activities a
           WHERE a.actor_id = ${employeeId}::uuid AND a.kind::text = ${kind} AND a.source = 'manual'
             AND a.occurred_at >= ${range.gte} AND a.occurred_at < ${range.lt}
+            -- same company day (2:00 AM to 2:00 AM). This ignores COMPANY_DAY_FROM, so before that day a manual item from
+            -- 00:00-02:00 also matches the previous evening's integration item; it only affects recomputing old days.
             AND NOT EXISTS (
               SELECT 1 FROM integration_items t
                WHERE t.employee_id = a.actor_id AND t.lead_id = a.lead_id AND t.kind = ${kind} AND t.duplicate_of_id IS NULL AND t.excluded_at IS NULL
-                 AND (t.occurred_at AT TIME ZONE 'Asia/Karachi')::date = (a.occurred_at AT TIME ZONE 'Asia/Karachi')::date))
+                 AND ((t.occurred_at AT TIME ZONE 'Asia/Karachi') - interval '2 hours')::date = ((a.occurred_at AT TIME ZONE 'Asia/Karachi') - interval '2 hours')::date))
       )::int AS n`;
     return rows[0]?.n ?? 0;
   }
@@ -173,7 +183,7 @@ export class SalesMetricsService {
   /** The person's email checks of a day, or null when MillionVerifier was not connected yet on that day. */
   private async emailsChecked(employeeId: string, day: string, db: Db): Promise<number | null> {
     const tool = await db.integrationConnection.findUnique({ where: { tool: 'millionverifier' }, select: { connectedAt: true } });
-    if (!tool?.connectedAt || pkDate(tool.connectedAt) > day) return null;
+    if (!tool?.connectedAt || companyDay(tool.connectedAt) > day) return null;
     return db.integrationItem.count({ where: { employeeId, kind: 'email_check', excludedAt: null, occurredAt: dayRange(day) } });
   }
 

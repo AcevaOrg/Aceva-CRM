@@ -1,9 +1,10 @@
 "use client";
 import * as React from "react";
-import { addMonths, endOfMonth, endOfWeek, isSameMonth, isToday, startOfMonth, startOfWeek, addDays } from "date-fns";
+import { addMonths, endOfMonth, endOfWeek, isSameMonth, startOfMonth, startOfWeek, addDays } from "date-fns";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatMonth, isoDay } from "@/lib/dates";
+import { useNow } from "@/hooks/use-now";
+import { companyToday, formatMonth, isoDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 /**
@@ -33,6 +34,9 @@ export function MonthCalendar({
   const end = endOfWeek(endOfMonth(month), { weekStartsOn: 1 });
   const days: Date[] = [];
   for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+  // Today is the company day (it changes at 2:00 AM: at 1 AM the 10th is still marked). Checked once a minute.
+  const nowMs = useNow(60_000);
+  const today = nowMs ? companyToday(nowMs) : "";
 
   return (
     <div className={cn("overflow-hidden rounded-xl border border-border bg-card shadow-strata", className)}>
@@ -84,7 +88,7 @@ export function MonthCalendar({
               <span
                 className={cn(
                   "inline-grid size-6 place-content-center rounded-full text-[12px] font-medium tabular",
-                  isToday(d) && "bg-signal font-semibold text-signal-foreground",
+                  iso === today && "bg-signal font-semibold text-signal-foreground",
                 )}
               >
                 {d.getDate()}

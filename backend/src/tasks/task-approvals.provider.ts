@@ -4,7 +4,7 @@ import type { Actor } from '../access/access.types';
 import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
-import { pakistanDay } from '../activity/rules/activity-time';
+import { companyDay } from '../common/pakistan-time';
 import { ApprovalsInbox, type ApprovalProvider } from '../approvals/approvals-inbox.service';
 import { Clock } from '../common/clock';
 import type { Prisma } from '../generated/prisma/client';
@@ -108,7 +108,7 @@ export class TaskApprovalsProvider implements ApprovalProvider, OnModuleInit {
 
   /** Tasks whose reviewer could be this person: ones they assigned, ones of a manager they cover today, ones of people below them. */
   private async candidatesFor(actor: Actor): Promise<Prisma.TaskWhereInput> {
-    const today = dateOnly(pakistanDay(this.clock.now()));
+    const today = dateOnly(companyDay(this.clock.now()));
     const covered = await this.prisma.standIn.findMany({ where: { standInId: actor.id, revokedAt: null, startsOn: { lte: today }, endsOn: { gte: today } }, select: { managerId: true } });
     return { OR: [{ assignedById: actor.id }, { assignedById: { in: covered.map((c) => c.managerId) } }, { assignee: this.scope.employeeWhere(actor.id, 'below') }] };
   }

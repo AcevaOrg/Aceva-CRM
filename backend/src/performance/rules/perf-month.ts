@@ -1,10 +1,12 @@
 /**
  * Months, and which tasks belong to a month (plan section 10). Pure functions: no Nest, no database.
  *
- * A month is "2026-10" and is always a Pakistan month (UTC+5, no daylight saving): it starts at 00:00 on the 1st Pakistan
- * time and ends at 00:00 on the 1st of the next month ([start, end)). The same Pakistan day helpers as the activity module.
+ * A month is "2026-10" and is a company month (Pakistan time, UTC+5): work runs 7 PM to 2 AM, so it starts at 2:00 AM on the
+ * 1st and ends at 2:00 AM on the 1st of the next month ([start, end)); a task due at 1 AM on the 1st belongs to the month
+ * that is ending. Days before COMPANY_DAY_FROM keep midnight (common/pakistan-time.ts).
  */
-import { dayWindow, MINUTE_MS, pakistanDay } from '../../activity/rules/activity-time';
+import { MINUTE_MS } from '../../activity/rules/activity-time';
+import { companyDay, companyMonthRange } from '../../common/pakistan-time';
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
@@ -13,8 +15,8 @@ export const isMonth = (value: string): boolean => MONTH.test(value);
 /** "2026-11-17" becomes "2026-11". */
 export const monthOfDay = (day: string): string => day.slice(0, 7);
 
-/** The Pakistan month a moment is in. */
-export const monthOf = (at: Date): string => monthOfDay(pakistanDay(at));
+/** The company month a moment is in (1:00 AM on the 1st is still the month before). */
+export const monthOf = (at: Date): string => monthOfDay(companyDay(at));
 
 function shift(month: string, by: number): string {
   const m = MONTH.exec(month);
@@ -33,7 +35,7 @@ export function monthsBefore(month: string, count: number): string[] {
 
 /** The month's first moment (inclusive) and the next month's first moment (exclusive), as UTC instants. */
 export function monthWindow(month: string): { start: Date; end: Date } {
-  return { start: dayWindow(`${month}-01`).start, end: dayWindow(`${nextMonth(month)}-01`).start };
+  return companyMonthRange(month);
 }
 
 export function inMonth(at: Date, month: string): boolean {
@@ -61,13 +63,13 @@ export function monthLabel(month: string): string {
 
 /** The scheduled job that makes the draft scorecards of one month (scheduled_jobs.type). */
 export const SCORECARD_JOB = 'scorecard.monthly';
-/** The job of a month runs 10 minutes past midnight Pakistan time on the 1st of the NEXT month. */
+/** The job of a month runs 10 minutes after the month ends: 02:10 Pakistan time on the 1st of the NEXT month. */
 export const SCORECARD_RUN_DELAY_MS = 10 * MINUTE_MS;
 
 /** One job per month: the dedupe key keeps two servers, or a restart, from making it twice. */
 export const scorecardJobKey = (month: string): string => `${SCORECARD_JOB}:${month}`;
 
-/** When the job that scores `month` is due: 00:10 on the 1st of the next month, Pakistan time. */
+/** When the job that scores `month` is due: 02:10 on the 1st of the next month, Pakistan time. */
 export const scorecardRunAt = (month: string): Date => new Date(monthWindow(month).end.getTime() + SCORECARD_RUN_DELAY_MS);
 
 /**

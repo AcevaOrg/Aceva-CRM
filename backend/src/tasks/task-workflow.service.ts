@@ -6,7 +6,7 @@ import type { RequestInfo } from '../access/decorators';
 import { HierarchyCache } from '../access/hierarchy.service';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
-import { pakistanDay } from '../activity/rules/activity-time';
+import { companyDay } from '../common/pakistan-time';
 import { ApprovalsService } from '../approvals/approvals.service';
 import { Clock } from '../common/clock';
 import { noteActivity } from '../common/request-context';
@@ -127,7 +127,7 @@ export class TaskWorkflowService {
    * assigner who can no longer act).
    */
   private async reviewerFor(task: { assigneeId: string; assignedById: string; assignee: { empId: string } }, permission: 'task.review' | 'task.assign' = 'task.review'): Promise<string | null> {
-    const today = pakistanDay(this.clock.now());
+    const today = companyDay(this.clock.now());
     const chain = await this.hierarchy.getChain(task.assigneeId);
     const at = chain.indexOf(task.assignedById);
     let afterSeat: string | undefined;

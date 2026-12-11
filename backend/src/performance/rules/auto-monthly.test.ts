@@ -16,10 +16,12 @@ describe('which months may be run', () => {
     expect(checkRunnable('2027-01', now).ok).toBe(false);
   });
 
-  it('a month is judged in Pakistan time: at 00:30 on 1 November Pakistan time it is November (still October in UTC)', () => {
+  it('a month is judged in Pakistan time: at 00:30 on 1 November Pakistan time it is still October (the company month changes at 2:00 AM; still October in UTC too)', () => {
     const now = new Date('2026-10-31T19:30:00Z');
-    expect(checkRunnable('2026-11', now)).toEqual({ ok: true });
-    expect(checkRunnable('2026-11', new Date('2026-10-31T18:59:00Z')).ok).toBe(false); // 23:59 on 31 October Pakistan time
+    expect(checkRunnable('2026-11', now).ok).toBe(false); // 00:30 on 1 November Pakistan time
+    expect(checkRunnable('2026-10', now)).toEqual({ ok: true });
+    expect(checkRunnable('2026-11', new Date('2026-10-31T21:00:00Z'))).toEqual({ ok: true }); // 02:00 on 1 November
+    expect(checkRunnable('2026-11', new Date('2026-10-31T20:59:00Z')).ok).toBe(false); // 01:59 on 1 November
   });
 
   it('refuses anything that is not a month', () => {
@@ -28,32 +30,33 @@ describe('which months may be run', () => {
 });
 
 describe('when the job of a month is due', () => {
-  it('the current month waits for 00:10 Pakistan time on the 1st of next month', () => {
+  it('the current month waits for 02:10 Pakistan time on the 1st of next month', () => {
     const due = ensureRunAt('2026-11', pk('2026-11-17'));
-    expect(due.toISOString()).toBe('2026-11-30T19:10:00.000Z');
+    expect(due.toISOString()).toBe('2026-11-30T21:10:00.000Z');
     expect(due.getTime()).toBe(scorecardRunAt('2026-11').getTime());
-    expect(due.getTime()).toBe(pk('2026-12-01', '00:10').getTime());
+    expect(due.getTime()).toBe(pk('2026-12-01', '02:10').getTime());
     expect(due.getTime()).toBe(monthWindow('2026-11').end.getTime() + 10 * 60_000);
   });
 
-  it('the month that just closed is due at 00:10 on the 1st, or right away when that moment has passed (a server that was down)', () => {
-    expect(ensureRunAt('2026-10', pk('2026-11-01', '00:05')).getTime()).toBe(pk('2026-11-01', '00:10').getTime());
-    const late = pk('2026-11-01', '00:11');
+  it('the month that just closed is due at 02:10 on the 1st, or right away when that moment has passed (a server that was down)', () => {
+    expect(ensureRunAt('2026-10', pk('2026-11-01', '02:05')).getTime()).toBe(pk('2026-11-01', '02:10').getTime());
+    const late = pk('2026-11-01', '02:11');
     expect(ensureRunAt('2026-10', late).getTime()).toBe(late.getTime());
     const muchLater = pk('2026-11-17');
     expect(ensureRunAt('2026-10', muchLater).getTime()).toBe(muchLater.getTime());
   });
 
   it('the December job runs in January of the next year', () => {
-    expect(ensureRunAt('2026-12', pk('2026-12-15')).getTime()).toBe(pk('2027-01-01', '00:10').getTime());
+    expect(ensureRunAt('2026-12', pk('2026-12-15')).getTime()).toBe(pk('2027-01-01', '02:10').getTime());
     expect(scorecardJobKey('2026-12')).toBe('scorecard.monthly:2026-12');
   });
 
   it('the months to make sure of are the one that just closed and the current one, nothing older', () => {
     expect(monthsToEnsure(pk('2026-11-17'))).toEqual(['2026-10', '2026-11']);
-    expect(monthsToEnsure(pk('2027-01-01', '00:05'))).toEqual(['2026-12', '2027-01']);
-    // at 00:30 on 1 November Pakistan time (19:30 UTC on 31 October) the month that just closed is October
-    expect(monthsToEnsure(new Date('2026-10-31T19:30:00Z'))).toEqual(['2026-10', '2026-11']);
+    expect(monthsToEnsure(pk('2027-01-01', '02:05'))).toEqual(['2026-12', '2027-01']);
+    // at 00:30 on 1 November Pakistan time (19:30 UTC on 31 October) it is still October; at 02:30 the month that just closed is October
+    expect(monthsToEnsure(new Date('2026-10-31T19:30:00Z'))).toEqual(['2026-09', '2026-10']);
+    expect(monthsToEnsure(new Date('2026-10-31T21:30:00Z'))).toEqual(['2026-10', '2026-11']);
     expect(monthsToEnsure(new Date('2026-10-31T18:30:00Z'))).toEqual(['2026-09', '2026-10']);
   });
 });

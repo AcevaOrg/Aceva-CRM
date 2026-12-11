@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { LevelMark } from "@/components/shared/level-mark";
 import { useHolidayList } from "@/features/attendance/hooks";
 import { useViewer, type Viewer } from "@/lib/auth/viewer";
-import { formatWeekdayLong, greeting, isoDay } from "@/lib/dates";
+import { companyDayDate, companyToday, formatWeekdayLong, greeting } from "@/lib/dates";
 import { HomeLayout } from "./home-layouts";
 
 /** One home layout per role in the structure: CEO / Founder / Owner, Director, CTO, Sales, Finance, Development. */
@@ -48,13 +48,14 @@ export function HomeScreen() {
   const holidays = useHolidayList();
   if (!viewer) return null;
   const variant = homeVariant(viewer);
-  const holiday = now ? holidays.find((h) => h.date === isoDay(now)) : undefined;
+  // The company day: until 2:00 AM it is still the evening's date (and its holiday, if any).
+  const holiday = now ? holidays.find((h) => h.date === companyToday(now)) : undefined;
   const e = viewer.employee;
 
   return (
     <>
       <PageHeader
-        eyebrow={now ? formatWeekdayLong(now) : "Today"}
+        eyebrow={now ? formatWeekdayLong(companyDayDate(now)) : "Today"}
         title={`${now ? greeting(now) : "Hello"}, ${e.name.split(" ")[0]}`}
         description={SUBTITLE[variant]}
         meta={

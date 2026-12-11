@@ -17,7 +17,7 @@ import { ScoreDial, StatCard } from "@/components/shared/metrics";
 import { CardsSkeleton, EmptyState, ErrorState, ListSkeleton } from "@/components/shared/states";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatMonthKey, formatWeekdayLong, isoDay } from "@/lib/dates";
+import { companyToday, formatMonthKey, formatWeekdayLong } from "@/lib/dates";
 import { formatMoneyCompact } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isSalesManager, type DailyReportRow } from "../api";
@@ -88,7 +88,7 @@ function dayLabel(date: string) {
 
 function DailyReport({ canAskProof }: { canAskProof: boolean }) {
   const dates = useReportDates();
-  const todayIso = isoDay(new Date());
+  const todayIso = companyToday();
   const [picked, setPicked] = useUrlState<string>("date", "");
   const date = picked || dates.data?.find((d) => d < todayIso) || dates.data?.[0];
   const report = useDailyReport(date);
