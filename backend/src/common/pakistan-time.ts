@@ -2,9 +2,49 @@
  * Pakistan local dates and times (plan section 22: stored in UTC, shown in Pakistan time).
  * Pakistan Standard Time is UTC+5 all year (no daylight saving), so plain arithmetic is exact.
  * Days are 'YYYY-MM-DD' strings, months 'YYYY-MM'. Shared by M7, M8 and M9.
+ *
+ * Two kinds of day:
+ *  - the Pakistan CALENDAR day (pkDate), which changes at midnight: for records with a legal or accounting date;
+ *  - the COMPANY day (companyDay), which changes at 2:00 AM because work runs 7 PM to 2 AM: for "today" in work
+ *    (tasks, sales, activity). The rule is shared with the web app through @aceva/contracts.
  */
-export const PKT_OFFSET_MS = 5 * 3600_000;
+import { companyDayEnd, companyDayOf, companyDayStart, PAKISTAN_UTC_OFFSET_MS } from '@aceva/contracts';
+
+export const PKT_OFFSET_MS = PAKISTAN_UTC_OFFSET_MS;
 const DAY_MS = 86_400_000;
+
+/**
+ * The first company day (env COMPANY_DAY_FROM, set at start-up). Days before it are calendar days (midnight to midnight),
+ * as their stored reports were built; that day runs from midnight to 2:00 AM the next morning (26 hours), so no moment is
+ * lost or counted twice. Null: every day is a company day.
+ */
+let companyDayFrom: string | null = null;
+export function setCompanyDayFrom(day: string | null): void {
+  companyDayFrom = day;
+}
+
+/** The company day ('YYYY-MM-DD') of an instant: 1:00 AM on the 11th is still the 10th. */
+export function companyDay(instant: Date): string {
+  const calendarDay = pkDate(instant);
+  return companyDayFrom && calendarDay <= companyDayFrom ? calendarDay : companyDayOf(instant);
+}
+
+/** The company month ('YYYY-MM') of an instant: 1:00 AM on 1 January is still December. */
+export function companyMonth(instant: Date): string {
+  return monthOf(companyDay(instant));
+}
+
+/** A company day as UTC instants, [start, end): 2:00 AM Pakistan time on that date to 2:00 AM on the next. */
+export function companyDayRange(day: string): { start: Date; end: Date } {
+  if (companyDayFrom && day < companyDayFrom) return { start: pkInstant(day), end: pkInstant(addDays(day, 1)) };
+  if (companyDayFrom && day === companyDayFrom) return { start: pkInstant(day), end: companyDayEnd(day) };
+  return { start: companyDayStart(day), end: companyDayEnd(day) };
+}
+
+/** A company month as UTC instants, [start, end): 2:00 AM on the 1st to 2:00 AM on the 1st of the next month. */
+export function companyMonthRange(month: string): { start: Date; end: Date } {
+  return { start: companyDayRange(firstDayOfMonth(month)).start, end: companyDayRange(firstDayOfMonth(nextMonth(month))).start };
+}
 
 /** The Pakistan calendar day of an instant. */
 export function pkDate(instant: Date): string {

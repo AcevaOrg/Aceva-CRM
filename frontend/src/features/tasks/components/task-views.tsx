@@ -2,7 +2,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { differenceInCalendarDays, isSameDay } from "date-fns";
 import { toast } from "sonner";
 import { CheckCircle2, Circle, ListTodo, Paperclip, Plus, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,7 @@ import { EmptyState, ListSkeleton, QueryState } from "@/components/shared/states
 import { useLookup } from "@/hooks/use-directory";
 import { ApiError } from "@/lib/api/mock";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatTime, isoDay } from "@/lib/dates";
+import { companyDayIso, companyDaysUntil, formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useCreateTask, useTasks, useTransitionTask, useWorkload } from "../hooks";
 import { allowedTransitions, isOpen, isSettled, STATUS_LABEL } from "../logic";
@@ -97,8 +96,11 @@ export function MyTasksView() {
         const open = work.filter((t) => isOpen(t.status));
         const now = new Date();
         const overdue = open.filter((t) => t.isOverdue);
-        const today = open.filter((t) => !t.isOverdue && isSameDay(new Date(t.deadline), now));
-        const week = open.filter((t) => !t.isOverdue && !isSameDay(new Date(t.deadline), now) && differenceInCalendarDays(new Date(t.deadline), now) <= 7);
+        // Company days (they change at 2:00 AM): at 1 AM, a task due at 1:30 AM is due today, not tomorrow.
+        // (The server's isOverdue decides overdue; anything else due on an earlier company day still counts as due today.)
+        const daysLeft = new Map(open.map((t) => [t.id, companyDaysUntil(t.deadline, now)]));
+        const today = open.filter((t) => !t.isOverdue && daysLeft.get(t.id)! <= 0);
+        const week = open.filter((t) => !t.isOverdue && daysLeft.get(t.id)! > 0 && daysLeft.get(t.id)! <= 7);
         const later = open.filter((t) => !overdue.includes(t) && !today.includes(t) && !week.includes(t));
         const done = work.filter((t) => !isOpen(t.status)).slice(0, 5);
         if (!work.length && !all.some((t) => t.personal))
@@ -306,7 +308,7 @@ export function TaskCalendarView({ scope }: { scope: "mine" | "team" | "all" }) 
   const byDay = React.useMemo(() => {
     const m = new Map<string, Task[]>();
     (q.data ?? []).forEach((t) => {
-      const k = isoDay(t.deadline);
+      const k = companyDayIso(t.deadline); // a 1:30 AM deadline is in the evening's cell, like "Due today"
       m.set(k, [...(m.get(k) ?? []), t]);
     });
     return m;

@@ -17,7 +17,7 @@ import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
-import { pkDate } from '../common/pakistan-time';
+import { companyDay } from '../common/pakistan-time';
 import type { Prisma } from '../generated/prisma/client';
 import { NotificationService } from '../notifications/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -82,7 +82,7 @@ export class ToolActivityService {
   async activity(actor: Actor, query: ToolActivityQuery): Promise<ToolActivityView> {
     const a = await this.access.of(actor);
     const who = query.empId && query.empId !== actor.empId ? await this.teamMember(a, query.empId) : { id: actor.id, empId: actor.empId, fullName: actor.fullName };
-    const day = query.day ?? pkDate(this.clock.now());
+    const day = query.day ?? companyDay(this.clock.now());
     const rows = await this.prisma.integrationItem.findMany({
       where: { employeeId: who.id, occurredAt: dayRange(day), duplicateOfId: null, kind: { not: 'new_contact' } },
       include: { lead: { select: { id: true, fullName: true, ownerId: true } }, flags: { orderBy: { flaggedAt: 'desc' }, take: 1 } },

@@ -13,7 +13,7 @@ import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { DateTimeField } from "@/components/ui/time-field";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { addWorkingDays, isoDay } from "@/lib/dates";
+import { addWorkingDays, companyToday, companyTodayDate, isoDay } from "@/lib/dates";
 import { useCreateDeal, useLogActivity } from "../hooks";
 import { ACTIVITY_LABEL, activityLoggedMessage, DNC_BLOCKED_KINDS, isWebLink, SERVICE_LABEL } from "../logic";
 import type { ActivityKind, Deal, DealService } from "../types";
@@ -41,13 +41,13 @@ export function LogActivityDialog({
   const [kind, setKind] = React.useState<ActivityKind>(kinds[0]);
   const [dealId, setDealId] = React.useState(() => deals.find((d) => !["won", "lost"].includes(d.stage))?.id ?? "");
   const [summary, setSummary] = React.useState("");
-  const [day, setDay] = React.useState(() => isoDay(new Date()));
+  const [day, setDay] = React.useState(() => companyToday());
   const [meetingAt, setMeetingAt] = React.useState("");
   const [proposalUrl, setProposalUrl] = React.useState("");
   const log = useLogActivity();
   const linkBad = kind === "proposal" && proposalUrl.trim() !== "" && !isWebLink(proposalUrl);
 
-  const today = isoDay(new Date());
+  const today = companyToday();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
@@ -151,7 +151,7 @@ export function CreateDealSheet({ open, onOpenChange, leadId, leadName }: { open
   const router = useRouter();
   const create = useCreateDeal();
   const defaults = React.useMemo<DealForm>(
-    () => ({ service: "website", amount: "", expectedClose: isoDay(addWorkingDays(new Date(), 20)), nextStep: "Send the first email from the Apollo sequence", nextStepDate: isoDay(addWorkingDays(new Date(), 1)) }),
+    () => ({ service: "website", amount: "", expectedClose: isoDay(addWorkingDays(companyTodayDate(), 20)), nextStep: "Send the first email from the Apollo sequence", nextStepDate: isoDay(addWorkingDays(companyTodayDate(), 1)) }),
     [],
   );
   const { register, handleSubmit, formState, reset } = useForm<DealForm>({ resolver: zodResolver(dealSchema), defaultValues: defaults });
@@ -209,7 +209,7 @@ export function CreateDealSheet({ open, onOpenChange, leadId, leadName }: { open
               <Input id="dl-next" placeholder="For example: send the proposal by Friday" {...register("nextStep")} />
             </Field>
             <Field label="Next step date" htmlFor="dl-next-date" required error={formState.errors.nextStepDate?.message}>
-              <Input id="dl-next-date" type="date" min={isoDay(new Date())} {...register("nextStepDate")} />
+              <Input id="dl-next-date" type="date" min={companyToday()} {...register("nextStepDate")} />
             </Field>
           </SheetBody>
           <SheetFooter>

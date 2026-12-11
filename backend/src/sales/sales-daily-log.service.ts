@@ -10,7 +10,7 @@ import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { Clock } from '../common/clock';
-import { addDays, dayOf, dbDate, pkDate } from '../common/pakistan-time';
+import { addDays, companyDay, dayOf, dbDate } from '../common/pakistan-time';
 import { noteActivity } from '../common/request-context';
 import type { Prisma } from '../generated/prisma/client';
 import { NotificationService } from '../notifications/notification.service';
@@ -65,7 +65,7 @@ export class SalesDailyLogService {
   ) {}
 
   private today(): string {
-    return pkDate(this.clock.now());
+    return companyDay(this.clock.now()); // the company day: it changes at 2:00 AM Pakistan time
   }
 
   // -------------------------------------------------------------------------------------------------------------- log

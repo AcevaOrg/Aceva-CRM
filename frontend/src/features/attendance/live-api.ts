@@ -8,6 +8,7 @@ import type {
   LeaveChainStep, LeavePreviewResponse, LeaveRequestView, LeaveTypeView, OfficeNetworkView, Page, TeamMonthResponse,
   TeamTodayResponse, TodayResponse, WorkScheduleResponse, WorkScheduleView,
 } from "@aceva/contracts";
+import { PAKISTAN_UTC_OFFSET_MS } from "@aceva/contracts";
 import { ApiError } from "@/lib/api/mock";
 import { http } from "@/lib/api/http";
 import { useSession } from "@/lib/auth/session";
@@ -17,7 +18,7 @@ import type {
   NewCorrectionInput, NewLeaveInput, TeamMonthRow, TeamTodayRow, WorkSchedule,
 } from "./types";
 
-const PKT_OFFSET_MS = 5 * 3600_000;
+const PKT_OFFSET_MS = PAKISTAN_UTC_OFFSET_MS;
 const FALLBACK_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
 /** 'HH:MM' Pakistan time of an ISO instant (the server takes correction times as Pakistan clock times). */

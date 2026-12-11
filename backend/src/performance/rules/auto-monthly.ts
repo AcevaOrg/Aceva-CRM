@@ -13,7 +13,7 @@ export function checkRunnable(month: string, now: Date): { ok: true } | { ok: fa
 }
 
 /**
- * When the job of `month` should first run: 00:10 Pakistan time on the 1st of the next month, or right away when that moment has
+ * When the job of `month` should first run: 02:10 Pakistan time on the 1st of the next month, or right away when that moment has
  * already passed (a server that was down on the 1st catches up when it starts). For the current month this is the future moment.
  */
 export function ensureRunAt(month: string, now: Date): Date {

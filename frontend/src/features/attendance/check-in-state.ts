@@ -6,7 +6,7 @@
  */
 import * as React from "react";
 import { toast } from "sonner";
-import type { CheckInWindow } from "@aceva/contracts";
+import { PAKISTAN_UTC_OFFSET_MS, type CheckInWindow } from "@aceva/contracts";
 import { useNow } from "@/hooks/use-now";
 import { isLive } from "@/lib/api/http";
 import { useSession } from "@/lib/auth/session";
@@ -16,7 +16,7 @@ import { HOLIDAYS } from "@/mocks/seed/calendar";
 import { canCheckInNow, checkInMessage, checkInPhase, checkInWindow, DEFAULT_HOURS, hoursOf, lateMinutes, onTimeUntilLabel, type CheckInMessage, type CheckInPhase, type WorkHours } from "./logic";
 import { useLiveCheck, useLiveToday } from "./today";
 
-const PKT_OFFSET_MS = 5 * 3600_000;
+const PKT_OFFSET_MS = PAKISTAN_UTC_OFFSET_MS;
 
 export function useTodayCheck() {
   const empId = useSession((s) => s.empId);

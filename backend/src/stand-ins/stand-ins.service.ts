@@ -5,6 +5,8 @@ import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
+import { Clock } from '../common/clock';
+import { companyDay } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
 
 const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
@@ -47,6 +49,7 @@ export class StandInsService {
     private readonly permissions: PermissionService,
     private readonly scope: ScopeService,
     private readonly audit: AuditService,
+    private readonly clock: Clock,
   ) {}
 
   /**
@@ -55,7 +58,8 @@ export class StandInsService {
    * is never a stand-in: he approves only the Director's own leave and corrections.
    */
   async create(actor: Actor, dto: CreateStandInRequest, client: RequestInfo): Promise<StandInView> {
-    if (dto.endsOn < isoDay(new Date())) {
+    // Today's company day (it changes at 2:00 AM Pakistan time; the UTC date was wrong from midnight to 5 AM).
+    if (dto.endsOn < companyDay(this.clock.now())) {
       throw new BadRequestException('The away period has already ended');
     }
 

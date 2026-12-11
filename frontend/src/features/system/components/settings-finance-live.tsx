@@ -23,7 +23,7 @@ import { ErrorState } from "@/components/shared/states";
 import { http } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { useCan } from "@/lib/auth/viewer";
-import { isoDay } from "@/lib/dates";
+import { pkCalendarDay } from "@/lib/dates";
 import { formatMoneyCompact } from "@/lib/format";
 import { financeYearRange } from "../settings-forms";
 import { NumberInput } from "./settings-kit";
@@ -161,7 +161,7 @@ function YearForm({ saved, values }: Loaded) {
           </NativeSelect>
         </SettingRow>
         <SettingRow label="Current finance year">
-          <p className="text-[13px] font-medium">{financeYearRange(month, isoDay(new Date()))}</p>
+          <p className="text-[13px] font-medium">{financeYearRange(month, pkCalendarDay())}</p>
         </SettingRow>
         {!saved && (
           <p className="text-[12.5px] text-muted-foreground">

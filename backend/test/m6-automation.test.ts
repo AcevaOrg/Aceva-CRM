@@ -217,16 +217,16 @@ const makeMonthly = (calculator: PerformanceCalculator) => new ScorecardMonthly(
 // late, one task sent back: Q 81.4, T 80, C 100, R 20 (attendance not available) = score 85.
 const fx: Record<string, Awaited<ReturnType<typeof makeTask>>> = {};
 beforeAll(async () => {
-  // 00:30 on 1 October Pakistan time is still 30 September in UTC: it belongs to OCTOBER
-  fx.t1 = await makeTask({ assignee: DEV2, points: 3, rating: 5, deadline: pk('2026-10-01', '00:30') });
+  // 02:30 on 1 October Pakistan time is still 30 September in UTC, and just after the company month starts (2:00 AM): it belongs to OCTOBER
+  fx.t1 = await makeTask({ assignee: DEV2, points: 3, rating: 5, deadline: pk('2026-10-01', '02:30') });
   fx.t2 = await makeTask({ assignee: DEV2, points: 2, rating: 4, late: true, deadline: pk('2026-10-08') });
   fx.t3 = await makeTask({ assignee: DEV2, points: 5, rating: 3, reworks: 1, deadline: pk('2026-10-12') });
   fx.t4 = await makeTask({ assignee: DEV2, points: 1, rating: 4, deadline: pk('2026-10-15') });
   fx.cancelled = await makeTask({ assignee: DEV2, points: 5, status: 'cancelled', deadline: pk('2026-10-18') });
   fx.t5 = await makeTask({ assignee: DEV2, points: 3, rating: 5, deadline: pk('2026-10-20') });
   fx.todo = await makeTask({ assignee: DEV2, points: 0, personal: true, deadline: pk('2026-10-10') });
-  // 00:30 on 1 November Pakistan time is still 31 October in UTC: it belongs to NOVEMBER
-  fx.nov = await makeTask({ assignee: DEV2, points: 3, rating: 1, deadline: pk('2026-11-01', '00:30') });
+  // 02:30 on 1 November Pakistan time is still 31 October in UTC, and after the company month changes at 2:00 AM: it belongs to NOVEMBER
+  fx.nov = await makeTask({ assignee: DEV2, points: 3, rating: 1, deadline: pk('2026-11-01', '02:30') });
   // Ali: one task, overdue and still open: it counts (completion 0), nothing else can be measured
   fx.open = await makeTask({ assignee: DEV3, points: 3, status: 'in_progress', deadline: pk('2026-10-10') });
 });
@@ -245,15 +245,23 @@ describe('scheduling the monthly job', () => {
     expect(rows.map((r) => r.dedupeKey)).toEqual(['scorecard.monthly:2026-10', 'scorecard.monthly:2026-11']);
     expect(rows.map((r) => r.payload)).toEqual([{ month: '2026-10' }, { month: '2026-11' }]);
     expect(rows.every((r) => r.status === 'pending' && r.createdBy === null)).toBe(true);
-    // October closed two weeks ago: catching up, so it is due now. November is due at 00:10 Pakistan time on 1 December.
+    // October closed two weeks ago: catching up, so it is due now. November is due at 02:10 Pakistan time on 1 December.
     expect(rows[0].runAt.getTime()).toBeGreaterThanOrEqual(at.getTime());
     expect(rows[0].runAt.getTime()).toBeLessThanOrEqual(t.clock.now().getTime());
-    expect(rows[1].runAt.toISOString()).toBe('2026-11-30T19:10:00.000Z');
-    expect(rows[1].runAt.getTime()).toBe(pk('2026-12-01', '00:10').getTime());
+    expect(rows[1].runAt.toISOString()).toBe('2026-11-30T21:10:00.000Z');
+    expect(rows[1].runAt.getTime()).toBe(pk('2026-12-01', '02:10').getTime());
 
     // asking again, or from a second server, makes nothing twice
     expect(await monthly.ensureScheduled()).toBe(0);
     expect(await prisma.scheduledJob.count({ where: { type: 'scorecard.monthly' } })).toBe(2);
+
+    // a job armed before the company month moved to 2:00 AM (for the old 00:10, retries partly used) is moved to 02:10 with a
+    // fresh retry budget; the catching-up October job (already due later than its 02:10) is left alone
+    await prisma.scheduledJob.update({ where: { dedupeKey: 'scorecard.monthly:2026-11' }, data: { runAt: pk('2026-12-01', '00:10'), attempts: 3, lastError: 'The month 2026-11 ends at 2:00 AM' } });
+    expect(await monthly.ensureScheduled()).toBe(0);
+    const moved = await prisma.scheduledJob.findMany({ where: { type: 'scorecard.monthly' }, orderBy: { dedupeKey: 'asc' } });
+    expect(moved[0].runAt).toEqual(rows[0].runAt);
+    expect(moved[1]).toMatchObject({ runAt: pk('2026-12-01', '02:10'), attempts: 0, lastError: null, status: 'pending' });
   });
 
   it('the app uses the stand-ins for attendance and sales until Modules 7 and 15 replace them', () => {
@@ -319,7 +327,7 @@ describe('the October run, through the job runner', () => {
     expect(mariam.unmeasured).toEqual([{ key: 'attendance', reason: 'attendance_not_available' }]);
     expect(mariam.salesDetail).toBeNull();
 
-    // the snapshot: ordered by deadline; the 00:30 task of 1 October is in, the 00:30 task of 1 November is not, nor is the personal to-do
+    // the snapshot: ordered by deadline; the 02:30 task of 1 October is in, the 02:30 task of 1 November is not, nor is the personal to-do
     expect(mariam.tasks.map((x) => [x.number, x.counted, x.status, x.rating])).toEqual([
       [fx.t1.number, true, 'approved', 5],
       [fx.t2.number, true, 'approved', 4],
@@ -719,7 +727,7 @@ describe('the November run: the weights version in force for the person\'s kind 
     for (const [empId, card] of october) if (!SALES_STAFF.includes(empId)) expect(card.weightsVersionId, `October weights of ${empId}`).toBe(standardV1.id);
     expect(scoreOf(october.get(DEV2)!)).toBe(85);
 
-    // Mariam's November: only the task due at 00:30 on 1 November (rated 1): Q 20, T 100, C 100, R 0 (used as 100); Engineering weights 20 each over the
+    // Mariam's November: only the task due at 02:30 on 1 November (rated 1): Q 20, T 100, C 100, R 0 (used as 100); Engineering weights 20 each over the
     // four measured = 0.25 x (20 + 100 + 100 + 100) = 80
     const mariam = cards.get(DEV2)!;
     expect(mariam.metrics).toEqual({ quality: 20, onTime: 100, completion: 100, rework: 0, attendance: null, workloadHours: 0 });

@@ -16,6 +16,7 @@ import type {
   Account, AccountGroup, AccountKind, ApprovalLimit, BankStatementLine, Bill, EntryEvent, EntryListParams, ExchangeRate, FinancePeriod, FinanceProject,
   JournalEntry, LedgerCashLine, NewEntryInput, Party, ReceivableDoc, RevaluationPreview,
 } from "./types";
+import { pkCalendarDay } from "@/lib/dates";
 
 type Api = Omit<typeof mockLedgerApi, "revealBankNumber" | "createRate">;
 
@@ -414,7 +415,7 @@ export const liveLedgerApi: Api & {
   /** POST /payments (made, allocated to the bill) */
   payBill: async (billId: string, amount: number, bankAccountId: string, notes?: string) => {
     const bill = await http.get<BillView>(`/bills/${billId}`);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = pkCalendarDay(); // the Pakistan calendar date (the UTC date was the day before until 5 AM)
     const pay = await http.post<PaymentView>("/payments", {
       direction: "made",
       partyId: bill.partyId,

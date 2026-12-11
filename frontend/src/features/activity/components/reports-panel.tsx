@@ -12,7 +12,7 @@ import { EmpChip } from "@/components/shared/emp-chip";
 import { EmptyState } from "@/components/shared/states";
 import { useLookup } from "@/hooks/use-directory";
 import { useUrlState } from "@/hooks/use-url-state";
-import { formatTime, isoDay } from "@/lib/dates";
+import { companyToday, formatTime, isoDay } from "@/lib/dates";
 import { minutesLabel } from "@/lib/format";
 import { useDailySummaries } from "../hooks";
 
@@ -31,7 +31,7 @@ export function ReportsPanel() {
   const router = useRouter();
   const lookup = useLookup();
   const [range, setRange] = useUrlState<"day" | "week">("range", "day");
-  const [date, setDate] = React.useState(isoDay(new Date()));
+  const [date, setDate] = React.useState(companyToday());
   const from = React.useMemo(() => {
     if (range === "day") return date;
     const d = new Date(`${date}T12:00`);
@@ -82,7 +82,7 @@ export function ReportsPanel() {
           ]}
         />
         <Field label={range === "day" ? "Day" : "Ending on"} htmlFor="r-date">
-          <Input id="r-date" type="date" value={date} max={isoDay(new Date())} onChange={(e) => setDate(e.target.value || isoDay(new Date()))} />
+          <Input id="r-date" type="date" value={date} max={companyToday()} onChange={(e) => setDate(e.target.value || companyToday())} />
         </Field>
         <p className="pb-2 text-[12.5px] text-muted-foreground">Your reporting line only. Click a row to open that person&apos;s timeline.</p>
       </div>

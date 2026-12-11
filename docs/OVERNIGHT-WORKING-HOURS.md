@@ -38,8 +38,10 @@ The API sends `end` as "02:00" and `endsNextDay: true`. The website reads both.
 
 ## Known limits
 
-* The activity timeline and the activity alerts are per calendar day, so an evening and the following night appear on two
-  days. Attendance itself is not affected.
+* The rest of the app uses a fixed **company day from 2:00 AM to 2:00 AM** (docs/PLAN.md): the activity timeline and
+  summaries, sales numbers and the nightly sales report, tasks "due today", chat, notifications and the home screen show
+  the evening and the following night as one day. Activity alerts are still per calendar day. With hours that do not end
+  at 2:00 AM, attendance follows its schedule and the rest stays at 2:00 AM; Settings says so under the hours.
 * Leave, holidays and payroll count the day the shift starts. A public holiday on the Tuesday does not cancel Monday's night
   shift.
 * A schedule change that starts today applies from today on; the night shift that began yesterday and ends this morning uses the schedule that was in force yesterday.

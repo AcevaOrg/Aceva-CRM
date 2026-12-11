@@ -23,7 +23,7 @@ import { EmpChip } from "@/components/shared/emp-chip";
 import { StatCard } from "@/components/shared/metrics";
 import { EmptyState, ErrorState } from "@/components/shared/states";
 import { useViewer } from "@/lib/auth/viewer";
-import { isoDay } from "@/lib/dates";
+import { pkCalendarDay } from "@/lib/dates";
 import { collectedText, COMMISSION_STATUS_TONE, commissionAmountText, commissionStatusText, waitingFor } from "../commission-live";
 import {
   useApproveCommissionLine,
@@ -242,7 +242,7 @@ export function LiveCommissionTab() {
 }
 
 function RuleDialog({ onClose, baselineDay, first }: { onClose: () => void; baselineDay: string; first: boolean }) {
-  const today = isoDay(new Date());
+  const today = pkCalendarDay(); // commission rules start on a calendar date
   const [rate, setRate] = React.useState("");
   // The first rule starts exactly on the baseline day (the server and the database insist); later ones today or later.
   const [from, setFrom] = React.useState(first ? baselineDay : today);

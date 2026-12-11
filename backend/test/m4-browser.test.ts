@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
-import { pakistanDay } from '../src/activity/rules/activity-time';
+import { companyDay } from '../src/common/pakistan-time';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
@@ -32,6 +32,10 @@ beforeAll(async () => {
   t = await createTestApp();
   prisma = createTestPrisma();
   await prisma.systemSetting.upsert({ where: { section: 'alert-rules' }, update: { values: { outsideHours: false } }, create: { section: 'alert-rules', values: { outsideHours: false } } });
+  // Everyone is signed out at 2:00 AM Pakistan time and this file moves the clock forward as it goes: when 2:00 AM is less
+  // than three hours away, start just after it so no session ends in the middle of the file.
+  const untilTwo = (86_400_000 - ((t.clock.now().getTime() + 3 * 3_600_000) % 86_400_000)) % 86_400_000;
+  if (untilTwo < 3 * 3_600_000) t.clock.advance(untilTwo + MINUTE);
   await t.signInAll();
   recorder = t.app.get(ActivityRecorder);
   await settle();
@@ -145,9 +149,9 @@ describe('M4 browser tab: not use, and shown live', () => {
 describe('M4 browser tab: one day in the browser', () => {
   it('the timeline gives the time away and the time on each screen; the daily summary counts no action for it', async () => {
     const worker = t.as(DEV3);
-    // The scenario takes about 12 minutes and is read back as ONE day, so it must not cross midnight in Pakistan:
-    // when midnight is less than 15 minutes away, start just after it.
-    const intoDay = (t.clock.now().getTime() + 5 * 3_600_000) % 86_400_000;
+    // The scenario takes about 12 minutes and is read back as ONE company day, so it must not cross 2:00 AM in Pakistan:
+    // when 2:00 AM is less than 15 minutes away, start just after it.
+    const intoDay = (t.clock.now().getTime() + 3 * 3_600_000) % 86_400_000;
     if (intoDay > 86_400_000 - 15 * MINUTE) t.clock.advance(86_400_000 - intoDay + MINUTE);
     t.clock.advance(10_000 - (t.clock.now().getTime() % MINUTE)); // second :10 of a minute, so heartbeats fall in separate minutes
     await worker.post('/api/v1/activity/screen').send({ screen: 'Tasks', path: '/tasks' }).expect(200);
@@ -172,7 +176,7 @@ describe('M4 browser tab: one day in the browser', () => {
     await beat(DEV3); // one minute on Activity
     await settle();
 
-    const date = pakistanDay(t.clock.now());
+    const date = companyDay(t.clock.now());
     const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV3, date }).expect(200);
     expect(res.body.browser).toEqual({
       awayMinutes: 4,
@@ -192,7 +196,7 @@ describe('M4 browser tab: one day in the browser', () => {
   });
 
   it('the person sees their own day too; a colleague sees nothing of it', async () => {
-    const date = pakistanDay(t.clock.now());
+    const date = companyDay(t.clock.now());
     const own = await t.as(DEV3).get('/api/v1/activity/timeline').query({ empId: DEV3, date }).expect(200);
     expect(own.body.browser).toMatchObject({ awayCount: 1 });
     await t.as(DEV1).get('/api/v1/activity/timeline').query({ empId: DEV3, date }).expect(403);
@@ -207,7 +211,7 @@ describe('M4 browser tab: one day in the browser', () => {
       await beat(DEV4);
     }
     await settle();
-    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: pakistanDay(t.clock.now()) }).expect(200);
+    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: companyDay(t.clock.now()) }).expect(200);
     expect(res.body.browser).toEqual({ awayMinutes: 0, awayCount: 0, longestAwayMinutes: 0, screens: [{ screen: 'Performance', minutes: 3 }] });
   });
 });
@@ -309,7 +313,7 @@ describe('M4 browser companion: which website is in front', () => {
     await beat(DEV4); //                                              T0+500: the last heartbeat (the Aceva tab: 60 s more)
     await settle();
 
-    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: pakistanDay(t.clock.now()) }).expect(200);
+    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: companyDay(t.clock.now()) }).expect(200);
     // The Aceva tab: 57 s left over from the first test, then 140 + 60 s = 257 s. github.com: 220 s now plus 2 s from the first test
     // = 222 s. Both round to 4 minutes; the longer one (the Aceva site) comes first.
     expect(res.body.browser.sites).toEqual([
@@ -432,7 +436,7 @@ describe('M4 Windows helper: which program is in front', () => {
     await beat(DEV4); //                                               T0+500: the last heartbeat (Excel: 60 s more)
     await settle();
 
-    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: pakistanDay(t.clock.now()) }).expect(200);
+    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: companyDay(t.clock.now()) }).expect(200);
     // Visual Studio Code: 58 s left over from the first test + 220 s = 278 s; Microsoft Excel: 1 s from the first test + 140 + 60 s = 201 s
     expect(res.body.browser.apps).toEqual([
       { app: 'Visual Studio Code', minutes: 5 },
@@ -524,7 +528,7 @@ describe('M4 Windows helper: which program is in front', () => {
     const [last] = (await appRows(DEV4)).slice(-1);
     expect(online.app).toEqual({ name: 'Microsoft Excel', title: 'Budget 2026.xlsx - Excel', since: last.occurredAt.toISOString() });
 
-    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: pakistanDay(t.clock.now()) }).expect(200);
+    const res = await t.as(CTO).get('/api/v1/activity/timeline').query({ empId: DEV4, date: companyDay(t.clock.now()) }).expect(200);
     const apps = res.body.browser.apps as Array<{ app: string; minutes: number; titles?: Array<{ title: string; minutes: number }> }>;
     expect(apps.find((a) => a.app === 'Microsoft Excel')?.titles?.some((x) => x.title === 'Budget 2026.xlsx - Excel')).toBe(true);
     expect(apps.find((a) => a.app === 'Google Chrome')?.titles).toBeUndefined();

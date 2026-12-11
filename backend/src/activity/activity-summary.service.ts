@@ -7,11 +7,12 @@ import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ActivityClockGate } from './activity-clock-gate.service';
 import { countsAsAction, tasksTouchedFromEvents } from './rules/activity-access';
-import { computeDayActivity, dayWindow, daysBetween, MINUTE_MS, pakistanDay, type DayActivity, type SessionSpan, type Signal } from './rules/activity-time';
+import { companyDay, companyDayRange } from '../common/pakistan-time';
+import { computeDayActivity, daysBetween, MINUTE_MS, type DayActivity, type SessionSpan, type Signal } from './rules/activity-time';
 
 /** The scheduled job that builds one day's summaries (scheduled_jobs.type). */
 export const DAILY_SUMMARY_JOB = 'activity.daily_summary';
-/** The job for a day runs at 00:15 Pakistan time the next morning. */
+/** The job for a day runs 15 minutes after the day ends: 02:15 Pakistan time (a day is a company day, 2 AM to 2 AM). */
 const RUN_AFTER_DAY_END_MS = 15 * MINUTE_MS;
 /** On start-up and every hour the server makes sure the jobs of the last 7 days exist (catches up after downtime). */
 const CATCH_UP_DAYS = 7;
@@ -146,9 +147,10 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
     const now = this.clock.now();
     let created = 0;
     for (let i = 1; i <= CATCH_UP_DAYS; i++) {
-      const day = pakistanDay(new Date(now.getTime() - i * 86_400_000));
-      const runAt = new Date(dayWindow(day).end.getTime() + RUN_AFTER_DAY_END_MS);
+      const day = companyDay(new Date(now.getTime() - i * 86_400_000));
+      const runAt = new Date(companyDayRange(day).end.getTime() + RUN_AFTER_DAY_END_MS);
       if (await this.jobs.scheduleOnce(DAILY_SUMMARY_JOB, summaryJobKey(day), runAt, { day }, null)) created++;
+      else await this.jobs.postponeIfEarlier(summaryJobKey(day), runAt); // a job armed for the old 00:15 waits for 02:15
     }
     return created;
   }
@@ -158,7 +160,7 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
    * Safe to run twice: a row that exists is never changed (insert-only) and is skipped. Returns how many rows were added.
    */
   async buildDay(day: string): Promise<number> {
-    const { start, end } = dayWindow(day);
+    const { start, end } = companyDayRange(day);
     if (this.clock.now().getTime() < end.getTime()) throw new Error(`The day ${day} is not over yet`);
     const sessions = await this.prisma.session.findMany({
       where: { createdAt: { gte: new Date(start.getTime() - LONGEST_SESSION_MS), lt: end } },
@@ -196,7 +198,7 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
    */
   async summaries(people: Array<{ id: string; empId: string }>, from: string, to: string): Promise<DailySummaryView[]> {
     if (!people.length) return [];
-    const today = pakistanDay(this.clock.now());
+    const today = companyDay(this.clock.now());
     const days = daysBetween(from, to < today ? to : today);
     if (!days.length) return [];
     const empIdOf = new Map(people.map((p) => [p.id, p.empId]));
@@ -243,8 +245,8 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
   async compute(employeeIds: string[], days: string[]): Promise<ComputedDay[]> {
     if (!employeeIds.length || !days.length) return [];
     const sorted = [...days].sort();
-    const from = dayWindow(sorted[0]).start;
-    const to = dayWindow(sorted[sorted.length - 1]).end;
+    const from = companyDayRange(sorted[0]).start;
+    const to = companyDayRange(sorted[sorted.length - 1]).end;
     const loaded = await this.load(employeeIds, from, to);
     // Active and idle time count only between check-in and check-out (null: the rule is switched off, every minute counts).
     const onClock = this.gate.enabled ? await this.gate.spansFor(employeeIds, from, to) : null;
@@ -252,7 +254,7 @@ export class ActivitySummaryService implements OnModuleInit, OnApplicationBootst
     const results: ComputedDay[] = [];
 
     for (const day of sorted) {
-      const { start, end } = dayWindow(day);
+      const { start, end } = companyDayRange(day);
       const dayResults: ComputedDay[] = [];
       for (const employeeId of employeeIds) {
         const sessions = loaded.sessionsByEmployee.get(employeeId) ?? [];

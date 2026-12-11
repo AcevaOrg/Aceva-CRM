@@ -18,7 +18,7 @@ import { EmpChip } from "@/components/shared/emp-chip";
 import { ErrorState } from "@/components/shared/states";
 import { http } from "@/lib/api/http";
 import { useCan } from "@/lib/auth/viewer";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate, pkCalendarDay } from "@/lib/dates";
 import { emptySlabRows, financeYearStartDay, slabFrom, slabProblem, slabRequest, slabRows, type SlabRow } from "../settings-forms";
 import { NumberInput } from "./settings-kit";
 import { SettingRow } from "./settings-sections-work";
@@ -41,7 +41,7 @@ function TaxForm({ data }: { data: TaxSlabsResponse }) {
   const [start] = React.useState<SlabRow[]>(() => (shown ? slabRows(shown.slabs) : emptySlabRows()));
   const [rows, setRows] = React.useState(start);
   const [label, setLabel] = React.useState("");
-  const [from, setFrom] = React.useState(() => financeYearStartDay(7, isoDay(new Date())));
+  const [from, setFrom] = React.useState(() => financeYearStartDay(7, pkCalendarDay()));
   const problem = slabProblem(rows, label, from);
   const touched = label.trim() !== "" || JSON.stringify(rows) !== JSON.stringify(start);
 

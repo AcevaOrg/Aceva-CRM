@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/shared/states";
 import { useLookup } from "@/hooks/use-directory";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDateTime, isoDay } from "@/lib/dates";
+import { companyToday, companyTodayDate, formatDateTime, isoDay } from "@/lib/dates";
 import { groupEvents, type EventGroup } from "../group";
 import { useActivityEvents, useLogExport } from "../hooks";
 import { ACTIVITY_MODULES } from "../logic";
@@ -26,9 +26,9 @@ export function SearchPanel() {
   const viewer = useViewer();
   // Only people the viewer may see: themselves and everyone below them in their reporting line.
   const inScope = new Set(viewer ? [viewer.employee.empId, ...descendantsOf(viewer.employee.empId, lookup.employees)] : []);
-  const weekAgo = new Date();
+  const weekAgo = companyTodayDate(); // a week before today's company day
   weekAgo.setDate(weekAgo.getDate() - 7);
-  const [q, setQ] = React.useState<ActivityQuery>({ from: isoDay(weekAgo), to: isoDay(new Date()) });
+  const [q, setQ] = React.useState<ActivityQuery>({ from: isoDay(weekAgo), to: companyToday() });
   const query = useActivityEvents(q);
   const exportData = useExport();
   const logExport = useLogExport();
@@ -74,7 +74,7 @@ export function SearchPanel() {
           <Input id="s-to" type="date" value={q.to ?? ""} onChange={(e) => set({ to: e.target.value || undefined })} />
         </Field>
         <div className="flex items-end gap-2">
-          <Button variant="ghost" onClick={() => setQ({ from: isoDay(weekAgo), to: isoDay(new Date()) })}>
+          <Button variant="ghost" onClick={() => setQ({ from: isoDay(weekAgo), to: companyToday() })}>
             <X /> Reset
           </Button>
           <Button

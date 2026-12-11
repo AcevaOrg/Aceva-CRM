@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { TimeField } from "@/components/ui/time-field";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDate } from "@/lib/dates";
+import { formatDate, pkCalendarDay } from "@/lib/dates";
 import { formatMoneyCompact } from "@/lib/format";
 import type { TaxSlab } from "@/features/payroll/types";
 import { live12 } from "../live";
@@ -124,7 +124,7 @@ function MockCurrenciesSection() {
                   variant="outline"
                   disabled={!Number(rate)}
                   onClick={() => {
-                    set({ rates: [{ date: new Date().toISOString().slice(0, 10), rate: Number(rate), by: me }, ...d.rates] });
+                    set({ rates: [{ date: pkCalendarDay(), rate: Number(rate), by: me }, ...d.rates] });
                     setRate("");
                   }}
                 >

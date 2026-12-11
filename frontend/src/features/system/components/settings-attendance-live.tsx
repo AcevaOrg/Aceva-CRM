@@ -160,6 +160,11 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
                 This shift ends the next morning at {formatClock(draft.end)}. It belongs to the day it starts: a check-in at 1:00 AM on Tuesday counts for Monday&apos;s shift, and Friday&apos;s shift may end on Saturday morning.
               </p>
             )}
+            {draft.end !== "02:00" && (
+              <p className="mt-2 text-[12px] text-muted-foreground">
+                The rest of the app (tasks, sales, activity, chat) changes the day at 2:00 AM. Attendance follows these hours instead, so for part of the night the two can show different days.
+              </p>
+            )}
           </Row>
           <Row label="Office-only check-in" hint="Office staff can check in only from their office network. An office without networks (Remote) is not restricted.">
             <Switch checked={draft.officeOnlyCheckIn} disabled={!can} onCheckedChange={(v) => set({ officeOnlyCheckIn: v })} aria-label="Office-only check-in" />

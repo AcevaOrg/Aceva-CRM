@@ -5,6 +5,8 @@ import { HierarchyCache } from '../access/hierarchy.service';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { type AwayPeriod, canAssignTask, isSelfApproval, resolveApprover } from '../access/rules/approval-routing';
+import { Clock } from '../common/clock';
+import { companyDay } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
 
 const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
@@ -23,10 +25,15 @@ export class ApprovalsService {
     private readonly hierarchy: HierarchyCache,
     private readonly permissions: PermissionService,
     private readonly scope: ScopeService,
+    private readonly clock: Clock,
   ) {}
 
-  /** Who should approve the requester's item on `onDate`? Pass `afterSeatEmpId` to go one step further up. */
-  async route(requesterEmpId: string, onDate: string = isoDay(new Date()), afterSeatEmpId?: string): Promise<ApprovalRouteStep> {
+  /**
+   * Who should approve the requester's item on `onDate` (default: today's company day, which changes at 2:00 AM Pakistan
+   * time, so a stand-in whose period ends on the 10th still covers at 1 AM on the 11th)? Pass `afterSeatEmpId` to go one
+   * step further up.
+   */
+  async route(requesterEmpId: string, onDate: string = companyDay(this.clock.now()), afterSeatEmpId?: string): Promise<ApprovalRouteStep> {
     const requester = await this.prisma.employee.findUnique({ where: { empId: requesterEmpId }, select: { id: true } });
     if (!requester) throw new NotFoundException('Employee not found');
 

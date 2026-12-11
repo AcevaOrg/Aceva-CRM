@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
 import { pakistanDay } from '../src/activity/rules/activity-time';
+import { companyDay } from '../src/common/pakistan-time';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { addWorkingDays, nextWorkingDay, pakistanInstant, addDays } from '../src/tasks/rules/task-deadlines';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -418,9 +419,9 @@ describe('M5 who sees which tasks', () => {
     expect(await ids(`scope=team&assignee=${DEV3}&projectId=${projects[0].id}`)).toEqual([early.id]);
     expect(await ids(`scope=team&assignee=${DEV3}&status=assigned&priority=low`)).toEqual([late.id]);
     expect(await ids(`scope=team&assignee=${DEV3}&status=approved`)).toEqual([]);
-    const lateDay = pakistanDay(new Date(late.deadline));
+    const lateDay = companyDay(new Date(late.deadline)); // the due filter counts company days
     expect(await ids(`scope=team&assignee=${DEV3}&dueFrom=${lateDay}&dueTo=${lateDay}`)).toEqual([late.id]);
-    const earlyDay = pakistanDay(new Date(early.deadline));
+    const earlyDay = companyDay(new Date(early.deadline));
     expect(await ids(`scope=team&assignee=${DEV3}&dueFrom=${earlyDay}&dueTo=${earlyDay}`)).toEqual([early.id]);
     await t.as(CTO).get(`${API}/tasks?scope=nonsense`).expect(400);
   });
