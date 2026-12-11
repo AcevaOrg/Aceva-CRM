@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
-import { addDays, monthOf, pkDate, pkInstant } from '../src/common/pakistan-time';
+import { addDays, companyDay, monthOf, pkInstant } from '../src/common/pakistan-time';
 import { SALES_NIGHTLY_JOB } from '../src/sales/lead-archive.service';
 import { SALES_DAILY_REPORT_JOB, SalesDailyReportService } from '../src/sales/sales-daily-report.service';
 import { WorkCalendarService } from '../src/attendance/work-calendar.service';
@@ -60,7 +60,7 @@ beforeAll(async () => {
   t = await createTestApp();
   await t.signInAll();
   prisma = createTestPrisma();
-  today = pkDate(t.clock.now());
+  today = companyDay(t.clock.now()); // the server's day: until 2:00 AM, still the evening's date
   month = monthOf(today);
   for (const e of await prisma.employee.findMany({ select: { id: true, empId: true } })) ids[e.empId] = e.id;
 }, 180000);

@@ -8,7 +8,7 @@ import {
   type IntegrationTool,
 } from '@aceva/contracts';
 import { Clock } from '../common/clock';
-import { pkDate } from '../common/pakistan-time';
+import { companyDay } from '../common/pakistan-time';
 import type { Prisma } from '../generated/prisma/client';
 import { NotificationService } from '../notifications/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -171,7 +171,7 @@ export class IntegrationAlertsService {
 
   async evaluateBounces(): Promise<void> {
     const { bounceLimitPct } = await this.settings.value<IntegrationSettings>(INTEGRATION_SETTINGS);
-    const counts = await mailboxCounts(this.prisma, pkDate(this.clock.now()));
+    const counts = await mailboxCounts(this.prisma, companyDay(this.clock.now()));
     const paused = new Set((await this.prisma.integrationMailbox.findMany({ where: { removedAt: null, paused: true }, select: { address: true } })).map((m) => m.address));
     const over: Array<{ subject: string; sent: number; bounces: number }> = [];
     for (const [address, c] of counts) {

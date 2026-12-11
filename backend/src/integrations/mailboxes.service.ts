@@ -15,7 +15,7 @@ import type { RequestInfo } from '../access/decorators';
 import { CryptoService } from '../auth/crypto.service';
 import { StepUpService } from '../auth/step-up.service';
 import { Clock } from '../common/clock';
-import { pkDate } from '../common/pakistan-time';
+import { companyDay } from '../common/pakistan-time';
 import type { IntegrationMailbox } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { conflict, notFound } from '../sales/sales-errors';
@@ -55,7 +55,7 @@ export class MailboxesService {
   /** GET /integrations/mailboxes: the mailboxes, their domains and the bounce rates. */
   async overview(): Promise<MailboxesView> {
     const { bounceLimitPct } = await this.settings.value<IntegrationSettings>(INTEGRATION_SETTINGS);
-    const counts = await mailboxCounts(this.prisma, pkDate(this.clock.now()));
+    const counts = await mailboxCounts(this.prisma, companyDay(this.clock.now()));
     const rows = await this.prisma.integrationMailbox.findMany({ where: { removedAt: null }, orderBy: { address: 'asc' } });
     return {
       connection: await this.connections.view('mailboxes'),
@@ -183,7 +183,7 @@ export class MailboxesService {
   private async viewOf(id: string): Promise<MailboxView> {
     const { bounceLimitPct } = await this.settings.value<IntegrationSettings>(INTEGRATION_SETTINGS);
     const row = await this.prisma.integrationMailbox.findUniqueOrThrow({ where: { id } });
-    return (await this.views([row], bounceLimitPct, await mailboxCounts(this.prisma, pkDate(this.clock.now()))))[0];
+    return (await this.views([row], bounceLimitPct, await mailboxCounts(this.prisma, companyDay(this.clock.now()))))[0];
   }
 
   private async views(rows: IntegrationMailbox[], limitPct: number, counts: Awaited<ReturnType<typeof mailboxCounts>>): Promise<MailboxView[]> {

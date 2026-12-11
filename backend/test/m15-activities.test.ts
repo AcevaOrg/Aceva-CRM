@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
-import { addDays, dbDate, pkDate } from '../src/common/pakistan-time';
+import { addDays, companyDay, dbDate, pkDate } from '../src/common/pakistan-time';
 import { FollowUpRemindersService } from '../src/sales/follow-up-reminders.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
@@ -45,7 +45,7 @@ beforeAll(async () => {
   t = await createTestApp();
   await t.signInAll();
   prisma = createTestPrisma();
-  today = pkDate(t.clock.now());
+  today = companyDay(t.clock.now()); // the server's day: until 2:00 AM, still the evening's date
   for (const e of await prisma.employee.findMany({ select: { id: true, empId: true } })) ids[e.empId] = e.id;
   const mk = async (who: string, name: string, site: string) =>
     (await as(who).post(`${API}/sales/leads`).send({ source: 'linkedin', fullName: name, email: `${name.split(' ')[0].toLowerCase()}@${site}`, company: { name: site, website: site } }).expect(201)).body.id as string;
