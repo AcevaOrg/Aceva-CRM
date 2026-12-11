@@ -75,7 +75,7 @@ const soft = (value: unknown, message?: string) => expect.soft(value, message);
 // ------------------------------------------------------------------------------------------------------------- the made dump (only without the real programs)
 
 class MadeDump implements DumpSource {
-  readonly payload = randomBytes(50_000);
+  readonly payload = randomBytes(200_000); // big enough to show as more than 0.0 MB, as a real dump does
   start(): PgDumpRun {
     const stream = new PassThrough();
     const done = new Promise<{ exitCode: 0; stderr: string; durationMs: number }>((resolveDone) => {

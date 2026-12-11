@@ -671,7 +671,8 @@ describe('the migration file', () => {
     expect(folders).toContain('20261218110000_m11_spreadsheet');
     expect(folders.indexOf('20261218100000_m10_statements')).toBeLessThan(folders.indexOf('20261218110000_m11_spreadsheet'));
     expect(folders.filter((f) => f.includes('m11'))).toEqual(['20261218110000_m11_spreadsheet']);
-    expect(folders.filter((f) => f > '20261218110000_m11_spreadsheet').every((f) => f.includes('m12'))).toBe(true);
+    // no Module 12 migration sorts before this one; later changes to the app may be added after it under any name
+    expect(folders.filter((f) => /^\d+_m12_/.test(f) && f < '20261218110000_m11_spreadsheet')).toEqual([]);
   });
 
   it('is additive: it creates things and never drops, deletes or updates anything that exists', () => {
