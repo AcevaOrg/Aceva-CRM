@@ -1,9 +1,35 @@
+import { statSync } from 'node:fs';
 import { z } from 'zod';
 import { parseIpRanges } from '../activity/rules/ip-ranges';
+import { DEFAULT_SSH_PORT, offsiteSettingsProblems } from '../backup/offsite/offsite-config';
 
 const bool = z
   .enum(['true', 'false'])
   .transform((v) => v === 'true');
+
+/** A blank line in .env ("BACKUP_ENCRYPTION_KEY=") means "not set". */
+const blankIsUnset = (value: unknown): unknown => (typeof value === 'string' && value.trim() === '' ? undefined : value);
+
+/** 32 random bytes, base64 encoded (the format of DATA_ENCRYPTION_KEY). */
+const isKey32 = (value: string): boolean => Buffer.from(value, 'base64').length === 32;
+
+/** True for an existing ordinary file. */
+function isRegularFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The database name inside a postgresql:// address ("" when there is none). */
+function databaseName(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url).pathname.replace(/^\//, ''));
+  } catch {
+    return '';
+  }
+}
 
 /**
  * Environment variables the API needs. Checked once at start-up: if something is
@@ -148,7 +174,62 @@ export const envSchema = z.object({
   SLOW_REQUEST_MS: z.coerce.number().int().min(0).max(600_000).default(1000),
   /** Monitoring: a database statement that takes this many milliseconds or more is logged (SQL text only, no values). 0 = off. */
   SLOW_QUERY_MS: z.coerce.number().int().min(0).max(600_000).default(500),
+
+  /**
+   * Module 12: encrypted backups. Off by default, so a development computer and the automated tests never write a backup.
+   * There is no separate switch for the scheduled jobs: like the monthly scorecards, the audit chain check, the nightly
+   * backup and the daily summary are armed only when OUTBOX_DISPATCH_INTERVAL_MS is above 0.
+   */
+  BACKUP_ENABLED: bool.default(false),
+  /** Where the encrypted copies go. Only "local" (a folder) exists; an off-site target is a deployment step. */
+  BACKUP_TARGET: z.enum(['local']).default('local'),
+  /** The backup folder. Use a drive other than the one that holds the database (for example D:/aceva-backups). */
+  BACKUP_LOCAL_DIR: z.string().min(1).default('./.local-backups'),
+  /**
+   * 32 random bytes, base64 encoded. Encrypts every backup file. REQUIRED when BACKUP_ENABLED=true and it must differ
+   * from DATA_ENCRYPTION_KEY, so one leaked key never opens both the database fields and the backups. Create one with:
+   *   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   */
+  BACKUP_ENCRYPTION_KEY: z.preprocess(blankIsUnset, z.string().refine(isKey32, 'BACKUP_ENCRYPTION_KEY must be 32 bytes, base64 encoded').optional()),
+  /** Names the backup key, written into every encrypted file so the key can be rotated later. */
+  BACKUP_ENCRYPTION_KEY_ID: z.preprocess(blankIsUnset, z.string().regex(/^[A-Za-z0-9._-]{1,32}$/, 'BACKUP_ENCRYPTION_KEY_ID may use letters, digits, dot, dash and underscore only').default('b1')),
+  /** The PostgreSQL tools the backup and the restore test run. On Windows, the full path of the PostgreSQL 17 bin folder. */
+  BACKUP_PG_DUMP_PATH: z.preprocess(blankIsUnset, z.string().min(1).default('pg_dump')),
+  BACKUP_PG_RESTORE_PATH: z.preprocess(blankIsUnset, z.string().min(1).default('pg_restore')),
+  /**
+   * Optional scratch database for the full restore test. Refused unless its name contains "restore_test", so it can
+   * never point at the real or the test database.
+   */
+  BACKUP_RESTORE_TEST_DATABASE_URL: z.preprocess(
+    blankIsUnset,
+    z
+      .string()
+      .refine((v) => /^postgres(ql)?:\/\//.test(v), 'BACKUP_RESTORE_TEST_DATABASE_URL must start with postgresql://')
+      .refine((v) => databaseName(v).includes('restore_test'), 'BACKUP_RESTORE_TEST_DATABASE_URL must name a database that contains "restore_test"')
+      .optional(),
+  ),
+
+  /**
+   * Module 12: the OFF-SITE copy, a second copy of every backup on the owner's own server over SSH (docs/VPS-BACKUP-SETUP.md).
+   * Off unless HOST, USER, PATH, KEY_FILE and KNOWN_HOSTS_FILE are all set (a partly filled or invalid set stops start-up). The values
+   * are checked by strict patterns in `backup/offsite/offsite-config.ts`: they reach the command line of ssh and the other server.
+   */
+  BACKUP_OFFSITE_SSH_HOST: z.preprocess(blankIsUnset, z.string().optional()),
+  BACKUP_OFFSITE_SSH_PORT: z.preprocess(blankIsUnset, z.coerce.number().int().min(1, 'BACKUP_OFFSITE_SSH_PORT must be a port number from 1 to 65535').max(65535, 'BACKUP_OFFSITE_SSH_PORT must be a port number from 1 to 65535').default(DEFAULT_SSH_PORT)),
+  BACKUP_OFFSITE_SSH_USER: z.preprocess(blankIsUnset, z.string().optional()),
+  /** The folder on the second server, for example /srv/aceva-backups. */
+  BACKUP_OFFSITE_SSH_PATH: z.preprocess(blankIsUnset, z.string().optional()),
+  /** The private key made for this purpose (no passphrase; readable by the account that runs the server only). */
+  BACKUP_OFFSITE_SSH_KEY_FILE: z.preprocess(blankIsUnset, z.string().optional()),
+  /** The file that pins the second server's host key. */
+  BACKUP_OFFSITE_SSH_KNOWN_HOSTS_FILE: z.preprocess(blankIsUnset, z.string().optional()),
+  /** Optional full paths of the ssh and scp programs (by default the OpenSSH client of the system). */
+  BACKUP_OFFSITE_SSH_BIN: z.preprocess(blankIsUnset, z.string().optional()),
+  BACKUP_OFFSITE_SCP_BIN: z.preprocess(blankIsUnset, z.string().optional()),
 }).superRefine((env, ctx) => {
+  for (const problem of offsiteSettingsProblems(env, isRegularFile)) {
+    ctx.addIssue({ code: 'custom', path: [problem.name], message: problem.message });
+  }
   if (env.NODE_ENV === 'production' && env.COOKIE_SECURE === false) {
     ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'The session cookie must be Secure in production' });
   }
@@ -163,6 +244,13 @@ export const envSchema = z.object({
     if (previous.has(env.SALES_DNC_HMAC_KEY_ID)) throw new Error(`The key id ${env.SALES_DNC_HMAC_KEY_ID} is both current and previous`);
   } catch (error) {
     ctx.addIssue({ code: 'custom', path: ['SALES_DNC_HMAC_PREVIOUS_KEYS'], message: (error as Error).message });
+  }
+  if (env.BACKUP_ENABLED) {
+    if (!env.BACKUP_ENCRYPTION_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['BACKUP_ENCRYPTION_KEY'], message: 'BACKUP_ENCRYPTION_KEY is required when BACKUP_ENABLED=true' });
+    } else if (typeof env.DATA_ENCRYPTION_KEY === 'string' && Buffer.from(env.BACKUP_ENCRYPTION_KEY, 'base64').equals(Buffer.from(env.DATA_ENCRYPTION_KEY, 'base64'))) {
+      ctx.addIssue({ code: 'custom', path: ['BACKUP_ENCRYPTION_KEY'], message: 'BACKUP_ENCRYPTION_KEY must differ from DATA_ENCRYPTION_KEY' });
+    }
   }
   try {
     parseIpRanges(env.GEOIP_RANGES);

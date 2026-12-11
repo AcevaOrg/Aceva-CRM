@@ -15,8 +15,8 @@ import { resetTestDatabase } from './helpers/reset-db';
 /**
  * Module 4: active and idle time, the screens built on it, who sees them, and the nightly summary (plan section 8).
  *
- * The demo people sign in at the real time. WORKER's 20 minutes of work are played BEFORE that moment (the clock is set
- * back 20 minutes and moves forward one minute per heartbeat), so nobody's session gets near the 30-minute idle limit.
+ * The demo people sign in at midday, Pakistan time. WORKER's 20 minutes of work are played BEFORE that moment (the clock is
+ * set back 20 minutes and moves forward one minute per heartbeat), so nobody's session gets near the 30-minute idle limit.
  * Nothing requests anything as WORKER afterwards (that would move its "last active" time); the managers look at it.
  * The tests that let sessions time out run last.
  */
@@ -80,6 +80,12 @@ beforeAll(async () => {
   WORKER = (await createEmployee(prisma, { name: 'Test Worker', reportsToEmpId: CTO })).empId;
   NIGHT = (await createEmployee(prisma, { name: 'Test Nightshift', reportsToEmpId: CTO })).empId;
   await seedDevPasswords(prisma, TEST_PASSWORD);
+  // Start at midday in Pakistan, whatever the real time: everyone is signed out at 2 AM, so a run just after that would
+  // play WORKER's 20 minutes of work (below) across it.
+  const midday = new Date(t.clock.now());
+  midday.setUTCHours(7, 0, 0, 0);
+  if (midday.getTime() <= t.clock.now().getTime()) midday.setUTCDate(midday.getUTCDate() + 1);
+  t.clock.set(midday); // set BEFORE anybody signs in
   await t.signInAll();
   recorder = t.app.get(ActivityRecorder);
   dispatcher = t.app.get(OutboxDispatcher);
@@ -90,7 +96,7 @@ beforeAll(async () => {
   worker = await t.signIn(WORKER);
   const start = t.clock.now();
   await workTwentyMinutes(worker, () => worker.post('/api/v1/activity/screen').send({ screen: 'Tasks', path: '/tasks' }).expect(200));
-  // the clock is back at about the real time now (within a minute)
+  // the clock is back at about midday now (within a minute)
   workedDays = [...new Set([pakistanDay(start), pakistanDay(t.clock.now())])];
   await settle();
 }, 120000);

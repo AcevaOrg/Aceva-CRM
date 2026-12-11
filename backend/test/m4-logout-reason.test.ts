@@ -141,6 +141,23 @@ describe('M4 an idle claim that is not true is recorded as a clicked logout', ()
     expect((await sessionOf(me)).revokedReason).toBe('idle_timeout');
     expect(howOf(await logoutRecord(me))).toBe('timed_out');
   }, 60000);
+
+  it("the top bar reading today's check-in every minute (GET /attendance/today) does not keep it alive either: the idle claim is believed and recorded as timed out", async () => {
+    const me = await t.signIn(SALES2);
+    const signedInAt = (await sessionOf(me)).lastActiveAt.getTime();
+    for (let minute = 0; minute < 29; minute++) {
+      t.clock.advance(MINUTE);
+      await beat(me, false);
+      await me.get('/api/v1/attendance/today').expect(200); // the check-in pill, with the tab open and nobody using it
+    }
+    expect((await sessionOf(me)).lastActiveAt.getTime()).toBe(signedInAt);
+    t.clock.advance(30_000);
+    await me.post('/api/v1/auth/logout').send({ reason: 'idle_timeout' }).expect(200);
+    expect((await sessionOf(me)).revokedReason).toBe('idle_timeout');
+    const record = await logoutRecord(me);
+    expect(record.description).toMatch(/^Timed out after /);
+    expect(howOf(record)).toBe('timed_out');
+  }, 90000);
 });
 
 describe('M4 the plain logout is unchanged, and the body is strict', () => {

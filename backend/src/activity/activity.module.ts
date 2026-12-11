@@ -34,6 +34,6 @@ import { BlockedAttemptFilter } from './blocked-attempt.filter';
     { provide: APP_INTERCEPTOR, useClass: ActionRecorderInterceptor },
     { provide: APP_FILTER, useClass: BlockedAttemptFilter },
   ],
-  exports: [ActivityRecorder, ActivitySummaryHooks],
+  exports: [ActivityRecorder, ActivitySummaryHooks, ActivityService, ActivityAlertsService],
 })
 export class ActivityModule {}

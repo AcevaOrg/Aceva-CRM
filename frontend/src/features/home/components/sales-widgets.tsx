@@ -1,18 +1,42 @@
 "use client";
-/** Home widgets from Sales and CRM (M15). */
-import { SquareKanban } from "lucide-react";
+/**
+ * Home widgets from Sales and CRM (M15).
+ * Live (HOME_LIVE): the home data has only a placeholder for these cards; see LaterModuleSlot. With Module 15 live the module's own
+ * widget is shown, with its own calls.
+ */
+import { SquareKanban, Target } from "lucide-react";
 import { Money } from "@/components/shared/money";
 import { formatMoneyCompact } from "@/lib/format";
+import { MySalesDayWidget as SalesMySalesDayWidget } from "@/features/sales/components/my-sales-day-widget";
 import { usePipelineSummary } from "@/features/sales/hooks";
 import { OPEN_STAGES, STAGE_META } from "@/features/sales/logic";
 import { PHASE2_ENABLED } from "@/lib/nav";
+import { HOME_LIVE } from "../live";
+import { cardFrame, LaterModuleSlot } from "./live-slot";
 import { Widget, WidgetEmpty, WidgetSkeleton } from "./widget";
 
-export { MySalesDayWidget } from "@/features/sales/components/my-sales-day-widget";
+const SALES_DAY_CARD = { title: "Sales day", icon: <Target />, href: "/sales" };
+const PIPELINE_CARD = { title: "Sales pipeline", icon: <SquareKanban />, href: "/sales/pipeline", seal: "confidential" as const };
+
+export function MySalesDayWidget(props: React.ComponentProps<typeof SalesMySalesDayWidget>) {
+  return HOME_LIVE ? (
+    <LaterModuleSlot widgetKey="my_sales_day" moduleNumber={15} frame={cardFrame(SALES_DAY_CARD)} emptyText="Nothing to show for the sales day." moduleWidget={<SalesMySalesDayWidget {...props} />} />
+  ) : (
+    <SalesMySalesDayWidget {...props} />
+  );
+}
 
 export function PipelineWidget() {
-  const q = usePipelineSummary();
   if (!PHASE2_ENABLED) return null;
+  return HOME_LIVE ? (
+    <LaterModuleSlot widgetKey="pipeline" moduleNumber={15} frame={cardFrame(PIPELINE_CARD)} emptyText="The pipeline is empty." moduleWidget={<PipelineFromModule />} />
+  ) : (
+    <PipelineFromModule />
+  );
+}
+
+function PipelineFromModule() {
+  const q = usePipelineSummary();
   const s = q.data;
   // Live mode: totals per original currency (never converted); the bars then compare the number of deals, not values.
   const live = !!s?.totals;
@@ -20,7 +44,7 @@ export function PipelineWidget() {
   const max = Math.max(1, ...(s?.stages.filter((x) => OPEN_STAGES.includes(x.stage)).map(barOf) ?? [1]));
   const perCurrency = (totals: { amount: string; currency: "USD" | "PKR" }[]) => totals.map((t) => formatMoneyCompact(t)).join(" · ") || "0";
   return (
-    <Widget title="Sales pipeline" icon={<SquareKanban />} href="/sales/pipeline" seal="confidential">
+    <Widget {...PIPELINE_CARD}>
       {q.isPending ? (
         <WidgetSkeleton rows={4} />
       ) : !s ? (

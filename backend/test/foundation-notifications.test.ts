@@ -6,6 +6,7 @@ import { OutboxService } from '../src/events/outbox.service';
 import { MAX_EMAIL_ATTEMPTS, NotificationDeliveryService, SENDING_STALE_MS } from '../src/notifications/notification-delivery.service';
 import { NOTIFICATIONS_CONSUMER } from '../src/notifications/notification-events.consumer';
 import { createTestApp, type SignedIn, type TestApp } from './helpers/app';
+import { mailEveryKind } from './helpers/notifications';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
 
@@ -39,6 +40,7 @@ async function leaveRequested(requestNumber: string, from = DEV1, approver = DIR
 
 beforeAll(async () => {
   t = await createTestApp();
+  mailEveryKind(t);
   await t.signInAll();
   CEO = OWNER; // final company structure (main): the CEO, Founder and Owner are one person, ACV-0001
   prisma = createTestPrisma();

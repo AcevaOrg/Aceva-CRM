@@ -23,6 +23,7 @@ import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
+import { escapeHtml } from '../common/text-safety';
 import { ENV } from '../config/config.module';
 import { twoFactorOn, type Env } from '../config/env';
 import { OutboxService } from '../events/outbox.service';
@@ -45,6 +46,8 @@ import { TotpService } from './totp.service';
  */
 export const MAX_FAILED_PASSWORDS = 5;
 export const RESET_LINK_MINUTES = 15;
+/** The link in the welcome email. Longer than a reset link: a new person may not open their mail for a few days. */
+export const WELCOME_LINK_DAYS = 7;
 const RESET_REQUESTS_PER_HOUR = 3;
 /** Wrong authenticator codes (or "confirm again" answers) per person in 15 minutes; after that no code is checked. */
 export const MAX_WRONG_CODES = 5;
@@ -375,8 +378,9 @@ export class AuthService {
       this.state.get(actor.id),
       this.prisma.totpSecret.findUnique({ where: { employeeId: actor.id }, select: { confirmedAt: true } }),
     ]);
-    const confirmedAt = twoFactorOn(this.env) ? row?.confirmedAt : undefined;
-    return { required: !!state?.twoFactorRequired, enabled: !!confirmedAt, enabledAt: confirmedAt?.toISOString() };
+    const available = twoFactorOn(this.env);
+    const confirmedAt = available ? row?.confirmedAt : undefined;
+    return { required: !!state?.twoFactorRequired, enabled: !!confirmedAt, enabledAt: confirmedAt?.toISOString(), available };
   }
 
   /**
@@ -536,12 +540,29 @@ export class AuthService {
     return temporary;
   }
 
+  /**
+   * The one-time link of the welcome email: the new person chooses their own password with it, so no password is ever sent.
+   * It works once, for WELCOME_LINK_DAYS days, and older links of this person stop working. Only the hash is stored.
+   * The page it opens (`welcome=1`) also shows the tracking policy.
+   */
+  async createWelcomeLink(employeeId: string, actorId: string): Promise<string> {
+    const now = this.clock.now();
+    const token = this.crypto.randomToken(32);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.updateMany({ where: { employeeId, usedAt: null }, data: { usedAt: now } });
+      await tx.passwordResetToken.create({
+        data: { employeeId, tokenHash: this.crypto.sha256(token), expiresAt: new Date(now.getTime() + WELCOME_LINK_DAYS * 86_400_000), createdAt: now, createdBy: actorId },
+      });
+    });
+    return `${this.env.APP_URL}/reset-password?token=${encodeURIComponent(token)}&welcome=1`;
+  }
+
   /** Sends a one-time reset link to the email on the account (company or personal). Always answers the same way. */
   async forgotPassword(dto: ForgotPasswordRequest, client: RequestInfo): Promise<void> {
     const now = this.clock.now();
     const employee = await this.prisma.employee.findUnique({
       where: { empId: dto.empId },
-      select: { id: true, empId: true, fullName: true, status: true, officialEmail: true, credential: { select: { loginDisabledAt: true } } },
+      select: { id: true, empId: true, fullName: true, status: true, officialEmail: true, credential: { select: { loginDisabledAt: true, mustChangePassword: true } } },
     });
     const email = employee?.officialEmail?.toLowerCase();
     if (!employee || !employee.credential || employee.credential.loginDisabledAt || employee.status === 'left' || !email) {
@@ -559,7 +580,9 @@ export class AuthService {
     });
     await this.audit.record({ actorId: null, action: 'auth.password.reset_requested', targetType: 'employee', targetId: employee.empId, ...client });
 
-    const link = `${this.env.APP_URL}/reset-password?token=${encodeURIComponent(token)}`;
+    // Someone who never chose a password (say the welcome link ran out) gets the welcome screen, with the tracking policy.
+    const welcome = employee.credential.mustChangePassword ? '&welcome=1' : '';
+    const link = `${this.env.APP_URL}/reset-password?token=${encodeURIComponent(token)}${welcome}`;
     try {
       await this.mailer.send({
         to: email,
@@ -868,8 +891,4 @@ export class AuthService {
     ];
     return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
   }
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }

@@ -14,6 +14,8 @@ import type { RequestInfo } from '../access/decorators';
 import { Clock } from '../common/clock';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificationPrefsService } from './notification-prefs.service';
+import { emailDecision, type SentElsewhere } from './rules/notification-rules';
 
 export interface NewNotification {
   recipientId: string;
@@ -25,6 +27,13 @@ export interface NewNotification {
   /** Unique per recipient: the same key never creates a second notification (or a second email). */
   dedupeKey: string;
   sourceEventId?: string | null;
+  /** An older mailer sends the email of this notice itself: the notice is made, its email is not queued here. */
+  sentElsewhere?: SentElsewhere;
+  /**
+   * A routine notice of Modules 1 to 12: for a manager with the daily summary on, its email waits for the summary. Leave it out for
+   * everything that is mailed at once (approvals and security alerts are always mailed at once, whatever is passed).
+   */
+  mayWait?: boolean;
 }
 
 const LIST_LIMIT = 100;
@@ -33,7 +42,8 @@ const LIST_LIMIT = 100;
  * The notification core (minimal Module 12, Cycle 3 foundation). `create` is called inside a module's transaction
  * (usually an outbox reader): the notification and its email delivery row are written together, at most once per
  * recipient and dedupe key. The email itself is sent later by NotificationDeliveryService.
- * Approvals and security alerts (ESSENTIAL_NOTIFICATION_TYPES) are always emailed, whatever the person's choices.
+ * An employee is emailed only the EMPLOYEE_EMAIL_TYPES. To a manager, approvals and security alerts
+ * (ESSENTIAL_NOTIFICATION_TYPES) are always emailed, whatever their choices.
  */
 @Injectable()
 export class NotificationService {
@@ -41,6 +51,7 @@ export class NotificationService {
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
     private readonly audit: AuditService,
+    private readonly emailChoices: NotificationPrefsService,
   ) {}
 
   /** Returns false when it already existed (a retry) or the recipient has left. */
@@ -56,12 +67,21 @@ export class NotificationService {
       RETURNING id`;
     const id = rows[0]?.id;
     if (!id) return false;
-    const prefs = essential ? null : await tx.notificationPreference.findUnique({ where: { employeeId: n.recipientId }, select: { emailOff: true } });
+    const appOnly = await this.emailChoices.staysInApp(n.recipientId, n.type, tx);
+    const prefs = essential || appOnly ? null : await tx.notificationPreference.findUnique({ where: { employeeId: n.recipientId }, select: { emailOff: true } });
     const turnedOff = !essential && !!prefs?.emailOff.includes(n.type);
+    // Asked only when it can matter: a notice that may wait, is not essential and would otherwise be mailed.
+    const summaryReader = !appOnly && !essential && !turnedOff && !!n.mayWait && (await this.emailChoices.summaryReaderIds([n.recipientId], tx)).has(n.recipientId);
+    const email = emailDecision({ appOnly, essential, turnedOff, mayWait: !!n.mayWait, summaryReader, sentElsewhere: n.sentElsewhere });
     await tx.notificationDelivery.create({
-      data: { notificationId: id, channel: 'email', status: turnedOff ? 'skipped' : 'pending', note: turnedOff ? 'turned_off' : null, nextAttemptAt: now },
+      data: { notificationId: id, channel: 'email', status: email.status, note: email.note, nextAttemptAt: now },
     });
     return true;
+  }
+
+  /** GET /notifications/unread-count: how many of the caller's own notices are unread. */
+  unreadCount(actor: Actor): Promise<number> {
+    return this.prisma.notification.count({ where: { recipientId: actor.id, readAt: null } });
   }
 
   /** GET /notifications: the caller's own, newest first. */

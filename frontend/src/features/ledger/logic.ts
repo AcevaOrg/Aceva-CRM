@@ -205,6 +205,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   opening: "Opening balance",
   payroll_payment: "Salary payment",
   advance: "Salary advance",
+  daily_expense: "Daily expenses",
 };
 
 export const STATUS_LABEL: Record<string, string> = {

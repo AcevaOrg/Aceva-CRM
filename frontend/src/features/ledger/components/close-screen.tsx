@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import { DEMO_ONLY_PARTS } from "@/lib/api/http";
+import { serverPartOn } from "@/lib/api/http";
 import { toast } from "sonner";
 import { Check, CircleDashed, Lock, LockOpen, Repeat, RotateCcw, ShieldCheck, StickyNote, X } from "lucide-react";
 import { PageHeader, SectionTitle } from "@/components/layout/page-header";
@@ -122,6 +122,7 @@ function OpenPeriod({ period }: { period: FinancePeriod }) {
                 </span>
                 {!c.done && c.key === "entries_posted" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href={`/finance/ledger?month=${period.month}`}>Open entries</Link>}
                 {!c.done && c.key === "bank_reconciled" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href={`/finance/banking?tab=reconcile&month=${period.month}`}>Reconcile</Link>}
+                {!c.done && c.key === "daily_expenses" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href={`/finance/bills/daily?month=${period.month}`}>Daily expenses</Link>}
                 {!c.done && c.key === "payroll_posted" && <Link className="shrink-0 text-[12.5px] font-medium text-primary hover:underline" href="/payroll">Payroll</Link>}
                 {!c.done && c.key === "usd_revalued" && viewer?.can("finance.entry_create") && (
                   <Button size="sm" variant="outline" onClick={() => setReval(true)}>
@@ -351,7 +352,7 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
                   )}
                 </TD>
                 <TD className="text-right">
-                  {DEMO_ONLY_PARTS ? (
+                  {serverPartOn(["m10"]) ? (
                     <Link className="text-[12.5px] font-medium text-primary hover:underline" href={`/finance/statements?type=balance-sheet&from=${p.month}-01&to=${p.month}-${String(last).padStart(2, "0")}`}>
                       Snapshot
                     </Link>

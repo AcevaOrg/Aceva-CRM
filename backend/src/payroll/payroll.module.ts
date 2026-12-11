@@ -18,5 +18,6 @@ import { TaxSlabsService } from './tax-slabs.service';
   imports: [OrgModule, PeopleModule, AttendanceModule, FinanceModule],
   controllers: [PayrollController, PayslipsController, TaxSlabsController],
   providers: [PayrollRunsService, AdvancesService, PayslipsService, TaxSlabsService, FinalSettlementService],
+  exports: [PayrollRunsService],
 })
 export class PayrollModule {}

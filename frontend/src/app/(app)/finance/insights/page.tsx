@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Insights" };
 
 export default function InsightsPage() {
   return (
-    <DemoOnlyGate title="Insights">
+    <DemoOnlyGate title="Insights" needs={["m11"]}>
       <InsightsScreen />
     </DemoOnlyGate>
   );

@@ -70,7 +70,7 @@ export function HireRequestsPanel() {
                   onClick={async () => {
                     try {
                       const res = await decide.mutateAsync({ id: r.id, action: "approve" });
-                      toast.success(`${res.empId} created`, { description: res.welcomeEmailSent === false ? "The welcome email could not be sent; use Send it again on the profile." : "A welcome email with a temporary password was sent." });
+                      toast.success(`${res.empId} created`, { description: res.welcomeEmailSent === false ? "The welcome email could not be sent; use Send it again on the profile." : "A welcome email with a link to set a password was sent." });
                     } catch (e) {
                       toast.error(e instanceof Error ? e.message : "Couldn't approve.");
                     }

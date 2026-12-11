@@ -69,7 +69,7 @@ activity record (activity belongs to a person); Module 2's `login_attempts` keep
 
 | Event | Intended consumer | Payload |
 |---|---|---|
-| `employee.offboarded` | M15 sales (`sales-offboarding`, consumed now: Module 15.5); M16 tool links (`integrations-offboarding`, consumed now: closes the leaver's tool-user links); M8, M12 (no consumer yet) | `empId`, `lastWorkingDay`, `managerEmpId` |
+| `employee.offboarded` | M15 sales (`sales-offboarding`, consumed now: Module 15.5); M16 tool links (`integrations-offboarding`, consumed now: closes the leaver's tool-user links); M8 (no consumer yet; Module 12 makes no notice for it) | `empId`, `lastWorkingDay`, `managerEmpId` |
 | `task.transfer.requested` | M5 task management (`tasks.handover`, consumed now) | `fromEmpId`, `toEmpId`, `reason: "employee_left"` |
 | `payroll.final_settlement.requested` | M8 payroll (no consumer yet) | `empId`, `lastWorkingDay` |
 
@@ -255,7 +255,9 @@ an employee's last working day is processed (see `backend/src/people/offboarding
   it takes the rows with `FOR UPDATE SKIP LOCKED` at every payroll calculation and every 60 seconds, inserts one
   `final_settlements` row per leaver (`ON CONFLICT DO NOTHING`, so an event is never handled twice) and marks the event
   processed. The leaver's line in the run for the month of their last working day is flagged for review (decision D11).
-- `employee.offboarded` and `task.transfer.requested` still wait for Module 5 (Tasks) and Module 12.
+- `employee.offboarded` is read by the readers of Modules 15 and 16 (`sales-offboarding`, `integrations-offboarding`; see
+  the Module 3 table above); the dispatcher has no consumer for it. `task.transfer.requested` is consumed by Module 5
+  (`tasks.handover`).
 
 ## Modules 7, 8 and 9, version 1
 
@@ -274,7 +276,9 @@ None of these carry an amount, a salary, a bank number or an employee UUID: peop
 
 Since the Cycle 3 foundation the notification core reads `leave.requested`, `leave.decided`, `attendance.correction.decided`,
 `payroll.run.ready`, `payslip.issued` and `finance.period.reopened` (reader `notifications`) and turns them into in-app
-notifications and emails (this supersedes D16). See docs/CYCLE3-FOUNDATION.md.
+notifications and emails (this supersedes D16). See docs/CYCLE3-FOUNDATION.md. Module 12 adds a second reader of notices,
+`m12-notifications`, for other events ("Module 12: consumers, jobs and notices" below). No event type is read by both, so
+nobody is told twice. `payroll.run.approved` and `ledger.entry.posted` make no notice.
 The schemas are in `packages/contracts/src/events.ts`; `OutboxService.emit` refuses a payload that does not match.
 
 ## Cycle 3: several readers per event
@@ -287,6 +291,7 @@ first registered. Details: docs/CYCLE3-FOUNDATION.md.
 | Reader | Reads |
 |---|---|
 | `notifications` | `leave.requested`, `leave.decided`, `attendance.correction.decided`, `payroll.run.ready`, `payslip.issued`, `finance.period.reopened` |
+| `m12-notifications` (M12) | `task.created`, `task.reminder.due`, `task.status_changed`, `task.extension_requested`, `task.extension_decided`, `task.comment_added`, `attendance.correction.requested`, `ledger.entry.submitted`, `finance.period.close_requested`, `scorecard.released`, `scorecard.drafted`, `scorecard.dispute_raised`, `scorecard.dispute_decided`, `activity.alert.raised`, `audit.integrity.checked`, `backup.completed`, `backup.restore_tested` |
 | Final settlements (M8, uses `processed_at`) | `payroll.final_settlement.requested` |
 | `billing` (M13) | `ledger.entry.posted` (an approved invoice entry queues its client email once; a posted payment makes an invoice paid: `billing.invoice.paid` once), `sales.deal.won_confirmed` (one handover per deal: a draft for the exact, unique client, or Finance chooses when several clients share the name) |
 
@@ -307,3 +312,173 @@ first registered. Details: docs/CYCLE3-FOUNDATION.md.
 | `comms.announcement.published` | M14 | An announcement is published. Read by `comms-notifications`: everyone it is for (except its author) gets an `announcement` notification with the title only | `announcementId`, `byEmpId`, `requiresAck` |
 | `comms.meeting.invited` | M14 | People are invited to a meeting, when it is created or later. Read by `comms-notifications` (`meeting_invited`) | `meetingId`, `empIds`, `byEmpId` (never the agenda or notes) |
 | `comms.meeting.cancelled` | M14 | The organizer cancels a meeting. Read by `comms-notifications` (`meeting_cancelled` to everyone invited) | `meetingId`, `byEmpId` (never the reason) |
+
+## Modules 10, 11 and 12, version 1
+
+Added by the shared registry of Modules 10 to 12. None of these carries an amount, a balance or an internal id: people are named
+by Emp-ID, entries by their number, months as `2026-10`, days as `2026-10-31`. `attendance.correction.requested` names the
+request by the person and the day (only one request per person and day can wait at a time). The older Module 7 event
+`attendance.correction.decided` still carries the correction's own id. These payloads are strict: a field that is not listed here
+(an amount, for example) is refused by the schema and the event is not saved.
+
+| Event | Producer | When | Payload | Consumers |
+|---|---|---|---|---|
+| `finance.period.closed` | M9 (`PeriodsService`) | The Director approves a month close; the month's books are final | `month`, `byEmpId` (the approver) | `statements.snapshot` (M10) |
+| `finance.period.close_requested` | M9 (`PeriodsService`) | Finance asks for a month to be closed | `month`, `byEmpId` (who asked) | `m12-notifications` (M12): "approval waiting" for the Director |
+| `ledger.entry.submitted` | M9 (`JournalService`) | An entry is submitted for approval, whatever its source (manual or an automatic posting) | `entryNumber`, `source`, `makerEmpId`, `requiredLevel` (1 or 2: the level that must approve; 1 = the Owner, for an entry the Director made), `ownerNotice` (`capital_or_loan`, `large_amount` or null: the Owner is also told, view only), and only on an entry that the commit of a CSV import submitted, `importRef` (12 hex characters naming that import, not a record id) | `m12-notifications` (M12): one notice per entry, or ONE per import and person when `importRef` is set |
+| `attendance.correction.requested` | M7 (`CorrectionsService`) | A person asks for an attendance correction | `empId`, `date`, `approverEmpId` (always set: the request is refused when nobody is above) | `m12-notifications` (M12): "approval waiting" |
+| `audit.integrity.checked` | M12 (audit chain check, actor `system`) | After every check of the audit hash chain | `ok`, `rows`, `headSeq` (null while nothing is chained), `brokenAtSeq` (the first broken row; null when ok), `reason` (`hash_mismatch`, `prev_hash_mismatch`, `gap`, `truncated`, `anchor_mismatch`; null when ok), and on a failed check `newestBrokenAtSeq` and `brokenRows` (the check goes on past the first break) | `m12-notifications` (failures only: the Owner, the Director and the CTO) |
+| `backup.completed` | M12 (backup job) | A backup run ends | `kind` (`daily`, or `monthly` for the first successful copy of a month), `ok`, `copiesKept` (copies left after pruning) | `m12-notifications` (failures only) |
+| `backup.restore_tested` | M12 | A restore test is recorded, by hand or by the monthly automatic check | `ok`, `byEmpId` (null for the automatic check) | `m12-notifications` (failures only) |
+
+A change to one of these payloads is a new version, never an edit of version 1. The schemas are in
+`packages/contracts/src/events.ts`. The names `m12-notifications` (the reader that makes Module 12's notices) and
+`statements.snapshot` (M10, a consumer of the dispatcher) never change once deployed.
+
+### Module 10: the month-close snapshot
+
+Module 10 adds **no event**. It consumes one: `finance.period.closed` (payload `month`, `byEmpId`), which Module 9 writes in the
+same transaction as the Director's approval of a month close. No amount and no internal id is in it.
+
+| Consumer | Event | What it does |
+|---|---|---|
+| `statements.snapshot` (`backend/src/statements/statement-snapshot.consumer.ts`) | `finance.period.closed` v1 | Stores the month's five statements as one saved version (`statement_snapshots`, insert-only) |
+
+How the consumer works, so it can be checked and repaired:
+
+- It does nothing (and counts as handled) when the month is **not closed now**: the event was late and the month was reopened.
+  The next close takes its own snapshot.
+- The version is the number of `close_approved` events the month has had: close, reopen, close is version 2. A late first event
+  for a month that was closed twice since stores version 2 once, and the second event finds it. Nothing is edited or deleted
+  on a reopen; the old version is kept for the record and the read shows it as superseded.
+- If all five statements of (month, version) are already stored it does nothing. Otherwise it runs ONE transaction (30 seconds,
+  repeatable read, a share lock on the period row so a reopen waits): it builds the five statements for the whole month in PKR
+  with the same code as the live read, stores five rows (source `close`, `created_by` the employee with that Emp-ID, or nobody if
+  the id is unknown) with the finance-year start month and the closing USD rate on or before the last day (none is allowed), and
+  writes one audit row. Two servers at once: the unique key lets one win, the other finds the rows and writes nothing.
+- A failing built-in check does **not** stop the snapshot: it is stored and shown red (`allChecksPass: false` in the audit row).
+- It is idempotent. It throws only for a real failure (the database is down, a statement cannot be built), so the dispatcher
+  retries it with its normal delays (see "Consuming events"). The snapshot appears a few seconds after the close (the dispatcher
+  polls every `OUTBOX_DISPATCH_INTERVAL_MS`, default 5000). Until then the screen shows live figures and the notice "The
+  closed-month snapshot is still being prepared".
+
+| Job (job runner) | Key | When | What it does |
+|---|---|---|---|
+| `statements.snapshot_backfill` | `statements.snapshot_backfill:<month>:<version>` | Scheduled once at start-up, due at once, for every closed month whose current close has no complete snapshot. Armed only while `OUTBOX_DISPATCH_INTERVAL_MS` is above 0 | Stores the missing snapshot (source `backfill`, `created_by` the person who closed the month) and writes the audit row `statements.snapshot_backfilled`. It does nothing if the snapshot is already there or the month is not closed (a late job is harmless) |
+
+The key holds the month and the close version and the job is made with `scheduleOnce`, so it is never made twice for the same
+close and never re-armed after it ran; a month that was repaired, reopened and closed again (version 2) can be repaired again if
+the event of its second close is lost. A fresh or production database has no such month, so the job normally does nothing.
+
+### Module 11: the spreadsheet and the graphs
+
+Module 11 adds **no event, no consumer and no scheduled job**. A correcting draft, an imported draft or a submitted draft fires the
+events that Module 9 already has (`ledger.entry.submitted` when it is submitted, `ledger.entry.posted` when the Director approves it);
+saving a view, importing, correcting and exporting write audit rows only, in the same transaction as the change. None of them carries
+an amount, a line of a file or an internal id of a person.
+
+| Audit action | Written by | Target and details (never a figure of the books, never the data) |
+|---|---|---|
+| `finance.sheet.view_saved` | `POST /sheet/views` | The view; `{ name, shared }` |
+| `finance.sheet.view_updated` | `PATCH /sheet/views/:id` | The view; `{ before: { name, shared }, after: { name, shared }, definitionChanged }` |
+| `finance.sheet.view_deleted` | `DELETE /sheet/views/:id` | The view; `{ name, shared }` |
+| `finance.sheet.imported` | `POST /sheet/import/commit` | `batch:<batchId>`; `{ fileName, sha256, rows, entries, created (entry numbers), createdCount, skipped (references), skippedCount, submit, incomplete? }` |
+| `finance.entry.correction_created` | `POST /journal-entries/:id/correction` | The original entry's number; the reason; `{ reversal, corrected, date, edits: [{ lineNo, field, from, to }], submitted }` |
+| `sheet.exported` | `GET /ledger/rows/export` | `sheet`, `<from>..<to>`; `{ format: "csv", rows, currency, status, filtered, from, to }` |
+
+A draft cell edit is audited by the existing `finance.entry.updated`. The history of the original entry also gets the event
+`correction_created` (a note on the entry's own timeline, not an outbox event). Module 11 consumes nothing.
+
+Audit actions written by Module 10 (the details never hold an amount, a line of a statement or an internal id):
+
+| Action | Written by | Actor | Target | Details |
+|---|---|---|---|---|
+| `statements.snapshot_created` | the consumer | nobody | `statement_snapshot` / `2026-07:v1` | `month`, `version`, `types` (the five), `allChecksPass`, `closedByEmpId` |
+| `statements.snapshot_backfilled` | the repair job | nobody | `statement_snapshot` / `2026-07:v1` | the same |
+| `statements.marked_final` | `POST /statements/:type/mark-final` | the Director | `statement` / `balance-sheet:2026-09-01..2026-10-31` | `sha256`, `checksPassed` (labels), `count` |
+| `statements.exported` | `GET /statements/:type/export`, `GET /reports/:type/export` | the Owner or the Director | `statement` or `report` / `<type>:<from>..<to>` | `format`, `rows`, `currency`, `status` |
+
+### Module 12: consumers, jobs and notices
+
+Module 12 writes three events (`audit.integrity.checked`, `backup.completed`, `backup.restore_tested`, in the table above) and
+reads events of Modules 4, 5, 6, 7, 9 and its own. Its notices live in the notification core (Module 14's tables
+`notifications`, `notification_preferences` and `notification_deliveries`). Code: `backend/src/notifications/`; the mapping table
+is `rules/notification-mappers.ts` (`MAPPING_TABLE`, one test case per row), and every contract event is either mapped or listed
+there with the reason it makes no notice.
+
+| Reader | Handles | Does |
+|---|---|---|
+| `m12-notifications` (`notification-consumers.service.ts`) | every mapped event, version 1 | Writes each notice through the core (`NotificationService.create`) in the same transaction that records the event as read: the notice and its email delivery row together, once per person and dedupe key. It sends nothing: the core's email sender does |
+
+It reads only events written after it was first registered (its first start on a server), and handles without a notice an
+event **older than 48 hours** (`events/event-age.ts`), a payload that breaks its contract and an event that names nobody. Nobody
+is told about their own action and people who have **left** are dropped. Texts are plain text: no amount, salary, score,
+rating, bank detail or internal id; people by name or Emp-ID, entries by number. A notice link is a path inside the app.
+
+**Which events make which notices** (rows R01 to R26 of the first design; the rows R09, R10, R12, R16, R17 and R18 are made by
+the core's reader `notifications`, so Module 12 does not map them). "Email" is who sends the mail:
+
+| Row | Event | Notice (type) | Who is told | Locked on | Email sent by |
+|---|---|---|---|---|---|
+| R01 | `task.created` (work task) | `task_assigned` | the assignee, unless they made it | no | `tasks.mail` |
+| R02, R03 | `task.reminder.due` | `task_due_soon`; `task_overdue` | the people named in the event | no | `tasks.mail` |
+| R05 | `task.status_changed` to submitted | `approval_waiting` | the task reviewer (stand-in aware) | yes | `tasks.mail` |
+| R04 | `task.status_changed` to approved, rework, on hold, cancelled | `task_reviewed` | the assignee | no | `tasks.mail` |
+| R06, R07 | `task.extension_requested`; `task.extension_decided` | `extension_requested`; `extension_answered` | the acting assigner; the person who asked | yes; no | `tasks.mail` |
+| R08 | `task.comment_added` | `message_mention` | the people mentioned | no | `tasks.mail` |
+| R09 (`notifications`) | `leave.requested` | `leave_requested` | the approver in the event | yes | the core |
+| R10 (`notifications`) | `leave.decided` (approved or rejected; a cancellation makes no notice) | `leave_answered` | the employee | no | the core |
+| R11 | `attendance.correction.requested` | `approval_waiting` | the approver | yes | the core |
+| R12 (`notifications`) | `attendance.correction.decided` | `correction_answered` | the employee | no | the core |
+| R13, R14 | `ledger.entry.submitted` | `approval_waiting` | holders of `finance.entry_approve` at the required level, never the maker; and, with `ownerNotice` when the Director must approve, the Owner "for your information, view only". With `importRef`, the dedupe key is the import, so each of them gets one notice for the whole import | yes | the core |
+| R15 | `finance.period.close_requested` | `approval_waiting` | holders of `finance.close_approve` | yes | the core |
+| R16 (`notifications`) | `finance.period.reopened` | `security_alert` | the Owner and the Director, not whoever reopened it | yes | the core |
+| R17 (`notifications`) | `payroll.run.ready` | `payroll_ready` | the holders of `payroll.approve`; the Owner only when the Director prepared the run | yes | the core |
+| R18 (`notifications`) | `payslip.issued` | `payslip_available` | the employee (no amount), also when they approved the run | no | the core |
+| R19, R22 | `scorecard.released`; `scorecard.dispute_decided` | `scorecard_released` | the employee (no score) | no | `performance.mail` |
+| R20 | `scorecard.drafted` | `approval_waiting` | the reviewer, once a month | yes | the monthly scorecard job's own mail (a draft made outside that job gets no mail) |
+| R21 | `scorecard.dispute_raised` | `approval_waiting` | the decider | yes | `performance.mail` |
+| R23 | `activity.alert.raised` | `security_alert` | Director, CTO and Owner, never the person the alert is about | yes | `activity.alert-mail` (Director, CTO); the Owner by the core |
+| R24 | `audit.integrity.checked` with `ok` false | `security_alert` | Owner, Director, CTO, once per distinct break: again when the first or the newest broken row or the number of broken rows changes, never again for an unchanged one (the CTO's link goes to Home: he cannot open the audit log) | yes | the core |
+| R25, R26 | `backup.completed` or `backup.restore_tested` with `ok` false | `security_alert` | CTO and Director | yes | the core |
+
+One notice has **no event**: when the off-site copy of a backup fails, the backup service writes it through the core itself
+(`security_alert`, bell and email, CTO and Director, once per backup, key `backup.offsite_failed:<reference>`).
+
+The other notice types are made by the code of their own modules (billing, chat, meetings and announcements, sales and sales
+tools), or are Module 14's. Hire-request waiting notices are deferred.
+
+**Preferences, the older mailers and the daily summary.** `notification_preferences` holds the types whose email a person switched
+off and the daily-summary switch (on unless the person switched it off; it matters for managers only: whoever holds
+`activity.view_team` or `approval.approve`, in practice the Owner, the Director and the CTO). For a type that is not locked on,
+a person gets the single email now, not at all (switched off) or left to the daily summary. `tasks.mail` and `performance.mail`
+ask this before sending a non-essential mail; their hand-over mails have no type and are always sent. `activity.alert-mail` is
+unchanged. The delivery row of a notice says what happened to its mail: `turned_off`, `daily_summary` (waits), `sent_by:<mailer>`
+(an older mailer sends it), or it is queued for the core's sender. Only the routine notices of **Modules 1 to 12** can wait for
+the summary (tasks, task mentions, scorecards, leave and correction answers, the payslip); approvals, security alerts and the
+notices of billing, chat, meetings, announcements, sales and sales tools are mailed at once. So **managers no longer get single
+routine task, scorecard, leave, correction or payslip mails**.
+
+**Both background switches are needed.** The readers and the core's email sender run only when `BACKGROUND_WORKERS` is on (the
+default, except under `NODE_ENV=test`). The older mailers and every job below run only while `OUTBOX_DISPATCH_INTERVAL_MS` is
+above 0 (the default 5000). A server must keep both: with either off, the mails held for the daily summary do not arrive (with
+the interval at 0 no summary is made and the notices are in the bell only; with the workers off the readers make no notice and
+nothing of the core is sent). With the company switch for notification emails off, mails (the summary too) wait and are sent
+when it is on again.
+
+**Jobs** (the one `JobRunner`; every key is a dedupe key; times are Pakistan time). All timers are armed only while
+`OUTBOX_DISPATCH_INTERVAL_MS` is above 0 (the tests set 0); the backup jobs are armed only while `BACKUP_ENABLED` is also
+`true`. Handlers are registered always.
+
+| Job type | Key | When | Does |
+|---|---|---|---|
+| `audit.chain` | `audit.chain:rolling` (one row, re-armed) | every 60 seconds | Links new audit rows into `audit_chain` (looks at the last two days; the nightly run looks at all). One run at a time (an advisory lock; a second run skips). A lasting failure logs a warning every minute and never shows as `failed` |
+| `audit.chain_check` | `audit.chain_check:<day>` | 01:45 each night; today's runs at once at start-up when 01:45 has passed | Links everything pending, checks the whole chain against the last passed check and the backup copies of the head, stores the check, emits `audit.integrity.checked` |
+| `backup.nightly` | `backup.nightly:<day>` | 02:00; catches up at start-up | One scheduled backup per Pakistan day, then retention. A failed run is recorded and announced, not retried that day |
+| `backup.manual` | `backup.manual:<uuid>` | at once | The run behind `POST /backups/run` |
+| `backup.offsite_retry` | `backup.offsite_retry:<UTC hour>` | once an hour, only while the off-site copy is set up and something is waiting | Sends successful backups of the last 7 days (and the newest) with no checked copy on the second server, and finishes removals there. Stops at once when the server cannot be reached |
+| `backup.restore_test` | `backup.restore_test:<YYYY-MM>`; `backup.restore_test.manual:<uuid>` | 03:00 on the 2nd of each month; at once on request | The automatic check of the newest copy; records it and emits `backup.restore_tested`. When this month's time has already passed, its job is created only once there is a copy to check |
+| `notifications.daily_summary` | `notifications.daily_summary:<day>` | 08:30, Monday to Friday; a missed one is caught up for 6 hours | One notice of type `daily_summary` per manager with the summary on (in the bell; its plain-text mail is sent by the core's sender), counts only: waiting approvals by kind, team overdue and yesterday's absences, the notices left for the summary, open security alerts, audit check and backup status. The Owner's also carries the **audit anchor** (newest chained row number, row count and hash), a copy of the chain head: the mail keeps it outside the database. Nothing to say: no notice. Once per person and day (dedupe key `summary:<Emp-ID>:<day>`) |
+
+**Audit actions of Module 12** are listed in `docs/API.md` ("M12", "Audit actions"). What happened to each notification mail
+is in `notification_deliveries`, not in the audit log.

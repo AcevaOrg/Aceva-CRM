@@ -25,7 +25,7 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { DUTY_LABEL, ROLE_LABEL } from "@/lib/auth/permissions";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatDateTime, formatRelative, formatTime } from "@/lib/dates";
-import { useChangePassword, useEndSession, useLoginHistory, useMySessions, useSetTwoFactor, useTwoFactorStatus } from "../hooks";
+import { useChangePassword, useEndSession, useLoginHistory, useMySessions, useSetTwoFactor, useTwoFactorStatus, useTwoStepOff } from "../hooks";
 import type { LoginHistoryItem, LogoutReason } from "../types";
 import { PasswordFields } from "./password-fields";
 import { DisableTwoFactorDialog, EnableTwoFactorDialog } from "./two-factor-dialogs";
@@ -37,9 +37,10 @@ type Tab = "overview" | "security" | "devices" | "history";
 /** /account: the signed-in part of Module 2 (spec §9.2). */
 export function AccountScreen() {
   const [tab, setTab] = useUrlState<Tab>("tab", "overview");
+  const twoStepOff = useTwoStepOff();
   return (
     <>
-      <PageHeader zone="control" eyebrow="My account" title="My account" description="Your profile, password, two-step login and where you're signed in." seal="own" />
+      <PageHeader zone="control" eyebrow="My account" title="My account" description={twoStepOff ? "Your profile, password and where you're signed in." : "Your profile, password, two-step login and where you're signed in."} seal="own" />
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList>
           <TabsTrigger value="overview"><UserRound /> Overview</TabsTrigger>
@@ -132,6 +133,7 @@ function Security() {
   const viewer = useViewer();
   const change = useChangePassword();
   const twoFactor = useTwoFactorStatus();
+  const twoStepOff = useTwoStepOff();
   const setTwoFactor = useSetTwoFactor();
   const [current, setCurrent] = React.useState("");
   const [next, setNext] = React.useState<string | null>(null);
@@ -179,6 +181,7 @@ function Security() {
         </CardContent>
       </Card>
 
+      {!twoStepOff && (
       <div className="grid content-start gap-6">
         <Card>
           <CardHeader>
@@ -227,6 +230,7 @@ function Security() {
           </CardContent>
         </Card>
       </div>
+      )}
       {dialog === "enable" && <EnableTwoFactorDialog onClose={() => setDialog(null)} onDone={() => qc.invalidateQueries({ queryKey: ["auth"] })} />}
       {dialog === "disable" && <DisableTwoFactorDialog onClose={() => setDialog(null)} onDone={() => qc.invalidateQueries({ queryKey: ["auth"] })} />}
     </div>
@@ -309,6 +313,7 @@ const END_LABEL: Record<LogoutReason, string> = {
 
 function LoginHistory() {
   const query = useLoginHistory();
+  const twoStepOff = useTwoStepOff();
   return (
     <DataTable<LoginHistoryItem>
       rows={query.data}
@@ -319,7 +324,7 @@ function LoginHistory() {
       columns={[
         { key: "at", header: "Signed in", cell: (h) => <span className="tabular">{formatDateTime(h.at)}</span>, sortValue: (h) => h.at },
         { key: "result", header: "Result", cell: (h) => (h.success ? <StatusBadge label="Success" tone="success" /> : <StatusBadge label="Wrong password" tone="danger" />) },
-        { key: "2fa", header: "2FA", cell: (h) => (h.twoFactor ? "Used" : "—"), hideOnMobile: true },
+        ...(twoStepOff ? [] : [{ key: "2fa", header: "2FA", cell: (h: LoginHistoryItem) => (h.twoFactor ? "Used" : "—"), hideOnMobile: true }]),
         { key: "device", header: "Device", cell: (h) => h.device },
         { key: "city", header: "City", cell: (h) => h.city, hideOnMobile: true },
         { key: "ip", header: "Address", cell: (h) => <span className="font-mono text-[12px] text-muted-foreground">{h.ip}</span>, hideOnMobile: true },

@@ -137,6 +137,7 @@ export class CorrectionsService {
     if (pending) throw conflict('correction_pending', 'There is already a pending correction for this day');
     const route = await this.routing.directorRoute(actor.empId, today);
     if (!route.approver) throw badRequest('no_approver', 'There is nobody above you to approve a correction');
+    const approverEmpId = route.approver; // never null from here on (the request is refused above), which the event requires
 
     let id: string;
     try {
@@ -147,6 +148,7 @@ export class CorrectionsService {
             select: { id: true },
           });
           await this.audit.record({ actorId: actor.id, action: 'attendance.correction_requested', targetType: 'attendance_correction', targetId: created.id, reason: dto.reason, details: { date: dto.date, checkIn: dto.checkIn ?? null, checkOut: dto.checkOut ?? null, approver: route.approver }, ...client }, tx);
+          await this.outbox.emit({ type: 'attendance.correction.requested', actor: actor.empId, payload: { empId: actor.empId, date: dto.date, approverEmpId } }, tx);
           return created.id;
         }),
       );

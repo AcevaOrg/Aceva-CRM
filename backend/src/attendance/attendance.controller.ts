@@ -6,7 +6,7 @@ import {
   rejectSchema, workScheduleRequestSchema,
 } from '@aceva/contracts';
 import type { Actor, ScopeTarget } from '../access/access.types';
-import { Authenticated, ClientInfo, CurrentActor, RequestInfo, RequirePermission, Scope, ScopedTarget } from '../access/decorators';
+import { Authenticated, ClientInfo, CountsAsActivityWhen, CurrentActor, RequestInfo, RequirePermission, Scope, ScopedTarget } from '../access/decorators';
 import { createZodDto } from '../common/zod-validation.pipe';
 import { AttendanceSettingsService } from './attendance-settings.service';
 import { AttendanceService } from './attendance.service';
@@ -37,7 +37,9 @@ export class AttendanceController {
 
   @Get('today')
   @RequirePermission('attendance.self')
-  @ApiOperation({ summary: 'My day today: server time, schedule, check-in/out, whether I can check in from this connection' })
+  // The top bar reads this every 60 s on every page: it must never keep an unused session alive (the idle limits would never run out).
+  @CountsAsActivityWhen(() => false)
+  @ApiOperation({ summary: 'My day today: server time, schedule, check-in/out, whether I can check in from this connection. Polled: it does not count as activity' })
   today(@CurrentActor() actor: Actor, @ClientInfo() client: RequestInfo) {
     return this.attendance.todayFor(actor, client);
   }

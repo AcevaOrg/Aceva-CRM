@@ -149,9 +149,6 @@ const SETTINGS: Record<SettingsSectionKey, SettingsValues> = {
     largeExportRows: 500,
     salaryViewsPerHour: 5,
     financeAttempts: 3,
-    syncFailingMinutes: 60,
-    creditsBelow: 1000,
-    bounceRatePct: 3,
   },
   retention: { sessionsYears: 1, actionsYears: 3, financeYears: 10, rawSyncDays: 30, inactiveLeadsMonths: 12, messagesMonths: 24, filesMonths: 36 },
   sales: {

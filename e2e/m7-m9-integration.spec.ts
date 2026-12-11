@@ -94,6 +94,7 @@ test('M8 -> M9: the run screen and the ledger screen show the same balanced sala
 });
 
 test('M9: the Director approves the salary entry whatever its amount (D26), never the preparer, and the employee sees the payslip', async ({ browser, playwright }) => {
+  test.setTimeout(120_000); // two "confirm again" steps, each waiting for a fresh authenticator code
   const fin = await apiAs(playwright, FINANCE);
   const entry = await (await fin.get(`/journal-entries/${entryId}`)).json();
   expect((await fin.post(`/journal-entries/${entryId}/approve`)).status()).toBe(404); // the maker (Finance prepared the run) never approves

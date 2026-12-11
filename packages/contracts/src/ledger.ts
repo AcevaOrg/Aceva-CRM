@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { containsCardNumber } from './card';
 import { empIdSchema } from './events';
 import { currencySchema, daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, positiveMoneySchema, rateSchema } from './shared';
+import { financialStatementRoleSchema, type FinancialStatementRole } from './statements';
 
 /**
  * Module 9 finance ledger: request schemas (validated by the server with createZodDto) and response types, shared with the website.
@@ -17,7 +18,7 @@ export const ledgerDayQuerySchema = z.object({ date: daySchema.optional() });
 export const accountGroupSchema = z.enum(['asset', 'liability', 'equity', 'income', 'expense']);
 export type AccountGroup = z.infer<typeof accountGroupSchema>;
 
-export const journalSourceSchema = z.enum(['manual', 'invoice', 'bill', 'payment', 'transfer', 'payroll', 'payroll_payment', 'advance', 'reversal', 'revaluation', 'opening']);
+export const journalSourceSchema = z.enum(['manual', 'invoice', 'bill', 'payment', 'transfer', 'payroll', 'payroll_payment', 'advance', 'reversal', 'revaluation', 'opening', 'daily_expense']);
 export type JournalSource = z.infer<typeof journalSourceSchema>;
 
 /** Stored statuses plus "reversed" (a posted entry whose reversing entry is posted; shown, never stored). */
@@ -54,6 +55,11 @@ export const createAccountSchema = z
     requiresOwnerApproval: z.boolean().optional(),
     isOci: z.boolean().optional(),
     notes: financeNoteSchema.optional(),
+    /**
+     * Module 10: what the account IS in the financial statements. Missing: income gets `revenue`, expense gets `expense`, a bank
+     * account gets `cash`, anything else stays empty ("not mapped yet"). The server refuses a role that does not fit the group.
+     */
+    statementRole: financialStatementRoleSchema.nullable().optional(),
   })
   .refine((v) => v.code.startsWith(GROUP_FIRST_DIGIT[v.group]), { message: 'The code must start with the digit of its group (1 assets ... 5 expenses)', path: ['code'] });
 
@@ -62,6 +68,8 @@ export const updateAccountSchema = z.object({
   archived: z.boolean().optional(),
   requiresOwnerApproval: z.boolean().optional(),
   isOci: z.boolean().optional(),
+  /** Module 10: change the statement role (null = not mapped yet). Refused once the account has posted lines in a closed month. */
+  statementRole: financialStatementRoleSchema.nullable().optional(),
   reason: decisionReasonSchema,
 });
 
@@ -80,6 +88,8 @@ export interface AccountView {
   systemRole: string | null;
   /** A longer note; null when there is none. */
   notes: string | null;
+  /** Module 10: what the account IS in the financial statements; null = not mapped yet (the statements warn about it). */
+  statementRole: FinancialStatementRole | null;
   active: boolean;
   /** PKR balance of POSTED lines, natural sign (debit balance for assets and expenses, credit balance for the rest). */
   balance: string;
@@ -338,6 +348,18 @@ export interface EntryView {
   reversalOfNumber: string | null;
   reversedById: string | null;
   reversedByNumber: string | null;
+  /**
+   * Module 11 (spreadsheet corrections). The five fields are optional so an older answer or a mock can leave them out; the server
+   * sends all five (null when they do not apply). `correctsId` and `correctsNumber`: the posted original that this corrected copy
+   * replaces (set only on the copy a correction creates).
+   */
+  correctsId?: string | null;
+  correctsNumber?: string | null;
+  /** The corrected copy that replaces this posted entry (null until someone makes a correction). */
+  correctedById?: string | null;
+  correctedByNumber?: string | null;
+  /** A corrected copy cannot be approved before its original's reversal is posted: the number of that reversal (null = nothing to wait for). */
+  approvalWaitsForNumber?: string | null;
   lines: EntryLineView[];
   events: EntryEventView[];
   receipts: ReceiptView[];
@@ -456,6 +478,51 @@ export interface BillView {
   receipts: ReceiptView[];
 }
 
+// ----------------------------------------------------------------------------------------------------------- daily expenses
+
+/** One everyday cost: what it was, how much (PKR) and the day it was spent. The invoice file is a separate, optional upload. */
+export const dailyExpenseSchema = z
+  .object({
+    date: daySchema,
+    title: text(200).refine((s) => !containsCardNumber(s), CARD_NUMBER_IN_NOTE_MESSAGE),
+    amount: positiveMoneySchema,
+  })
+  .strict();
+export type DailyExpenseInput = z.infer<typeof dailyExpenseSchema>;
+
+/** Adding a finished month to the books: which expense account it was, and the account the money was paid from. */
+export const recordDailyExpensesSchema = z.object({ expenseAccountId: uuid, paidFromAccountId: uuid }).strict();
+export type RecordDailyExpensesInput = z.infer<typeof recordDailyExpensesSchema>;
+
+export interface DailyExpenseView {
+  id: string;
+  date: string;
+  title: string;
+  amount: string;
+  /** null when no invoice was added. */
+  invoice: { fileName: string; mimeType: string; sizeBytes: number } | null;
+}
+
+/**
+ * open: the month is still running. ready: it is over and can be added to the books. waiting: added, the entry waits for
+ * approval. recorded: in the books. In waiting and recorded the month is locked.
+ */
+export type DailyExpenseMonthState = 'open' | 'ready' | 'waiting' | 'recorded';
+
+export interface DailyExpenseMonthView {
+  month: string;
+  state: DailyExpenseMonthState;
+  total: string;
+  items: DailyExpenseView[];
+  /** The ledger entry of a waiting or recorded month. */
+  entryId: string | null;
+  entryNumber: string | null;
+  /** Why the last try was rejected; the month is "ready" again then. */
+  rejectedReason: string | null;
+  /** Finished months (oldest first) whose expenses are not in the books yet. */
+  unrecordedMonths: string[];
+}
+
 export const paymentAllocationSchema = z
   .object({ invoiceId: uuid.optional(), billId: uuid.optional(), amount: positiveMoneySchema })
   .refine((a) => !!a.invoiceId !== !!a.billId, { message: 'An allocation is for one invoice or one bill' });
@@ -571,7 +638,8 @@ export interface ReconciliationView {
 export const revaluationSchema = z.object({ rate: rateSchema.optional() });
 export const reopenSchema = z.object({ reason: decisionReasonSchema });
 
-export type ChecklistKey = 'entries_posted' | 'bank_reconciled' | 'payroll_posted' | 'usd_revalued' | 'trial_balance';
+/** daily_expenses is listed only for a month that has daily expenses. */
+export type ChecklistKey = 'entries_posted' | 'bank_reconciled' | 'payroll_posted' | 'usd_revalued' | 'trial_balance' | 'daily_expenses';
 export interface CloseChecklistItemView {
   key: ChecklistKey;
   label: string;

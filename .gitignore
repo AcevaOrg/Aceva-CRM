@@ -18,6 +18,7 @@ next-env.d.ts
 /storage/
 /uploads/
 .local-storage/
+.local-backups/
 
 # logs and OS files
 npm-debug.log*

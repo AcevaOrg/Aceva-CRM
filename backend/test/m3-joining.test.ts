@@ -1,4 +1,3 @@
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { PermissionService } from '../src/access/permission.service';
@@ -44,7 +43,9 @@ const newHire = (overrides: Record<string, unknown> = {}) => {
     ...overrides,
   };
 };
-const passwordFrom = (mail: string) => mail.match(/Temporary password: (\S+)/)![1];
+/** The one-time token in the welcome email's "set your password" link. */
+const linkTokenFrom = (mail: string) => decodeURIComponent(mail.match(/reset-password\?token=([\w%.-]+)&welcome=1/)![1]);
+const setPassword = (token: string, newPassword: string) => t.anonymous().post('/api/v1/auth/password/reset').send({ token, newPassword });
 const employeeCount = () => prisma.employee.count();
 
 /** HR starts the hire; the Director authorizes it. Returns the new Emp-ID. */
@@ -78,35 +79,50 @@ describe('M3 joining: HR starts the hire, the Director authorizes it', () => {
     await t.anonymous().post(`/api/v1/hire-requests/${started.requestId}/approve`).send({}).expect(401);
   });
 
-  it('approval generates the Emp-ID, creates the login and emails a temporary password', async () => {
+  it('approval generates the Emp-ID, creates the login and emails a link to set a password, never a password', async () => {
     const body = newHire();
     const { empId } = await hire(body);
     const last = Math.max(Number(t.fixtures.HR.slice(4)), 14); // the demo roster ends at ACV-0014; the HR officer came next
     expect(empId).toBe(`ACV-${String(last + 1).padStart(4, '0')}`); // the next number, in order
     const mail = t.mailer.lastTo(body.officialEmail)!;
-    expect(mail.subject).toBe('Welcome to Aceva');
+    expect(mail.subject).toBe('Your Aceva work account is ready');
     expect(mail.text).toContain(empId);
     expect(mail.text).toContain('/login');
+    expect(mail.text).not.toMatch(/temporary password/i);
+    expect(mail.html).toContain('Set your password');
+    const token = linkTokenFrom(mail.text);
     const credential = await prisma.credential.findFirstOrThrow({ where: { employee: { empId } } });
     expect(credential.passwordHash.startsWith('$argon2id$')).toBe(true);
-    expect(credential.passwordHash).not.toContain(passwordFrom(mail.text));
     expect(credential.mustChangePassword).toBe(true);
-    expect(JSON.stringify(await prisma.auditLog.findMany({ where: { action: 'hire.approved' } }))).not.toContain(passwordFrom(mail.text));
+    // one open link, kept only as a hash, good for seven days
+    const links = await prisma.passwordResetToken.findMany({ where: { employeeId: credential.employeeId, usedAt: null } });
+    expect(links).toHaveLength(1);
+    expect(links[0].tokenHash).not.toContain(token);
+    expect(Math.round((links[0].expiresAt.getTime() - links[0].createdAt.getTime()) / 86_400_000)).toBe(7);
+    expect(JSON.stringify(await prisma.auditLog.findMany({ where: { action: 'hire.approved' } }))).not.toContain(token);
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'hire.approved', targetId: empId }, include: { actor: true } });
     expect(audit.actor?.empId).toBe(DIRECTOR); // the authorizer is on record
   });
 
-  it('is integrated with M2: the temporary password works once and must be changed at first login', async () => {
+  it('is integrated with M2: the link sets the password once, and the person signs in with it', async () => {
     const body = newHire();
     const { empId } = await hire(body);
-    const temporary = passwordFrom(t.mailer.lastTo(body.officialEmail)!.text);
-    const login = await t.rawLogin({ empId, password: temporary }).expect(200);
-    expect(login.body.status).toBe('password_change_required');
-    const headers = { Cookie: (login.headers['set-cookie'] as unknown as string[])[0].split(';')[0], 'X-CSRF-Token': login.body.csrfToken };
-    expect((await request(t.app.getHttpServer()).get('/api/v1/employees').set(headers).expect(403)).body.code).toBe('auth_incomplete');
-    expect((await request(t.app.getHttpServer()).post('/api/v1/auth/password/change').set(headers).send({ newPassword: 'My-Own-Password-2026' }).expect(200)).body.stage).toBe('ok');
-    expect((await t.rawLogin({ empId, password: temporary }).expect(200)).body.status).toBe('invalid');
+    const token = linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text);
+    await setPassword(token, 'My-Own-Password-2026').expect(200);
     expect((await t.rawLogin({ empId, password: 'My-Own-Password-2026' }).expect(200)).body.status).toBe('ok');
+    expect((await prisma.credential.findFirstOrThrow({ where: { employee: { empId } } })).mustChangePassword).toBe(false);
+    expect((await setPassword(token, 'Another-Password-2026').expect(400)).body.code).toBe('invalid_or_expired_link');
+  });
+
+  it('a new person who asks for a new link ("forgot password") gets the welcome screen again; the old link stops working', async () => {
+    const body = newHire();
+    const { empId } = await hire(body);
+    const first = linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text);
+    await t.anonymous().post('/api/v1/auth/password/forgot').send({ empId }).expect(200);
+    const second = linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text); // still marked welcome=1
+    expect(second).not.toBe(first);
+    await setPassword(first, 'My-Own-Password-2026').expect(400);
+    await setPassword(second, 'My-Own-Password-2026').expect(200);
   });
 
   it('the authorizer may correct the reporting line; the correction is on record; the rules still apply', async () => {
@@ -199,14 +215,14 @@ describe('M3 joining: who may hire at which level', () => {
     await post(newHire({ officialEmail: existing }), DIRECTOR).expect(409); // already used by a person (checked on creation)
   });
 
-  it('accepts a personal email: the welcome email goes there and its temporary password signs in', async () => {
+  it('accepts a personal email: the welcome email goes there and its link sets the password', async () => {
     const body = newHire({ officialEmail: 'New.Person@Gmail.com' });
     const res = await t.as(DIRECTOR).post('/api/v1/employees').send(body).expect(201);
     expect(res.body).toMatchObject({ status: 'created', welcomeEmailSent: true });
     const row = await prisma.employee.findUniqueOrThrow({ where: { empId: res.body.empId } });
     expect(row.officialEmail).toBe('new.person@gmail.com'); // stored in lower case, so the same address cannot be used twice
-    const temporary = passwordFrom(t.mailer.lastTo('new.person@gmail.com')!.text);
-    expect((await t.rawLogin({ empId: res.body.empId, password: temporary }).expect(200)).body.status).toBe('password_change_required');
+    await setPassword(linkTokenFrom(t.mailer.lastTo('new.person@gmail.com')!.text), 'My-Own-Password-2026').expect(200);
+    expect((await t.rawLogin({ empId: res.body.empId, password: 'My-Own-Password-2026' }).expect(200)).body.status).toBe('ok');
     await t.as(DIRECTOR).post('/api/v1/employees').send(newHire({ officialEmail: 'new.person@gmail.com' })).expect(409);
   });
 
@@ -289,7 +305,7 @@ describe('M3 joining: the record, the tree and the Emp-IDs', () => {
 });
 
 describe('M3 the welcome email can be sent again', () => {
-  it('keeps the new employee even if the mail server is down, and resends with a new temporary password', async () => {
+  it('keeps the new employee even if the mail server is down, and resends with a new link', async () => {
     const body = newHire();
     const started = (await t.as(HR).post('/api/v1/employees').send(body).expect(201)).body;
     t.mailer.failing = true;
@@ -298,16 +314,18 @@ describe('M3 the welcome email can be sent again', () => {
     expect(res.body.welcomeEmailSent).toBe(false);
     expect(await prisma.auditLog.count({ where: { action: 'employee.welcome_email_failed', targetId: res.body.empId } })).toBe(1);
     await t.as(DIRECTOR).post(`/api/v1/employees/${res.body.empId}/resend-welcome`).send({}).expect(200);
-    const temporary = passwordFrom(t.mailer.lastTo(body.officialEmail)!.text);
-    expect((await t.rawLogin({ empId: res.body.empId, password: temporary }).expect(200)).body.status).toBe('password_change_required');
+    const first = linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text);
+    await t.as(DIRECTOR).post(`/api/v1/employees/${res.body.empId}/resend-welcome`).send({}).expect(200);
+    const second = linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text);
+    await setPassword(first, 'My-Own-Password-2026').expect(400); // only the newest link works
+    await setPassword(second, 'My-Own-Password-2026').expect(200);
+    expect((await t.rawLogin({ empId: res.body.empId, password: 'My-Own-Password-2026' }).expect(200)).body.status).toBe('ok');
   });
 
   it('refuses to resend once the person has chosen their own password, and to unauthorized people', async () => {
     const body = newHire();
     const { empId } = await hire(body);
-    const login = await t.rawLogin({ empId, password: passwordFrom(t.mailer.lastTo(body.officialEmail)!.text) }).expect(200);
-    const headers = { Cookie: (login.headers['set-cookie'] as unknown as string[])[0].split(';')[0], 'X-CSRF-Token': login.body.csrfToken };
-    await request(t.app.getHttpServer()).post('/api/v1/auth/password/change').set(headers).send({ newPassword: 'Chosen-Password-2026' }).expect(200);
+    await setPassword(linkTokenFrom(t.mailer.lastTo(body.officialEmail)!.text), 'Chosen-Password-2026').expect(200);
     await t.as(DIRECTOR).post(`/api/v1/employees/${empId}/resend-welcome`).send({}).expect(409);
     await t.as(DEV1).post(`/api/v1/employees/${empId}/resend-welcome`).send({}).expect(403);
     await t.as(HR).post(`/api/v1/employees/${DIRECTOR}/resend-welcome`).send({}).expect(403);

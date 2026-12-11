@@ -4,6 +4,7 @@ import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
+import { escapeHtml } from '../common/text-safety';
 import { dec, money, sum } from '../common/money';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -118,8 +119,6 @@ export class PayslipsService {
   }
 
 }
-
-const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const monthName = (month: string) => {
   const [y, m] = month.split('-').map(Number);

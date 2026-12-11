@@ -1,13 +1,13 @@
 "use client";
 /**
- * For a page that has no server side in this code yet and keeps its data in the browser (see DEMO_ONLY_PARTS). In the
- * full demo it shows the page; once people sign in for real it says the page is not connected, instead of sample data.
+ * For a page whose server part can be switched off (see serverPartOn). In the full demo and with the part switched on it
+ * shows the page; with the real sign-in and the part off it says the page is not connected, instead of sample data.
  */
 import * as React from "react";
 import { Unplug } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/shared/states";
-import { DEMO_ONLY_PARTS } from "@/lib/api/http";
+import { serverPartOn } from "@/lib/api/http";
 
 export function NotConnectedYet({ title, compact }: { title: string; compact?: boolean }) {
   return (
@@ -20,8 +20,8 @@ export function NotConnectedYet({ title, compact }: { title: string; compact?: b
   );
 }
 
-export function DemoOnlyGate({ title, children }: { title: string; children: React.ReactNode }) {
-  if (DEMO_ONLY_PARTS) return <>{children}</>;
+export function DemoOnlyGate({ title, needs, children }: { title: string; needs: string[]; children: React.ReactNode }) {
+  if (serverPartOn(needs)) return <>{children}</>;
   return (
     <>
       <PageHeader title={title} />

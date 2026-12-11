@@ -1,17 +1,20 @@
 /**
  * Module 10 service functions. Statements are computed from posted ledger entries (plan §14).
- * Mock today; each JSDoc names the real endpoint (spec §7.3).
+ * Mock mode computes all 11 types in the browser; live mode (NEXT_PUBLIC_LIVE_MODULES contains m10, together with m1, m2 and m9)
+ * uses live-api.ts against the real endpoints named in each JSDoc (spec §7.3). Amounts are PKR unless USD is asked for.
  */
 import { monthKeyOf } from "@/features/ledger/logic";
 import { accountsTable, billsTable, bookLines, partiesTable, periodsTable, projectsList, ratesTable, receivablesTable } from "@/features/ledger/store";
+import { isLive } from "@/lib/api/http";
 import { ApiError, mock, notFound } from "@/lib/api/mock";
 import { getViewer } from "@/lib/auth/viewer";
 import { table } from "@/mocks/db";
+import { liveStatementsApi } from "./live-api";
 import {
   apDue, arAging, balanceSheet, cashFlow, comprehensiveIncome, dayEnd, dayStart, equityStatement, generalLedger, incomeChecks,
   incomeStatement, mergeCompare, profitByProject, taxPayable, trialBalance, ymd, type BuildContext, type Built,
 } from "./logic";
-import { STATEMENT_META, type Statement, type StatementParams } from "./types";
+import { STATEMENT_META, STATEMENT_ORDER, type Statement, type StatementParams, type StatementsApi } from "./types";
 
 const finals = () => table<{ key: string; by: string; at: string }>("statements.final", () => []);
 const keyOf = (p: StatementParams) => `${p.type}|${p.from}|${p.to}`;
@@ -80,8 +83,8 @@ function statusOf(p: StatementParams, from: number, to: number): Pick<Statement,
   return f ? { status: "final", finalBy: f.by } : { status: "draft" };
 }
 
-export const statementsApi = {
-  /** GET /statements/:type?from&to&currency&compare (and /reports/:type) */
+export const mockStatementsApi: StatementsApi = {
+  /** GET /statements/:type?from&to&currency&compare&version (and /reports/:type?...&accountId&by) */
   get: (p: StatementParams) =>
     mock<Statement>(() => {
       if (!getViewer().can("statements.view")) notFound("Statement");
@@ -108,21 +111,23 @@ export const statementsApi = {
         to: p.to,
         currency: p.currency,
         rate: divisor.toFixed(2),
+        rateDate: null,
         compare,
         sections,
         table: cur.table,
         checks: cur.checks,
+        warnings: [],
         generatedAt: new Date().toISOString(),
         accountId: p.type === "general-ledger" ? (p.accountId ?? "acc-1110") : undefined,
         ...statusOf(p, from, to),
       };
     }, { delay: 250 }),
 
-  /** POST /statements/:type/mark-final (the Director only, when every check passes) */
+  /** POST /statements/:type/mark-final (the Director only, `finance.close_approve`, when every check passes) */
   markFinal: (p: StatementParams) =>
     mock(() => {
       const v = getViewer();
-      if (!v.can("statements.view") || !v.can("finance.entry_approve")) throw new ApiError("forbidden", "Only the Director marks statements final.", 403);
+      if (!v.can("statements.view") || !v.can("finance.close_approve")) throw new ApiError("forbidden", "Only the Director marks statements final.", 403);
       const from = dayStart(p.from);
       const to = dayEnd(p.to);
       const built = build(buildContext(), p, from, to);
@@ -133,4 +138,27 @@ export const statementsApi = {
 
   /** GET /accounts (for the general-ledger account picker) */
   accounts: () => mock(() => accountsTable().filter((a) => !a.isHeader), { delay: 60 }),
+
+  /** GET /statements/:type/export and GET /reports/:type/export: the SERVER builds the file, so the demo has none (nothing is faked). */
+  exportFile: (p: StatementParams) =>
+    mock((): never => {
+      throw new ApiError("not_available", `${STATEMENT_META[p.type].title} files are built by the server. Switch the statements module live (m10) to export.`, 400);
+    }),
+
+  /** GET /statements/snapshots/:month (the demo has one version per closed month) */
+  snapshots: (month: string) =>
+    mock(() => {
+      const period = periodsTable().find((x) => x.month === month);
+      if (!period || period.status !== "closed") return { month, versions: [] };
+      return {
+        month,
+        versions: [{ version: 1, createdAt: period.approvedAt ?? new Date().toISOString(), byEmpId: period.approvedBy ?? null, source: "close" as const, current: true, supersededAt: null, verified: true, types: STATEMENT_ORDER }],
+      };
+    }),
+
+  /** GET /settings/finance (`financeYearStartMonth`); the demo keeps July */
+  financeYearStartMonth: () => mock(() => 7, { delay: 0 }),
 };
+
+/** Live mode (`m10`) talks to the real API; otherwise the demo data above. */
+export const statementsApi: StatementsApi = isLive("m10") ? liveStatementsApi : mockStatementsApi;

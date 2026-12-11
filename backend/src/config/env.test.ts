@@ -85,4 +85,45 @@ describe('environment validation', () => {
     expect(() => loadEnv({ ...base, PORT: '99999' })).toThrow(/PORT/);
     expect(() => loadEnv({ ...base, NODE_ENV: 'staging' })).toThrow(/NODE_ENV/);
   });
+
+  it('Module 12 backups: off by default with safe defaults, no key needed until they are switched on', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db', REDIS_URL: 'redis://127.0.0.1:6379', DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') };
+    const env = loadEnv(base);
+    expect(env).toMatchObject({
+      BACKUP_ENABLED: false,
+      BACKUP_TARGET: 'local',
+      BACKUP_LOCAL_DIR: './.local-backups',
+      BACKUP_ENCRYPTION_KEY_ID: 'b1',
+      BACKUP_PG_DUMP_PATH: 'pg_dump',
+      BACKUP_PG_RESTORE_PATH: 'pg_restore',
+    });
+    expect(env.BACKUP_ENCRYPTION_KEY).toBeUndefined();
+    expect(env.BACKUP_RESTORE_TEST_DATABASE_URL).toBeUndefined();
+    // blank lines in .env mean "not set"
+    expect(loadEnv({ ...base, BACKUP_ENCRYPTION_KEY: '', BACKUP_RESTORE_TEST_DATABASE_URL: '', BACKUP_ENCRYPTION_KEY_ID: '' })).toMatchObject({ BACKUP_ENCRYPTION_KEY_ID: 'b1' });
+  });
+
+  it('Module 12 backups: switching them on needs a backup key that differs from the data key', () => {
+    const dataKey = Buffer.alloc(32, 1).toString('base64');
+    const backupKey = Buffer.alloc(32, 2).toString('base64');
+    const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db', REDIS_URL: 'redis://127.0.0.1:6379', DATA_ENCRYPTION_KEY: dataKey };
+    expect(() => loadEnv({ ...base, BACKUP_ENABLED: 'true' })).toThrow(/BACKUP_ENCRYPTION_KEY is required/);
+    expect(() => loadEnv({ ...base, BACKUP_ENABLED: 'true', BACKUP_ENCRYPTION_KEY: dataKey })).toThrow(/must differ from DATA_ENCRYPTION_KEY/);
+    expect(() => loadEnv({ ...base, BACKUP_ENCRYPTION_KEY: 'too-short' })).toThrow(/32 bytes/);
+    expect(() => loadEnv({ ...base, BACKUP_ENABLED: 'yes' })).toThrow(/BACKUP_ENABLED/);
+    expect(loadEnv({ ...base, BACKUP_ENABLED: 'true', BACKUP_ENCRYPTION_KEY: backupKey })).toMatchObject({ BACKUP_ENABLED: true, BACKUP_ENCRYPTION_KEY: backupKey });
+    // a key that is set but not used yet is only checked for its length
+    expect(loadEnv({ ...base, BACKUP_ENCRYPTION_KEY: backupKey }).BACKUP_ENABLED).toBe(false);
+  });
+
+  it('Module 12 backups: the restore-test database must be a scratch one, and the key id and folder are checked', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db', REDIS_URL: 'redis://127.0.0.1:6379', DATA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64') };
+    const scratch = 'postgresql://u:p@localhost:5432/aceva_restore_test';
+    expect(loadEnv({ ...base, BACKUP_RESTORE_TEST_DATABASE_URL: scratch }).BACKUP_RESTORE_TEST_DATABASE_URL).toBe(scratch);
+    expect(() => loadEnv({ ...base, BACKUP_RESTORE_TEST_DATABASE_URL: 'postgresql://u:p@localhost:5432/aceva_dev' })).toThrow(/restore_test/);
+    expect(() => loadEnv({ ...base, BACKUP_RESTORE_TEST_DATABASE_URL: 'mysql://u:p@localhost/aceva_restore_test' })).toThrow(/postgresql/);
+    expect(() => loadEnv({ ...base, BACKUP_ENCRYPTION_KEY_ID: 'key id!' })).toThrow(/BACKUP_ENCRYPTION_KEY_ID/);
+    expect(() => loadEnv({ ...base, BACKUP_TARGET: 's3' })).toThrow(/BACKUP_TARGET/);
+    expect(loadEnv({ ...base, BACKUP_LOCAL_DIR: 'D:/aceva-backups' }).BACKUP_LOCAL_DIR).toBe('D:/aceva-backups');
+  });
 });

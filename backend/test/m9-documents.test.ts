@@ -255,7 +255,7 @@ describe('M9 reports read posted lines only', () => {
     expect((await t.as(DIRECTOR).get(`${API}/ledger/export?from=2026-09-01&to=2026-09-30`).expect(403)).body.code).toBe('step_up_required');
     await t.stepUp(DIRECTOR);
     const r = await t.as(DIRECTOR).get(`${API}/ledger/export?from=2026-09-01&to=2026-09-30`).expect(200);
-    expect(r.text.split('\r\n')[0]).toMatch(/^"Confidential, exported by ACV-0003 on \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(Pakistan time\)"$/);
+    expect(r.text.split('\r\n')[0]).toMatch(/^"Confidential, exported by ACV-0003 on \d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2} \(Pakistan time\)"$/);
     expect(r.text).toContain('INV-');
     expect(await prisma.auditLog.count({ where: { action: 'finance.export', actor: { empId: DIRECTOR } } })).toBe(1);
   });

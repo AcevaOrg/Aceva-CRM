@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Financial statements" };
 
 export default function StatementsPage() {
   return (
-    <DemoOnlyGate title="Financial statements">
+    <DemoOnlyGate title="Financial statements" needs={["m10"]}>
       <StatementsScreen />
     </DemoOnlyGate>
   );

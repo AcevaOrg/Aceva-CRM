@@ -4,6 +4,7 @@ import { COMMS_NOTIFICATIONS_CONSUMER } from '../src/comms/comms-notifications.c
 import { OutboxConsumerRunner } from '../src/events/outbox-consumer-runner.service';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createTestApp, type TestApp } from './helpers/app';
+import { mailEveryKind } from './helpers/notifications';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
 
@@ -60,6 +61,7 @@ async function notificationsOf(empId: string, conversationId: string) {
 
 beforeAll(async () => {
   t = await createTestApp();
+  mailEveryKind(t);
   await t.signInAll();
   prisma = createTestPrisma();
   runner = t.app.get(OutboxConsumerRunner);

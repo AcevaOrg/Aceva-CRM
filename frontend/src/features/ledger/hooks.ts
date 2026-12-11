@@ -1,7 +1,10 @@
 "use client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { FinancialStatementRole } from "@aceva/contracts";
 import { useSession } from "@/lib/auth/session";
+import type { RecordDailyExpensesInput } from "@aceva/contracts";
 import { ledgerApi } from "./api";
+import { dailyApi } from "./daily-api";
 import type { EntryListParams, NewEntryInput, Party } from "./types";
 
 export const ledgerKeys = {
@@ -44,6 +47,11 @@ export function useReceivables() {
 export function useBills() {
   const u = useUser();
   return useQuery({ queryKey: ["ledger", "bills", u], queryFn: ledgerApi.bills, enabled: !!u });
+}
+
+export function useDailyExpenses(month: string) {
+  const u = useUser();
+  return useQuery({ queryKey: ["ledger", "daily-expenses", u, month], queryFn: () => dailyApi.month(month), enabled: !!u });
 }
 
 export function useBankAccounts() {
@@ -101,6 +109,7 @@ export const useRejectEntry = () => useFinanceMutation(({ id, reason }: { id: st
 export const useReverseEntry = () => useFinanceMutation(({ id, reason }: { id: string; reason: string }) => ledgerApi.reverse(id, reason));
 export const useCreateAccount = () => useFinanceMutation(ledgerApi.createAccount);
 export const useCreateBankAccount = () => useFinanceMutation(ledgerApi.createBankAccount);
+export const useUpdateAccount = () => useFinanceMutation(({ id, ...input }: { id: string; statementRole?: FinancialStatementRole | null; isOci?: boolean; reason: string }) => ledgerApi.updateAccount(id, input));
 export const useCreateParty = () => useFinanceMutation(ledgerApi.createParty);
 export const useCreateProject = () => useFinanceMutation(ledgerApi.createProject);
 export const useCreateBill = () => useFinanceMutation(ledgerApi.createBill);
@@ -112,6 +121,9 @@ export const useSaveAccountNotes = () => useFinanceMutation(({ accountId, notes 
 export const useSavePeriodNotes = () => useFinanceMutation(({ month, notes }: { month: string; notes: string }) => ledgerApi.savePeriodNotes(month, notes));
 export const useUpdateParty = () => useFinanceMutation(({ id, input }: { id: string; input: { notes?: string } }) => ledgerApi.updateParty(id, input));
 export const useUpdateProject = () => useFinanceMutation(({ id, input }: { id: string; input: { notes?: string } }) => ledgerApi.updateProject(id, input));
+export const useSaveDailyExpense = () => useFinanceMutation(dailyApi.save);
+export const useRemoveDailyExpense = () => useFinanceMutation(dailyApi.remove);
+export const useRecordDailyExpenses = () => useFinanceMutation(({ month, input }: { month: string; input: RecordDailyExpensesInput }) => dailyApi.record(month, input));
 export const useCreateTransfer = () => useFinanceMutation(ledgerApi.createTransfer);
 export const useImportStatement = () =>
   useFinanceMutation(({ bankAccountId, rows }: { bankAccountId: string; rows: { date: string; description: string; amount: number }[] }) => ledgerApi.importStatement(bankAccountId, rows));
@@ -125,6 +137,7 @@ export const useApproveClose = () => useFinanceMutation((month: string) => ledge
 export const useRejectClose = () => useFinanceMutation(({ month, reason }: { month: string; reason: string }) => ledgerApi.rejectClose(month, reason));
 export const useReopenMonth = () => useFinanceMutation(({ month, reason }: { month: string; reason: string }) => ledgerApi.reopen(month, reason));
 export const useCorrection = () =>
-  useFinanceMutation(({ entryId, lineId, field, value }: { entryId: string; lineId: string; field: "description" | "debit" | "credit"; value: string }) =>
-    ledgerApi.correction(entryId, lineId, field, value),
+  useFinanceMutation(
+    ({ entryId, lineId, field, value, reason, submit }: { entryId: string; lineId: string; field: "description" | "debit" | "credit"; value: string; reason?: string; submit?: boolean }) =>
+      ledgerApi.correction(entryId, lineId, field, value, { reason, submit }),
   );

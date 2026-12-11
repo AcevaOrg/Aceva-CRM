@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { EntryStatus, EntryView, ReceiptView } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { PermissionService } from '../access/permission.service';
+import { correctionOrderProblem } from '../analysis/rules/sheet-edit-rules';
 import { dec, money } from '../common/money';
 import { dayOf } from '../common/pakistan-time';
 import type { JournalEntryStatus, JournalSource } from '../generated/prisma/client';
@@ -23,7 +24,7 @@ export interface EntryListQuery {
   q?: string;
 }
 
-const EVENT_ORDER: Record<string, number> = { created: 0, edited: 1, submitted: 2, approved: 3, rejected: 3, posted: 4, reversal_created: 5 };
+const EVENT_ORDER: Record<string, number> = { created: 0, edited: 1, submitted: 2, approved: 3, rejected: 3, posted: 4, reversal_created: 5, correction_created: 5 };
 
 /** The status people see: a posted entry whose reversing entry is posted shows as "reversed" (never stored). */
 export function shownStatus(status: JournalEntryStatus, reversedByStatus: JournalEntryStatus | null | undefined): EntryStatus {
@@ -55,9 +56,21 @@ export class FinanceViews {
         project: { select: { code: true } },
         reversalOf: { select: { number: true } },
         reversedBy: { where: { status: { not: 'rejected' } }, take: 1, select: { id: true, number: true, status: true } },
+        // Module 11: the posted original a corrected copy replaces, and the live corrected copy of a posted entry (a rejected copy does not count).
+        corrects: { select: { number: true } },
+        correctedBy: { where: { status: { not: 'rejected' } }, take: 1, select: { id: true, number: true } },
         receipts: { where: { archivedAt: null }, orderBy: { createdAt: 'asc' } },
       },
     });
+    // A corrected copy that is not decided yet waits for the reversal of its original: one lookup for the whole page.
+    const waitingCopies = rows.filter((r) => r.correctsId !== null && (r.status === 'draft' || r.status === 'pending_approval'));
+    const reversalsOfOriginals = waitingCopies.length
+      ? await this.prisma.journalEntry.findMany({
+          where: { reversalOfId: { in: waitingCopies.map((r) => r.correctsId as string) }, status: { not: 'rejected' } },
+          select: { reversalOfId: true, number: true, status: true },
+        })
+      : [];
+    const reversalByOriginal = new Map(reversalsOfOriginals.map((r) => [r.reversalOfId as string, { number: r.number, status: r.status }]));
     const peopleIds = new Set<string>();
     for (const r of rows) {
       peopleIds.add(r.makerId);
@@ -83,6 +96,11 @@ export class FinanceViews {
           requiredLevel = t.ok ? t.level : null;
         }
         const total = r.lines.reduce((s, l) => s.plus(l.debit), dec(0));
+        // Module 11: a corrected copy cannot be approved before the reversal of its original is posted ("Approve JE-... first").
+        const orderProblem =
+          r.correctsId !== null && (r.status === 'draft' || r.status === 'pending_approval')
+            ? correctionOrderProblem({ correctsId: r.correctsId, correctsNumber: r.corrects?.number ?? null }, reversalByOriginal.get(r.correctsId))
+            : null;
         return {
           id: r.id,
           number: r.number,
@@ -102,7 +120,7 @@ export class FinanceViews {
           requiredLevel,
           requiredApproverLabel: requiredLevel ? labelFor(requiredLevel) : null,
           needsStepUp: dec(r.totalBase).gt(stepUpAbove),
-          canApprove: mayApprove && r.status === 'pending_approval' && r.makerId !== actor.id && levelCovers(actor.levelNumber, r.requiredLevel ?? DIRECTOR_LEVEL),
+          canApprove: mayApprove && r.status === 'pending_approval' && r.makerId !== actor.id && levelCovers(actor.levelNumber, r.requiredLevel ?? DIRECTOR_LEVEL) && orderProblem === null,
           makerEmpId: maker?.empId ?? '',
           makerName: maker?.fullName ?? '',
           createdAt: r.createdAt.toISOString(),
@@ -115,6 +133,11 @@ export class FinanceViews {
           reversalOfNumber: r.reversalOf?.number ?? null,
           reversedById: r.reversedBy[0]?.id ?? null,
           reversedByNumber: r.reversedBy[0]?.number ?? null,
+          correctsId: r.correctsId,
+          correctsNumber: r.corrects?.number ?? null,
+          correctedById: r.correctedBy[0]?.id ?? null,
+          correctedByNumber: r.correctedBy[0]?.number ?? null,
+          approvalWaitsForNumber: orderProblem?.waitsForNumber ?? null,
           lines: r.lines.map((l) => ({
             id: l.id,
             lineNo: l.lineNo,

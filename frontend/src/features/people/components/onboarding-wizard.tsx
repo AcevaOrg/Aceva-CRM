@@ -60,7 +60,7 @@ const STEP_FIELDS: (keyof Values)[][] = [
 export function OnboardingWizard() {
   return (
     <RequireAccess permission="people.manage">
-      <PageHeader zone="work" eyebrow="People" title="Add an employee" description="The system creates the Emp-ID and emails a welcome message with a temporary password." back={{ href: "/people", label: "People" }} seal="confidential" />
+      <PageHeader zone="work" eyebrow="People" title="Add an employee" description="The system creates the Emp-ID and emails a welcome message with a link to set a password." back={{ href: "/people", label: "People" }} seal="confidential" />
       <Wizard />
     </RequireAccess>
   );
@@ -151,11 +151,11 @@ function Wizard() {
           </span>
           {done.pending ? <p className="text-xl font-semibold tracking-tight">Hire sent for approval</p> : <p className="text-xl font-semibold tracking-tight">Emp-ID <span className="font-mono">{done.empId}</span> created</p>}
           <p className="max-w-md text-[13.5px] text-muted-foreground">
-            {done.pending ? "No account exists yet. Once approved, the welcome email goes to" : done.emailSent ? "A welcome email with a temporary password was sent to" : "The welcome email with the temporary password is meant for"} <span className="font-medium text-foreground">{done.email}</span>. {done.name.split(" ")[0]} sets a new password and accepts the tracking policy at first login.
+            {done.pending ? "No account exists yet. Once approved, the welcome email goes to" : done.emailSent ? "A welcome email with a link to set a password was sent to" : "The welcome email is meant for"} <span className="font-medium text-foreground">{done.email}</span>. {done.name.split(" ")[0]} sets a password from that link and accepts the tracking policy.
           </p>
           {done.pending && (
             <p className="max-w-md text-[13.5px] text-muted-foreground">
-              The Director must authorize the level and reporting line. The Emp-ID is generated, the account is created and the welcome email with the temporary password is sent only after the Director approves.
+              The Director must authorize the level and reporting line. The Emp-ID is generated, the account is created and the welcome email is sent only after the Director approves.
             </p>
           )}
           {!done.pending && !done.emailSent && (
@@ -318,7 +318,7 @@ function Wizard() {
                     ["Emp-ID", <span key="e" className="text-muted-foreground">Assigned on save</span>],
                   ]}
                 />
-                <p className="rounded-lg bg-muted px-3 py-2 text-[12.5px] text-muted-foreground">On save: the Emp-ID is created, a welcome email with a temporary password is sent, and the change is saved in the audit log.</p>
+                <p className="rounded-lg bg-muted px-3 py-2 text-[12.5px] text-muted-foreground">On save: the Emp-ID is created, a welcome email with a link to set a password is sent, and the change is saved in the audit log.</p>
               </div>
             )}
 

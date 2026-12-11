@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type APIRequestContext, type Browser, type BrowserContext, type Page, type PlaywrightWorkerArgs, expect, test } from '@playwright/test';
+import { type APIResponse, type Browser, type BrowserContext, type Page, type PlaywrightWorkerArgs, expect, test } from '@playwright/test';
+import { API_URL } from './paths';
 
 type Playwright = PlaywrightWorkerArgs['playwright'];
 import { generateSync } from 'otplib';
 
-export const API = 'http://localhost:4100/api/v1';
+export const API = API_URL;
 /** The one password every demo person has in the test database (set when the database is rebuilt). */
 export const PASSWORD = 'Demo-Passw0rd-2026';
 
@@ -84,10 +85,21 @@ export async function loginViaUi(page: Page, empId: string, password = PASSWORD)
   }
 }
 
+/** Whether the server still accepts a saved login. A session ends after 30 idle minutes (10 after a finance screen). */
+async function savedLoginWorks(browser: Browser, stateFile: string): Promise<boolean> {
+  const probe = await browser.newContext({ storageState: stateFile });
+  try {
+    return (await probe.request.get(`${API}/auth/me`)).status() === 200;
+  } finally {
+    await probe.close();
+  }
+}
+
 /** A browser window already logged in as this person (logs in once through the screen, then reuses the session). */
 export async function openAs(browser: Browser, empId: string, path: string): Promise<{ page: Page; context: BrowserContext }> {
   const stateFile = join(AUTH_DIR, `${empId}.state.json`);
-  if (!existsSync(stateFile)) {
+  // A long run can leave a saved session idle for too long: then the person signs in again, as a real person would.
+  if (!existsSync(stateFile) || !(await savedLoginWorks(browser, stateFile))) {
     const loginContext = await browser.newContext();
     await loginViaUi(await loginContext.newPage(), empId);
     mkdirSync(AUTH_DIR, { recursive: true });
@@ -101,11 +113,11 @@ export async function openAs(browser: Browser, empId: string, path: string): Pro
 }
 
 export interface ApiClient {
-  get: (path: string) => ReturnType<APIRequestContext['get']>;
-  post: (path: string, data?: unknown) => ReturnType<APIRequestContext['post']>;
-  patch: (path: string, data?: unknown) => ReturnType<APIRequestContext['patch']>;
-  put: (path: string, data?: unknown) => ReturnType<APIRequestContext['put']>;
-  delete: (path: string, data?: unknown) => ReturnType<APIRequestContext['delete']>;
+  get: (path: string) => Promise<APIResponse>;
+  post: (path: string, data?: unknown) => Promise<APIResponse>;
+  patch: (path: string, data?: unknown) => Promise<APIResponse>;
+  put: (path: string, data?: unknown) => Promise<APIResponse>;
+  delete: (path: string, data?: unknown) => Promise<APIResponse>;
 }
 
 const clients = new Map<string, ApiClient>();

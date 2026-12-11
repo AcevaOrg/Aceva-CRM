@@ -44,7 +44,7 @@ No login needed. `{ "status": "ok", "database": "up", "time": "...", "version": 
 | `POST /auth/2fa/disable` | logged in | Body `{ password, code }`. Only where 2FA is optional |
 | `GET /auth/2fa` | logged in | `{ required, enabled, enabledAt? }` |
 | `POST /auth/password/change` | logged in, even if unfinished | Body `{ currentPassword?, newPassword }` (min 10 characters, not one of the last 3). Ends every session on every device and starts a fresh one here |
-| `POST /auth/password/forgot` | public | Body `{ empId }`. Always `{ sent: true }`. Emails a one-time link (15 minutes) to the official acevatech.com address, if there is one |
+| `POST /auth/password/forgot` | public | Body `{ empId }`. Always `{ sent: true }`. Emails a one-time link (15 minutes) to the official acevatech.com address, if there is one. Someone who has never chosen a password gets the welcome version of the page, which also shows the tracking policy |
 | `POST /auth/password/reset` | public | Body `{ token, newPassword }`. The link works once; ends every session |
 | `GET /auth/sessions` | logged in | My devices |
 | `DELETE /auth/sessions/:id` | logged in | Log out one of my other devices (someone else's session looks like it does not exist) |
@@ -94,10 +94,10 @@ Every change writes an audit record (who, what, before and after, and the reason
 | `POST /employees/:empId/reveal` | whoever may see that section | Body `{ field: cnic\|account\|salary }`. Returns `{ value }` (salary: `{ value, allowances }`). **Every reveal is permission-checked and audited** (the value is never logged) |
 | `POST /employees` | `people.manage` (HR duty) or `org.manage` (the Director) | Joining workflow. **HR only STARTS a hire** (Level 4 or 5): the answer is `{ status: 'pending_approval', requestId }`; no employee, Emp-ID, login or email exists yet. **The Director creates directly** (Levels 3-5, never at or above their own level): `{ status: 'created', empId, welcomeEmailSent }`. Pay may be included only by the Director. **A Level 4 hire in the Finance department gets the finance role and, when the Director authorizes the hire, the Finance duty with it** (reason "Hired into Finance", audited as `duty.assigned` with `automatic: true`), so the person can prepare finance work from the first day; approvals stay with the Director. The CEO / Founder / Owner hires nobody (403) |
 | `GET /hire-requests?status=` | the Director, HR, the CEO / Founder / Owner (view only) | Requests (no personal or pay details) |
-| `POST /hire-requests/:id/approve` | `people.approve_hire`: **the Director**, for every request except the Director's own; a request the Director made is decided by the **Owner** (only that kind). Never your own (`403 self_approval`); the Director on the Director's own request `403 owner_decides`; the Owner on anyone else's request `403 owner_decides_director_only`; below the Director, never a hire at your own level or above (`403 level_not_allowed`) | Body `{ level?, reportsToEmpId? }` (they may correct the proposal; the reporting rules apply). Now the Emp-ID is generated, the login is created and the welcome email with a temporary password is sent. A request is decided once |
+| `POST /hire-requests/:id/approve` | `people.approve_hire`: **the Director**, for every request except the Director's own; a request the Director made is decided by the **Owner** (only that kind). Never your own (`403 self_approval`); the Director on the Director's own request `403 owner_decides`; the Owner on anyone else's request `403 owner_decides_director_only`; below the Director, never a hire at your own level or above (`403 level_not_allowed`) | Body `{ level?, reportsToEmpId? }` (they may correct the proposal; the reporting rules apply). Now the Emp-ID is generated, the login is created and the welcome email is sent. The email carries a one-time link (7 days) where the person chooses their own password; no password is ever sent. A request is decided once |
 | `POST /hire-requests/:id/reject` | `org.manage` | Body `{ reason }` |
 | `GET /employees/unresolved-reports` | the Director, HR, the CEO / Founder / Owner (view only) | People who still report to someone who left. Nothing moves them automatically; the Director uses `PATCH /employees/:empId/job` with `reportsToEmpId` |
-| `POST /employees/:empId/resend-welcome` | `people.manage`, above the person | New temporary password and email, only before the first login |
+| `POST /employees/:empId/resend-welcome` | `people.manage`, above the person | Sends the welcome email again with a new link (older links stop working), only until the person has chosen a password |
 | `GET /login-accounts` | `people.view_personal`: the Director and the CEO / Founder / Owner (view only), and HR duty | Every employee's login account (also people who left), in Emp-ID order: `{ empId, name, designation, departmentId, level, roleKey, officialEmail, employment, status: new\|active\|locked\|disabled, mustChangePassword, twoFactor: on\|off\|reset_required, lastSignInAt, lockedAt, createdAt, createdBy }`. `new` = created and nobody has signed in yet. **Never a password, a hash or a temporary password.** Accounts are created by the Director through `POST /employees` (above); the CEO / Founder / Owner sees them and creates none (403). Everyone else gets 403 |
 | `GET/POST /employees/:empId/documents`, `GET .../documents/:id/download`, `DELETE .../documents/:id` | self, HR, Director and above (employees add their own CV, CNIC copy, certificates; HR/Director add contracts) | Private storage. PDF, PNG, JPEG, .docx by real content, 10 MB. Download is permission-checked and logged; "delete" archives |
 | `POST/GET /employees/:empId/photo` | upload: self or Director/HR; view: everyone | JPEG or PNG, 2 MB |
@@ -120,7 +120,7 @@ Tracking data is insert-only (database triggers): there is no request that edits
 | `POST /activity/heartbeat` | logged in | Body `{ active: boolean }` only (was the mouse or keyboard used in the last minute). Sent every 60 s while the app is open. Only `active: true` keeps the session from timing out. Answer `{ ok, recorded }` (`recorded: false` when ignored: more than 6 a minute per session). It always keeps the session alive; the heartbeat itself is stored only between the person's check-in and check-out, and `recorded: true` means received (see `docs/ACTIVITY-ONLY-WHEN-CHECKED-IN.md`; the same holds for screens and browser signals) |
 | `POST /activity/screen` | logged in | Body `{ screen, path? }` (label, page path starting with `/`). One record per screen opened. A finance screen opened without its permission is recorded as a **blocked attempt**; for a blocked finance screen the record's target and description use the server's module of the page (for example Ledger), not the label the browser sent (the browser label is kept only in `details.screen`). At most 60 a minute per session |
 | `POST /activity/browser` | logged in | What the browser tab does inside Aceva. Body is one of `{ kind: 'away', how: 'tab'\|'window', screen, path?, section? }` (the Aceva tab went to the background for more than 10 seconds), `{ kind: 'back', awaySeconds, screen, path?, section? }` (it is in front again; `awaySeconds` 0 to 86400), `{ kind: 'section', section, screen, path? }` (another tab of the screen was opened) or `{ kind: 'site', host, own? }` (the **browser companion** extension says which website is in front: `host` is only its host name such as `github.com`, lower-cased; `null` means another app or a browser page that is not a website; `own: true` is the Aceva site itself) or `{ kind: 'app', app }` (the companion's **Windows helper** says which program is in front: `app` is only its name such as `Microsoft Excel`, letters, digits, spaces and `. , _ + ( ) & ' -`, at most 60; `null` means no program, the screen is locked or a system window; an optional `title` is the program's window title, any text up to 500 characters, which the **server cleans**: control characters removed, links, email addresses and numbers of 8 or more digits replaced by `[link]`, `[email]`, `[number]`, cut to 150 characters, and dropped entirely for browsers and password managers and for `app: null`). **Only labels, a duration, a host name, a program name and its cleaned window title**: the schema is strict, so a page address, a path, a port, a page title, text or keys are refused (400). A web page cannot see other tabs by itself; `site` exists only for people who installed the companion, which sends nothing when no signed-in Aceva tab is open and nothing from private windows. The server words the record (action `browser`, module from the path, `System` for `site`) and does not record the call a second time. Not a sign of use: only `section` keeps the session from timing out. At most 30 a minute per session (20 each for `site` and `app`); more answer `recorded: false` |
-| `POST /activity/export` | logged in | Body `{ rows, format: xlsx\|pdf\|csv, module?, dataset? }`. The screens build the file; this records that the export happened. Exports of finance or employee data with at least `largeExportRows` rows (default 500) raise an alert. One large-export alert per person, per kind of data (finance, employee) and hour: later large exports in that hour are only logged; the alert mail follows the alert. At most 10 exports a minute per session and 20 per person are recorded; a refused call still answers 200 with `{ ok: true, recorded: false }`, and a recorded one answers `{ ok: true, recorded: true }` |
+| `POST /activity/export` | logged in | Body `{ rows, format: xlsx\|pdf\|csv, module?, dataset? }`. The screens build the file; this records that the export happened. Exports of finance or employee data with at least `largeExportRows` rows (default 500) raise an alert. One large-export alert per person, per kind of data (finance, employee) and hour: later large exports in that hour are only logged; the alert mail follows the alert. At most 10 exports a minute per session and 20 per person are recorded; a refused call still answers 200 with `{ ok: true, recorded: false }`, and a recorded one answers `{ ok: true, recorded: true }`. **Finance, statement, spreadsheet, ledger, payroll and audit data is refused with 403 `export_not_recordable`** (by `module`, or by finance words in `module` or `dataset`): the server records those exports itself when it builds the file (`ExportRecorder`), so a browser cannot report one without the confirm-again. The refusal is audited (`activity.export_refused`, at most 5 audit rows a minute per session) and counted as a blocked attempt. The website sends this only for files it builds itself in demo mode; in the fully live website (`NEXT_PUBLIC_API_MODE=live`) a screen with no server file (journal list, lead list, activity search) says that no file can be made and sends nothing |
 | `GET /activity/me` | logged in | My activity: `today` (worked out live), my records of the last 14 days, this session's screens and heartbeats |
 | `GET /activity/events?empId&departmentId&module&action&source&from&to` | `activity.view_own` | Activity search, newest first, at most 2000 rows. **The Director and the CEO / Founder / Owner** (`activity.view_all` and `audit.view`) search themselves and everyone below them; everyone else gets only their own records. `changes` holds the old and new values, joined from the audit log rows of the same request. `departmentId` is a department code (`dep-eng`); empty filters mean "any" |
 | `GET /activity/online` | `activity.view_all` (the CEO / Founder / Owner, the Director, the CTO) | Sessions signed in now of the people **below** me: since, current screen, `currentSection` (the open tab of that screen, when there is one), `tab: front\|away` and `awaySince` (is the Aceva tab in front or in the background; the browser's own report), `site: { host, own?, since }` (the website in front now, only for people with the browser companion; `host: null` = another app or a browser page), `app: { name, title?, since }` (the program in front now and its cleaned window title, only with its Windows helper; `name: null` = none), `active` (use in the last 5 minutes; browser records are not use) or `idle`, device, city, `newDevice` |
@@ -409,7 +409,7 @@ Emp-ID in URLs. A month that payroll has locked refuses every change (`409 perio
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /attendance/today` | `attendance.self` | Server time, `date` (the WORK day: yesterday while a night shift that began then is still running), schedule (`endsNextDay` is true for hours such as 7 PM to 2 AM), own check-in/out, `checkInAllowedHere`, `checkInWindow` (`open`, `before_hours`, `after_hours`, `day_off`) and `nextCheckIn` (day and `HH:MM` it opens again, or null) |
+| `GET /attendance/today` | `attendance.self` | Server time, `date` (the WORK day: yesterday while a night shift that began then is still running), schedule (`endsNextDay` is true for hours such as 7 PM to 2 AM), own check-in/out, `checkInAllowedHere`, `checkInWindow` (`open`, `before_hours`, `after_hours`, `day_off`) and `nextCheckIn` (day and `HH:MM` it opens again, or null). **Polled** (the top bar asks every minute): it never keeps a session alive |
 | `POST /attendance/check-in`, `POST /attendance/check-out` | `attendance.self` | Once per day each (`409 already_checked_in` / `already_checked_out` / `not_checked_in`). Check-in only inside working hours: on a working day, from the start up to (not including) the end (`403 outside_working_hours`, audited); on a night shift the hours run past midnight and the part after midnight belongs to the day the shift started (see docs/OVERNIGHT-WORKING-HOURS.md); not limited while no work schedule is set. Check-out is not limited. Late after start + grace. Office-only rule when management turns it on (`403 outside_office_network`) |
 | `GET /attendance/me?month=`, `GET /attendance/employees/:empId?month=` | self; others need `attendance.view_team` and the person below the caller | Month view: on time, late, missed check-out, leave, holiday, absent |
 | `GET /attendance/team?date=`, `GET /attendance/team/summary?month=` | `attendance.view_team` | People below the caller only |
@@ -460,8 +460,8 @@ Module 10's `/reports`.
 | `GET /journal-entries` (filters `status`, `month`, `source`, `accountId`, `partyId`, `projectId`, `awaitingMe`, `q`), `GET /journal-entries/:id` | `finance.view` | |
 | `POST /journal-entries`, `PATCH /journal-entries/:id`, `POST /journal-entries/:id/submit` | `finance.entry_create` (the maker's own draft) | Optional `notes` (up to 2000 characters, blank = none): a longer note saved with the entry, returned as `notes` on every entry (`null` when there is none, always for entries the system creates) and found by the `q` search. `PATCH` replaces the whole draft, so leaving `notes` out clears it. A posted entry is never edited, so its note never changes |
 | `POST /journal-entries/:id/approve`, `/reject {reason}` | `finance.entry_approve`: **the Director approves every entry, whatever the amount** (D26). An entry is approved at exactly its level, so the Owner approves only entries the Director made (level 1) | Never the maker (`403 self_approval`); any other level `403 approval_limit`; "confirm again" above `finance_settings.step_up_above`. Large entries (above `finance_settings.owner_notify_above`) and capital or loan entries are reported to the Owner (audit action `finance.entry.owner_notified`); the Owner only views them |
-| `POST /journal-entries/:id/reverse {reason, date?}` | `finance.entry_create` | A draft with the lines swapped, which follows normal approval. One live reversal per entry (database index); a rejected reversal does not block a new one |
-| `GET /accounts`, `POST /accounts`, `PATCH /accounts/:id` | view / `finance.entry_create` | Chart of accounts in five groups; system roles map automatic postings to accounts. New equity accounts need Owner approval by default (only the Owner may create one without it, `403 owner_only`); a sub-account of an account that needs Owner approval (for example under 2500 Loans) always needs it too (`409 owner_approval_inherited`, also enforced by the database). `PATCH` can add the rule but never remove it (`403 owner_only`) |
+| `POST /journal-entries/:id/reverse {reason, date?}` | `finance.entry_create` | A draft with the lines swapped, which follows normal approval. One live reversal per entry (database index); a rejected reversal does not block a new one. Module 11 adds one refusal: `409 already_corrected` (with `correctedBy`) when the entry is itself a reversal whose original already has a live corrected copy (see "M11: spreadsheet and insight graphs") |
+| `GET /accounts`, `POST /accounts`, `PATCH /accounts/:id` | view / `finance.entry_create` | Chart of accounts in five groups; system roles map automatic postings to accounts. New equity accounts need Owner approval by default (only the Owner may create one without it, `403 owner_only`); a sub-account of an account that needs Owner approval (for example under 2500 Loans) always needs it too (`409 owner_approval_inherited`, also enforced by the database). `PATCH` can add the rule but never remove it (`403 owner_only`). Module 10 adds `statementRole` (one of 24 roles: what the account IS in the statements; `null` = not mapped yet) to the request bodies and to `AccountView`: a role that does not fit the group is `400 role_group_mismatch`, a bank account must be `cash` (`400 bank_role_must_be_cash`, and it defaults to `cash`), `isOci` is for equity accounts only (`400 oci_equity_only`), and once the account has posted lines in a CLOSED month its role, OCI flag and bank flag are locked (`409 mapping_locked`, also enforced by a database trigger; reopen the month first). Income and expense accounts default to `revenue` and `expense`; any other new account stays unmapped unless the caller sends a role. A role change needs a `reason` and is logged in `finance.account.updated` (`details.statementRole = { from, to }`) |
 | ~~`PUT /accounts/:id/owner-approval`~~ | removed (D26) | The "Owner approves" flag now means "report to the Owner". It is on for equity accounts and loan sub-accounts, can only be added (`403 owner_flag_locked` when removing it or creating an unflagged equity account), and the database still refuses a removal without an Owner audit row |
 | `GET /bank-accounts`, `POST /bank-accounts`, `PUT /bank-accounts/:id/details` | view / entry_create / entry_create | Account numbers are encrypted and masked |
 | `POST /bank-accounts/:id/reveal` | `finance.view` + "confirm again" | Shows the full number once; audited without the number |
@@ -470,7 +470,7 @@ Module 10's `/reports`.
 | `POST /bills/:id/receipt`, `POST /receipts/journal-entries/:id`, `GET /receipts/:id` | attach: entry_create; download: view | A receipt is attached to a bill or to a journal entry. PDF, PNG or JPEG by real content, 10 MB, private storage; downloads audited |
 | `GET /payments`, `GET /payments/:id`, `POST /payments`; `GET/POST /transfers` | reads: view; create: entry_create | No overpayment; the payment currency must match |
 | `GET/POST /bank-statements`, `POST /bank-statements/auto-match`, `POST /bank-statements/lines/:id/match`, `/unmatch`, `/create-entry` | view / entry_create | CSV import (a file is imported once), suggestions, matching |
-| `GET /periods`, `GET /periods/:month` | view | Live checklist: entries posted, bank reconciled, payroll posted, USD revalued, trial balance |
+| `GET /periods`, `GET /periods/:month` | view | Live checklist: daily expenses recorded (only when the month has any), entries posted, bank reconciled, payroll posted, USD revalued, trial balance |
 | `GET /periods/:month/revaluation?rate` | view | USD revaluation preview (default: the saved month-end rate) |
 | `POST /periods/:month/revaluation-preview {rate}`, `POST /periods/:month/revalue` | view + entry_create | Preview with a rate; create the month-end revaluation entry (once per month; it waits for approval) |
 | `POST /periods/:month/close`, then `/approve-close` or `/reject-close` | finance duty (`finance.close`), then **the Director** (`finance.close_approve`, D25), never the person who ran it | The checklist is checked again at approval |
@@ -478,7 +478,459 @@ Module 10's `/reports`.
 | `GET /settings/finance` | `finance.view` | `{ stepUpAbove, ownerNotifyAbove, financeYearStartMonth }`. `GET /settings/approval-limits` no longer exists (there are no approval tiers) |
 | `PUT /settings/finance` `{stepUpAbove, ownerNotifyAbove, financeYearStartMonth, reason}` | **the Director** (`finance.authority_manage`, D26) + a reason and "confirm again" (audited) | The Owner and Finance cannot change it (404). Migration `20261119090500_ledger_director_approves_all` removed the `approval_limits` table |
 | `GET /ledger/reports/{trial-balance, general-ledger, ar-aging, ap-due, profit-by-project, profit-by-client}` | `finance.view` | |
-| `GET /ledger/export?from&to` | `finance.export` + "confirm again" | CSV with a watermark line; formula injection blocked; audited |
+| `GET /ledger/export?from&to` | `finance.export` + "confirm again" | CSV; first line `Confidential, exported by ACV-0003 on 12 Jan 2027 14:05 (Pakistan time)`; formula injection blocked; no byte-order mark. Built through the shared `ExportRecorder`: audit row `finance.export` (format and row count only, never the data) and an activity note with the row count for the large-export alert |
+
+## M10: financial statements and reports
+
+Shapes: `packages/contracts/src/statements.ts` (`FinancialStatementView` and the request schemas). Every route is a finance
+screen: 10-minute idle limit, and a person without the permission a route needs gets **404 `not_found`** ("Not found", the
+same body as a page that does not exist) and the refusal is written to the audit log (`access.denied`, with the missing
+permission). Nobody gets 403 for a missing permission here. Only the two lock-outs below answer 403.
+
+Amounts are exact decimals sent as strings with two decimals (`"2468500.00"`, `"-4500.00"`). **Everything is in PKR by
+default** (`currency` defaults to `PKR`, `rate` is `"1.000000"`). `currency=USD` is only a display conversion at one saved
+rate (the latest USD rate saved on or before `to`; none gives `400 rate_missing`). It is never stored: snapshots, finals, hashes,
+audit rows and file names are PKR. Statements count **posted** entries only (drafts, entries waiting for approval and rejected
+entries never count; a reversed entry and its reversal cancel).
+
+**Unpaid invoices as at a past day** (the `ar-aging` report here, `GET /ledger/reports/ar-aging` and `GET /insights/ar-aging`)
+follow the ledger of that day: a payment counts as paid when it is dated on or before that day, **unless a posted reversing entry
+dated on or before that day had taken it back**. A reversal dated later does not change the past figure, so the ageing equals the
+receivable balance of that day. A cancelled invoice leaves the list as soon as the cancellation is asked for, while its reversing
+entry may still wait for approval (Modules 9 and 13), so until then the list can be lower than the ledger. **Bills to pay**
+(`ap-due`) shows what is still open now, whatever the date: every posted payment that has not been taken back counts.
+
+**Query** (all read routes; the two export routes add `format`)
+
+| Field | Values | Meaning |
+|---|---|---|
+| `from`, `to` | `YYYY-MM-DD` | Required. `from` must not be after `to`, at most 3,660 days apart (else `400 invalid_range`). The as-at types (balance sheet, trial balance, unpaid invoices, bills to pay) use `to`; `from` is still required |
+| `currency` | `PKR` (default), `USD` | Display currency. USD converts every line (`round2(pkr / rate)`) and every total from the exact PKR total, so a total can differ from the sum of its lines by a few cents; the checks stay decided in PKR |
+| `compare` | `true`, `false` (default) | Adds the previous period and a `compareAmount` on each line. A range of whole calendar months is compared with the same number of whole months before it, any other range with the same number of days. Reports ignore it |
+| `version` | `1` to `9999` | Opens an older saved version of a whole closed month (`404 not_found` if that version does not exist) |
+| `accountId` | uuid | General ledger only (required) |
+| `by` | `project` (default), `client` | Profit report only |
+| `format` | `csv` (default), `html` | Export only. `html` is the printable page (the browser saves it as PDF) |
+
+Any other bad value (a day that does not exist, `currency=EUR`, `compare=yes`, an unknown `type`) is the usual
+`400 Validation failed` with `issues`.
+
+**Answer** (`FinancialStatementView`): `type`, `from`, `to`, `currency`, `rate`, `rateDate`, `compare` (the previous
+range), `sections` (the statements) or `table` (the reports: `columns` and `rows`), `checks` (each with `label`, `left`,
+`right`, `pass`), `warnings` (`unmapped_account`, `usd_not_revalued`; they do not block by themselves), `status`
+(`draft`, `snapshot`, `final`), `snapshotAt`, `snapshotVersion`, `superseded`, `finalBy` (Emp-ID), `finalAt`, `notice`,
+`integrity` (`sha256`, `verified`, `liveMatches`), `generatedAt`, `accountId` (general ledger). Each statement carries its
+own check: balance sheet "Assets must equal liabilities plus equity", income statement "Profit must equal the current-year
+profit in equity", cash flow "Closing cash must equal cash and bank on the balance sheet", changes in equity "Closing equity
+must equal equity on the balance sheet", comprehensive income "Net profit must match the income statement". The trial balance
+report carries the sixth, "Total debits must equal total credits"; the other five reports have no check.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /statements/:type` (`balance-sheet`, `income`, `cash-flow`, `equity`, `comprehensive`) | `statements.view` (Owner, Director, Finance) | The statement for the range, worked out from the posted ledger each time. `status` is `draft` (live figures), or `snapshot` for exactly one whole calendar month whose current close has been saved (taken a few seconds after the close, see below; until then `draft` with the notice "The closed-month snapshot is still being prepared"), or `final` when the Director marked this type and range final and no month of it was reopened since. A reopened month answers `draft` with a `notice` that names the day and the kept snapshot. A snapshot or final comes from its stored content (PKR), with `integrity.verified` (the stored content still matches its SHA-256) and `integrity.liveMatches` (the live books still give the same figures; false means the books changed after it was saved). Every read is recorded as a sensitive view (activity, category `finance_statement`, no amounts) and writes no audit row. `Cache-Control: private, no-store`. Errors: `400 invalid_range`, `400 rate_missing`, `404` (no permission, or an unknown `version`) |
+| `GET /reports/:type` (`trial-balance`, `general-ledger`, `ar-aging`, `ap-due`, `profit-by-project`, `tax-payable`) | `statements.view` | The same answer with a `table` and `sections: []`. `general-ledger` needs `accountId` (opening row, every posted line with its `entryId`, closing row). `ar-aging` (unpaid invoices by age) is as at `to` (see "Unpaid invoices as at a past day" above); invoices are aged by the days since the issue date (M9's rule). `ap-due` (bills to pay) lists what is still open now; `to` only counts how many days each bill is overdue or left until its due date. `profit-by-project` takes `by`. `tax-payable` lists every tax account with opening, added, paid and closing. `status` is always `draft`. Same headers and recording as the statements. Errors: `400 invalid_range`, `400 rate_missing`, `400 account_required`, `400 unknown_account`, `404` |
+| `GET /statements/snapshots/:month` (`YYYY-MM`) | `statements.view` | The saved versions of a month, oldest first: `{ month, versions: [{ version, createdAt, byEmpId, source (close or backfill), current, supersededAt, verified, types }] }`. A reopen makes the version `supersededAt` that moment; the next close adds the next version. A known month with no snapshot yet answers `versions: []`; a month the system knows nothing about is `404` |
+| `POST /statements/:type/mark-final` `{from, to}` | `statements.view` **and** `finance.close_approve` (**the Director only**; the Owner and Finance get 404) | Marks the five statement types final for a range: `200` with the statement (`status: final`, `finalBy`, `finalAt`, `integrity`). No "confirm again" (plan section 16 does not list it). Allowed only when every month of the range is closed and **all six checks pass** (not only the check of this statement: a bad chart that fails the cash flow check also refuses the balance sheet). The figures are stored word for word with their SHA-256 in `statement_finals` (insert-only). Two marks of the same statement and range at the same moment give one `200` and one `409 already_final`. Reopening any month of the range afterwards ends the final: the read shows `draft` with a notice, and the range can be marked again after the next close. Errors: `400 not_a_statement` (a report name or any other word), `400 invalid_range`, `409 already_snapshot` (one whole closed month is already a snapshot, nothing to mark), `409 period_not_closed` (carries `months`, the months still open), `409 checks_failed` (carries `checks`, all six with their amounts), `409 already_final`, `409 try_again` (the books changed while it was being prepared; repeat the request). Audit `statements.marked_final`, target `statement` / `<type>:<from>..<to>`, details `{ sha256, checksPassed, count }` only (the labels of the checks that passed and how many ran; never an amount). Activity: one "approve" record. `Cache-Control: private, no-store` |
+| `GET /statements/:type/export`, `GET /reports/:type/export` | `statements.view` **and** `statements.export` (**Owner and Director**; Finance, CTO and everyone else get 404) | The file, built by the server: CSV (default) or the printable page (`format=html`). The checks run in this order and nothing is read from the books before the last one passes: permission (404), **level 1 to 3 only** (`403 export_level_not_allowed`, audited as `access.denied` with `{ attempted, level }`; a second lock in case a duty or role ever gives the key to someone at level 4 or below), range (`400 invalid_range`, before anybody is asked to confirm), **confirm again** (`403 step_up_required`, audited as `access.denied`; password and code, valid 5 minutes for the session). Then the view is built exactly as the read builds it (same status, same figures; PKR unless `currency=USD` is asked for, and then the file states "converted at 281.000000 PKR per USD (rate of 2026-08-31)"). Audit `statements.exported`, target `statement` or `report` / `<type>:<from>..<to>`, details `{ format, rows, currency, status }` (never the data); the row count also goes to the activity record, so a file with at least `largeExportRows` rows (default 500) raises the large-export alert |
+
+**The export file.** Highly confidential. The first line is the watermark
+`HIGHLY CONFIDENTIAL, exported by ACV-0003 on 12 Jan 2027 14:05 (Pakistan time)` (the Emp-ID from the session, the server clock in
+Pakistan time). CSV: a byte-order mark, then the watermark as one quoted cell, then the title, the range and the currency
+(`Balance sheet,As at 2026-08-31,PKR`), a header row `Line,Code,Amount[,Previous period,Change %]`, one row per line, a blank row,
+the checks as `Check,Left,Right,Result`, and the status. Amounts are real numbers (a negative amount stays a number); text cells are
+neutralised against spreadsheet formulas. Printable page: the watermark in the page header and in a footer that repeats on every
+printed page, the statement as tables, no script, every value escaped. Headers: `Content-Type` `text/csv; charset=utf-8` or
+`text/html; charset=utf-8`; CSV `Content-Disposition: attachment; filename="..."`, page `Content-Disposition: inline; filename="..."`;
+`Cache-Control: private, no-store`; `X-Content-Type-Options: nosniff`; the page also `Content-Security-Policy: default-src 'none';
+style-src 'unsafe-inline'`. File name: `statements-` (reports: `reports-`) + type + from + to, then `-usd` for a USD file, then
+`-HIGHLY-CONFIDENTIAL`, for example `statements-balance-sheet-2026-07-01-2026-08-31-HIGHLY-CONFIDENTIAL.csv`; only letters, digits and
+hyphens ever reach it. No header carries the watermark (read the first line of the file). The server does not list
+`Content-Disposition` as readable for another origin, so the website works the file name out itself by the same rule.
+
+**Chart of accounts (M9 routes, extended by Module 10).** `GET /accounts` (`finance.view`) gains `statementRole`, one of 24 roles
+that say what the account IS: asset `cash`, `receivable`, `prepayment`, `tax_asset`, `other_asset`, `fixed_asset`,
+`accumulated_depreciation`; liability `payable`, `salary_payable`, `tax_payable`, `accrued`, `customer_advance`, `other_liability`,
+`loan`; equity `share_capital`, `retained_earnings`, `dividends`, `other_equity`; income `revenue`, `other_income`, `fx`; expense
+`expense`, `depreciation`, `finance_cost`, `fx`. `null` means "not mapped yet". `POST /accounts` and `PATCH /accounts/:id`
+(`finance.entry_create`: Finance; the Owner and the Director get 404) accept `statementRole` (and, on equity accounts, `isOci`);
+`PATCH` still needs `reason`. Refusals: `400 role_group_mismatch` (the role does not fit the account's group; the database
+checks the same table), `400 bank_role_must_be_cash` (a bank account is always `cash`, and a new bank account defaults to it),
+`400 oci_equity_only` (other comprehensive income is only valid on an equity account), `409 mapping_locked` (the account has
+posted lines in a closed month, so its role, OCI flag and bank flag cannot change until that month is reopened; also a database
+trigger). A new income account defaults to `revenue`, a new expense account to `expense`; any other new account stays unmapped
+until a role is sent. A role change is logged in `finance.account.updated` with `details.statementRole = { from, to }`. An
+account with figures and no role shows the warning `unmapped_account` on the statements and fails the cash flow check.
+
+**Other new error codes.** `403 export_level_not_allowed` and `403 step_up_required` (exports), `409 try_again` (mark final: the
+books changed while it was being prepared; the request can simply be repeated). Missing permission is always 404 on these routes.
+
+**Month-close snapshot.** There is no route that writes a snapshot. When the Director approves a month close, M9 writes the
+event `finance.period.closed`; the consumer `statements.snapshot` then stores the month's five statements (PKR, the finance-year
+start month and the closing USD rate, if one is saved) as one saved version, a few seconds later (`OUTBOX_DISPATCH_INTERVAL_MS`,
+default 5 seconds). A reopened month shows live figures again and keeps the old version for the record; the next close adds
+version 2. A failing check does not stop the close or the snapshot: it is stored and shown red. Audit `statements.snapshot_created`
+(actor: nobody) or `statements.snapshot_backfilled` (the repair job for a month that was closed before snapshots existed, or whose
+event was lost), details `{ month, version, types, allChecksPass, closedByEmpId }`. See `docs/EVENTS.md`.
+
+**`POST /activity/export` (M4)** refuses statement, finance, sheet, ledger, payroll and audit data with `403 export_not_recordable`
+(see its row in "M4: activity tracking"): the server records these exports itself when it builds the file, so a browser cannot
+report one without the confirm-again.
+
+**Audit actions (Module 10).** `statements.marked_final`, `statements.exported`, `statements.snapshot_created`,
+`statements.snapshot_backfilled`; refused attempts as `access.denied`; a role change as `finance.account.updated`. Audit details
+never hold an amount or a statement line.
+
+## M11: spreadsheet and insight graphs
+
+Shapes: `packages/contracts/src/sheet.ts` (the request schemas and the answers `SheetRowsPage`, `SheetRowView`, `SheetSavedView`,
+`SheetImportPreviewView`, `SheetImportCommitView`, `SheetCorrectionResultView` and the `Insight...View` family) and
+`packages/contracts/src/money-math.ts` (the exact totals of the screen). Module 11 adds **no permission key, no event, no
+scheduled job and no environment variable**, and no npm package (decision D15: no Excel library, so CSV only).
+
+Every route is a finance screen: 10-minute idle limit, and a person without ALL the permissions a route needs gets **404
+`not_found`** (the same body as a page that does not exist) and the refusal is written to the audit log (`access.denied`, with the
+missing keys). Nobody gets 403 for a missing permission here. The only 403s are `step_up_required` and `export_level_not_allowed`
+(export), `not_maker` (draft edit) and `not_owner` (someone else's shared view). A request keeps the session alive, so the screens do
+not poll these routes. Reads answer `Cache-Control: private, no-store`. Errors have the house shape `{ statusCode, code, message }`;
+a wrong value (a day that does not exist, `status=other`, a list of more than 50 ids) is the usual `400 Validation failed` with
+`issues`. Reads write no audit row (the activity tracker already notes the visit as "Spreadsheet" or "Insights"); every change,
+import, correction and export does.
+
+Amounts are exact two-decimal strings (`"15000.00"`, `"-4500.00"`), never floats. **Everything is in PKR**: the ledger base, every
+total, every drill list and the export file. A row also carries its amounts in the currency of its entry (`debit`, `credit`, with
+`currency` and `exchangeRate`) next to the PKR ones (`baseDebit`, `baseCredit`). USD is only an optional display conversion at one
+saved rate (see "Insights" and the export's `display`); it is never the default and never stored.
+
+**Who gets what** (checked for every route by the test `m11-access`):
+
+| Caller | Rows, views, insights | Export (CSV) | Import | Draft edit and correction |
+|---|---|---|---|---|
+| Owner (ACV-0001), Director (ACV-0003) | Yes (the Owner and the Director may also keep personal views) | Yes, after "confirm again" | 404 | 404 |
+| Finance (ACV-0010) | Yes | 404 (holds no `finance.export`) | Yes | Yes |
+| CTO, Sales, developers | 404 | 404 | 404 | 404 |
+| Not signed in | 401 | 401 | 401 | 401 |
+
+**Limits**
+
+| What | Limit | Answer when it is passed |
+|---|---|---|
+| Lines in one window of the spreadsheet (screen and export) | 20,000 | `400 too_many_rows` with `{ total }`: "Narrow the dates" |
+| Page of rows | `page` 1 and up, `pageSize` default 1,000, at most 2,000 | A larger value is refused (400 validation), not cut |
+| A filter list (`account`, `client`, `project`, `emp`) | 50 ids; the search text `q` at most 100 characters | 400 validation |
+| Import file | 2 MB, 5,000 data rows, 200 lines per entry, one file in the field `file` | `413 file_too_large`, `400 too_many_rows`; an entry of more than 200 lines gets `too_many_lines` on its rows (see below) |
+| Saved views | 50 per person; a name of 3 to 80 characters; a definition of at most 16 KB (the grid's own filters 8 KB and 4 levels deep), at most 3 sort keys, column width 40 to 800 | `409 view_limit`, `400 view_too_large`, `400 invalid_view` |
+| One correction | 1 to 10 edits (each on a different line), a reason of 5 to 500 characters | 400 validation |
+| The graphs | A range of at most 3,660 days; `top` 1 to 12 (default 6); a drill list of at most 1,000 lines | 400 validation; the list is cut (`truncated`) but its total stays exact |
+
+### Spreadsheet rows
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /ledger/rows` | `finance.view` and `sheet.view` | Every ledger line as one row, with the exact totals of the whole window. Query: `from`, `to` (entry dates; the screen always sends a range), `status` (`in_books` default, `all`, `draft`, `pending_approval`, `posted`, `rejected`, `reversed`), `account`, `client`, `project` (ids, comma list), `emp` (Emp-IDs, comma list), `group` (`asset`, `liability`, `equity`, `income`, `expense`), `currency` (`PKR` or `USD`: a filter on the currency of the ENTRY, not a display currency), `q` (search in the line or entry description, the entry number and the client name), `page`, `pageSize`, `sort` (`date_desc` default: date, entry number, line number, newest first; `date_asc` turns it round). Answer `SheetRowsPage`: `items`, `total` (rows in the window), `page`, `pageSize`, `totals` (`{ baseCurrency: "PKR", lines, debit, credit, byCurrency: [{ currency, debit, credit }] }`: exact sums of the WHOLE window, `debit` and `credit` in PKR, worked out by the database on exact decimals) and `includesUnposted` (true when the status filter can include drafts, waiting or rejected lines). Errors: `400 too_many_rows` (the window holds more than 20,000 lines; carries `total`), `400 bad_range` (`from` after `to`). The search text is literal: `%` and `_` are ordinary letters |
+| `GET /ledger/rows/export` | `finance.view`, `sheet.view` **and** `finance.export` (Owner and Director; Finance, CTO and everyone else get 404) | The CSV of the same window, no paging. Same filters as above (the filters typed inside the grid on the screen are NOT applied). The checks run in this order and nothing is read from the books before the last one passes: permission (404), **level 1 to 3 only** (`403 export_level_not_allowed`, audited as `access.denied`), range (`400 bad_range`), **confirm again** (`403 step_up_required`; password and code, valid 5 minutes for the session), then the 20,000-line cap (`400 too_many_rows`). PKR unless the extra parameter `display=USD` is sent; USD adds two columns and a note line stating the rate and its day, and answers `400 rate_missing` when no rate is saved on or before `to` (the website never sends it: its export is PKR). Audit `sheet.exported` (target `sheet`, `<from>..<to>`; details `{ format: "csv", rows, currency, status, filtered, from, to }`, never the data), and the row count goes to the activity record, so a file of at least `largeExportRows` rows (default 500) raises the large-export alert |
+
+**The row** (`SheetRowView`): `id` (the journal LINE id), `entryId`, `entryNumber`, `lineNo`, `date`, `accountId`, `accountCode`,
+`accountName`, `group`, `description` (the line's own text, else the entry's), `partyId`, `partyName`, `partyKind`, `projectId`,
+`projectCode`, `projectName`, `empId`, `employeeName`, `currency`, `exchangeRate` (6 decimals), `debit`, `credit` (entry
+currency; the other side of a line is `"0.00"`), `baseDebit`, `baseCredit` (PKR), `status` (`draft`, `pending_approval`, `posted`,
+`rejected`, `reversed`: a posted entry with a posted reversal shows `reversed`), `source`, `editMode`, `lockedReason`,
+`correctsNumber` (a corrected copy: the entry it replaces) and `reversedByNumber` (an original: its reversal).
+
+Filter notes. `in_books` is the default: posted entries, **reversed originals included** (an original and its reversal cancel to
+zero, so the totals are right). `posted` is posted and NOT reversed. `reversed` is posted with a posted reversal. A caller who lacks
+`payroll.view` never gets the lines of payroll, payroll payment or advance entries (rule S1: they tag individual employees; today
+every holder of `sheet.view` also holds `payroll.view`, so nothing changes now).
+
+**What an edit does** (`editMode`, decided by the server for the caller):
+
+| `editMode` | When | `lockedReason` |
+|---|---|---|
+| `draft` | A draft, made by hand, by the caller who holds `finance.entry_create`, in an open month | none: the cell is edited in place |
+| `correction` | A posted entry made by hand (source `manual`), not itself a reversal, with no live reversal and no live corrected copy, and the caller holds `finance.entry_create` | none: an edit creates two correcting drafts |
+| `locked` | Everything else | The sentence the screen shows. A draft: "Only ACV-0010 can edit this draft", "Made by the system (payroll)", "A reversal cannot be edited here", "Only the finance person who prepares entries can edit a draft", or a closed-month sentence. Waiting: "Waiting for approval. The approver can reject it so it can be fixed". Rejected: "Rejected. Make a new entry". Posted: "Reversed by JE-2026-0071", "Made from INV-2026-0012. Correct it there" (an invoice, bill, payment, transfer, payroll... entry), "A reversal cannot be corrected. Make a new entry", "Already being corrected by JE-2026-0072", and for the Owner and the Director "Posted: read-only. The finance person makes corrections" |
+
+### Saved views
+
+A saved view holds settings only (ids, codes, the sort, the column widths and frozen columns, the totals formula), never a name or
+an amount, so sharing a view shares no figures. Five built-in views are code, not rows: ids `builtin:all-in-books` ("All lines in the
+books"), `builtin:month-expenses-by-project` ("This month's expenses by project"), `builtin:waiting-approval`, `builtin:usd-lines`,
+`builtin:revenue-by-client`. A view stores a relative period (`this_month`, `last_month`, `this_quarter`, `this_finance_year`,
+`last_12_months`) or two fixed days, so "November expenses" saved with `this_month` does not go stale.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /sheet/views` | `finance.view`, `sheet.view` | The built-in views first, then mine, then the views others shared. Each: `id`, `name`, `definition`, `shared`, `builtIn`, `mine` (may the caller change it), `ownerEmpId`, `updatedAt` |
+| `POST /sheet/views` | same | `{ name, shared? (false), definition }` (`definition` is strict: `{ version: 1, filters, filterModel?, sort, columns, columnOrder?, totals }`, an unknown key is refused). 201 with the view. Errors: `409 view_name_taken` (one name per person, capitals ignored; a built-in name counts), `409 view_limit` (50), `400 invalid_name`, `400 invalid_view`, `400 view_too_large`. Audit `finance.sheet.view_saved` (details: name and share switch) |
+| `PATCH /sheet/views/:id` | same | `{ name?, shared?, definition? }`, at least one. **The owner only**: `403 not_owner` on a shared view of someone else, **404** on a private view of someone else (its existence is not revealed), `409 built_in` on a `builtin:` id, `409 view_name_taken`. Audit `finance.sheet.view_updated` (before and after name and switch, `definitionChanged`) |
+| `DELETE /sheet/views/:id` | same | 204. The owner only, same refusals. Audit `finance.sheet.view_deleted` |
+
+### Import from CSV
+
+Excel files are not read (decision D15): save the sheet as CSV (UTF-8) first. The file is judged by its content, never by its name or
+its declared type. **The template** (the first row names the columns, any order and any case; `project` is optional):
+
+```
+ref,date,account,description,debit,credit,project
+A1,2026-11-18,5300,Internet top-up,15000.00,,
+A1,2026-11-18,1100,Internet top-up,,15000.00,
+```
+
+`ref` groups lines into entries (lines of one `ref` may be far apart in the file; at most 40 characters). `date` is `YYYY-MM-DD` and a real
+day. `account` and `project` are CODES (`5300`, `DEMO-WEB`), not ids. `debit` and `credit` are decimals with at most 2 places; exactly one is
+more than zero; a thousands comma is accepted only inside quotes (`"1,250.00"`). Everything is PKR at rate 1 (a file with a currency
+column is refused). Row numbers are spreadsheet row numbers: the header is row 1. An entry with any error is excluded as a whole; its
+clean rows say "Another line of this entry has an error". A **duplicate** is an entry with the same date, the same PKR total and the
+same (account, side, amount) lines as another entry of the file or as an existing entry that is not rejected (descriptions, projects and
+the order of lines are ignored).
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `POST /sheet/import` | `finance.view` and `sheet.import` (Finance) | **Preview, saves nothing.** Multipart, field `file`. `200` with `SheetImportPreviewView`: `fileName`, `sha256`, `rowCount`, `entryCount`, `goodEntryCount`, `goodRowCount`, `errorRowCount`, `rows` (each: `row`, `ref`, `date`, `accountCode`, `accountName`, `description`, `debit`, `credit`, `project`, `errors: [{ code, message }]`, `ready`) and `entries` (`ref`, `rows`, `total`, `ready`). Not audited (nothing changes). A file that cannot be read at all answers `400` (`413` over 2 MB) with `{ statusCode, code, message, errors: [{ code, message }] }` |
+| `POST /sheet/import/commit` | `finance.view`, `sheet.import` **and** `finance.entry_create` | **Saves each good entry as a DRAFT** (nothing is posted). Multipart: the same `file` again, and the text field `submit` (`"true"` also submits every saved draft for approval; default false). The server reads the file again and checks everything again; it never trusts rows sent by the browser. `201` with `SheetImportCommitView`: `batchId`, `created: [{ ref, id, number }]`, `skipped: [{ ref, errors }]` (an entry that became invalid since the preview, for example a month closed meanwhile), `submitted`. Each entry is its own transaction through the normal draft code (history note "Imported from <file> (batch ...)", `sourceRef` `import:<batchId>`); with `submit` it goes through the normal submit (approval level, owner notice and audit are the usual ones). **Only ONE commit runs at a time in the whole system**: a second one that arrives while another is running is refused at once with `409 import_running` ("Another import is being saved right now. Wait until it has finished, then import the file again"; nothing is read or saved, there is no audit row, the preview is not held up, and the person tries again in a moment). The duplicate check is still made again for each entry under a lock, so an entry exists once even when a commit starts the moment another one finished (its entries are skipped as duplicates); four entries are saved at a time, so **entry numbers follow the order of saving, not strictly the order of the file**. Errors: `409 import_running` (another commit is running, see above), `409 nothing_to_save` (no entry can be saved; carries `skipped`), the file errors of the preview, and `500` if a real fault stops the commit (the drafts already saved stay; the audit row says `incomplete: true`; importing the file again finishes the job, because what was saved now shows as a duplicate). Audit `finance.sheet.imported` (target `batch:<batchId>`; details: `fileName`, `sha256`, `rows`, `entries`, `created` (entry numbers), `createdCount`, `skipped` (refs), `skippedCount`, `submit`; never a description, amount, account or project). Each draft also has the normal `finance.entry.created` audit row (and `.submitted`, `.owner_notified` with `submit`) |
+
+**File errors** (`400` unless stated; `code` is the first error's code, `errors` lists all of them): `no_file`, `empty`, `missing_columns`,
+`duplicate_column`, `unknown_column` (also a `currency` column), `excel_not_supported` ("This looks like an Excel file. Save it as CSV
+(UTF-8) first", for a zip or old Excel file, other binary files get "This is not a CSV text file"), `not_utf8`, `bad_quotes`,
+`too_many_rows` (over 5,000 data rows), `file_too_large` (**413**, over 2 MB). The upload itself can also answer `400 bad_upload`
+(two files, a file in another field, a body that ends too soon, not multipart; `{ statusCode, code, message }` with no `errors`).
+
+**Row errors** (in `rows[].errors`): `missing_ref`, `bad_date`, `missing_account`, `unknown_account` ("Unknown account 5999"),
+`header_account`, `account_archived`, `currency_mismatch`, `bad_amount`, `both_sides`, `no_side` ("Give a debit or a credit (one of them, more
+than zero)"), `unknown_project`, `text_too_long`, `period_closed` ("October 2026 is closed. Ask the Director to reopen it"), `period_closing`,
+`wrong_column_count`. **Entry errors** (on every row of the entry): `unbalanced_entry` ("Entry A2: debits 42,000.00 do not equal credits
+40,000.00"), `too_few_lines`, `too_many_lines`, `mixed_header` (lines of one `ref` differ in date or project), `missing_description`,
+`total_too_large`, `duplicate_in_file` ("Same as entry A1 in this file (rows 2 to 3)"), `duplicate_of_existing` ("Same as JE-2026-0042
+(posted 3 Nov 2026, 15,000.00)"), `other_line_error` ("Another line of this entry has an error").
+
+### Editing
+
+These two paths share the `journal-entries` prefix with Module 9 and never meet its routes. Both need `finance.view` and
+`finance.entry_create`: **the Finance duty only**; the Owner and the Director get 404 (they approve and watch, they do not prepare).
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `PATCH /journal-entries/:id/lines/:lineId` | `finance.view`, `finance.entry_create` | Changes ONE cell of a **DRAFT**: `{ description?, debit?, credit? }` (at least one; the amount is in the currency of the entry; a line has a debit OR a credit, so the other side is never sent). **Only the maker**, only a manual draft, only an open month. On a two-line entry the other line follows, so the entry still balances. Answer: the whole `EntryView`; **the lines have NEW ids** (Module 9 re-creates the lines of a draft on every update), so the screen takes the ids from the answer, and an old `lineId` answers `400 invalid_line`. Errors: `409 invalid_transition` (not a draft, or not a manual entry), `403 not_maker`, `409 period_closed` / `period_closing`, `400 wrong_side` (an amount typed on the wrong side of a line), **`400 needs_composer`** ("This entry has more than two lines. Open it, reverse it and enter the corrected entry"), `400 no_change`, `400 invalid_line`, `400 unbalanced_entry`, `404`. Audit: the normal `finance.entry.updated` |
+| `POST /journal-entries/:id/correction` | `finance.view`, `finance.entry_create` | **Corrects a POSTED entry** in one step. `{ reason? (5 to 500; the server writes one from the change when missing), date? (an open-month day; default today in Pakistan time), submit? (false), edits: [{ lineId, description?, debit?, credit? }] (1 to 10) }`. In ONE transaction it creates two drafts, both dated `date`, both made by the caller: a **reversal** of the original ("Reversal of JE-2026-0042: <reason>", source `reversal`) and a **corrected copy** ("Correction of JE-2026-0042: <description>", source `manual`, linked to the original by `corrects_id`). With `submit: true` both are also submitted in the same transaction. `201` with `SheetCorrectionResultView`: `{ original: { id, number }, reversal: EntryView, corrected: EntryView }`. Nothing is posted and nothing is confirmed again here: the Director approves each draft (above `step_up_above` he confirms again, as for any entry). Errors, in the order checked: `404`; `409 invalid_transition` (not posted); `409 not_correctable` (source is not `manual`, or it is a reversal: it names the source, "correct it where it was made"); `409 already_corrected` (a live corrected copy exists; carries `correctedBy`); `409 already_reversed` (a live reversal exists; carries `reversedBy`); the edit errors above (`wrong_side`, `needs_composer`, `no_change`, `invalid_line`, `unbalanced_entry`); `409 period_closed` / `period_closing` for `date`. A rejected copy or reversal does not count as live. Two corrections at the same moment: one wins, the other gets `already_corrected`. History event `correction_created` on the original; audit `finance.entry.correction_created` (target the original's number; `reason`; details `{ reversal, corrected, date, edits: [{ lineNo, field, from, to }], submitted }`) |
+
+**What the correction changes in Module 9 routes** (additive; every old behaviour stays): `GET /journal-entries` and
+`GET /journal-entries/:id` answer five more fields on every entry: `correctsId`, `correctsNumber` (set on a corrected copy),
+`correctedById`, `correctedByNumber` (set on an original) and `approvalWaitsForNumber`, and the history may hold the event
+`correction_created`. **A corrected copy cannot be posted before the reversal of its original has been posted**, or the books would
+count the entry twice: `POST /journal-entries/:id/approve` on the copy answers **`409 correction_needs_reversal`** ("JE-2026-0071 (the
+reversal of JE-2026-0042) must be approved first", with `waitsFor`), the database trigger `journal_entries_correction_order` is the
+backstop, and until then `canApprove` is false and `approvalWaitsForNumber` names the reversal (the approvals inbox shows "Approve
+JE-2026-0071 first"). Approving the reversal, then the copy, leaves the original showing `reversed`. If the Director rejects the
+reversal instead, the copy can never post: reverse the original again from its page (one live reversal is allowed after a
+rejection), then approve the copy. A corrected copy whose reversal posted and was then itself rejected cannot be re-linked: enter a new
+entry in the composer.
+
+**One new refusal on Module 9's `POST /journal-entries/:id/reverse`: `409 already_corrected`**, with `correctedBy` (the number of the
+corrected copy). It answers when the entry being reversed is itself a reversal whose original already has a live corrected copy (a copy
+that is not rejected). Reversing that reversal would bring the original back next to its corrected copy, and the books would count the
+event twice, so the answer is "This reversal cancels the entry that was already corrected by JE-2026-0072; enter a new entry instead"
+and nothing is created. Every other reversal behaves as before (`409 invalid_transition`, `409 already_reversed`).
+
+### Insights (the graphs)
+
+Every route needs `finance.view` and `insights.view` (Owner, Director and Finance). All read **posted** lines only, in PKR. Common query
+(all but `kpis`): `from`, `to` (days; the default is the first day of the month five months before `to`, up to today in Pakistan
+time: six months), `currency` (`PKR` default, `USD`). `kpis` takes only `currency`. A range of more than 3,660 days, or `from` after `to`,
+is `400 invalid_range` (or validation). **Every answer carries `currency`, `rate`, `rateDate` and `pkr`.** PKR: `rate` `"1.000000"`,
+`rateDate` null, `pkr` null. USD: one saved rate (the latest saved on or before the last day of the answer; `400 rate_missing` when none
+is saved), its day, and `pkr` holds the whole answer again in exact PKR; every USD figure is `round2(its PKR figure / rate)`,
+converted on its own, so a total can differ from the sum of its lines by a few cents. The graphs and Module 10's statements use the
+same figure service, so they never disagree for the same period.
+
+| Method and path | Answer |
+|---|---|
+| `GET /insights/kpis` | The five cards: `asOf` (today), `cash` (cash and bank today) with `cashDelta` (against the end of last month), `revenue`, `expenses`, `profit` of **this month so far** with `revenueDelta`, `expensesDelta`, `profitDelta` (against the SAME DAYS of last month; one-decimal percent numbers, `null` when the base is under 0.50), `unpaidInvoices` (open receivables), `unpaidCount` (open invoices) and `overdueCount` (open invoices whose DUE date is before today) |
+| `GET /insights/revenue-expense` | `months` (`"2026-07"`, zero filled) and parallel arrays `revenue`, `otherIncome`, `expenses`, `profit` (net profit = revenue + other income - expenses). The Home dashboard reads this one |
+| `GET /insights/profit-trend` | `months` and `profit` |
+| `GET /insights/cash` | `months` and `cash`: cash and bank at each month end (the last month: at `to`) |
+| `GET /insights/expense-breakdown?top=6` | `total`, `notShown` (accounts at zero or negative, normally `"0.00"`) and `slices: [{ key, code, name, amount, share }]`: the expense accounts with a positive net amount, largest first, the top N kept and the rest summed into one slice with `key: "other"` ("Everything else"). In PKR the slices plus `notShown` equal `total` |
+| `GET /insights/ar-aging` | `asOf` (`min(to, today)`: a payment dated after that day is not paid yet; one reversed by an entry dated after that day still counts as paid, see "M10"), `total`, `openCount`, `overdueCount` and the four `buckets` (`0-30`, `31-60`, `61-90`, `90+` days since the ISSUE date, Module 9's rule) each with `label`, `amount`, `count` |
+| `GET /insights/profit-by-project?by=project\|client` | `by`, `rows: [{ key, label, revenue, costs, profit }]` (highest profit first; `revenue` includes other income, `costs` are the expenses) and `untagged` (`key: null`; the lines with no project, or no client, which are not a bar). Rows plus `untagged` add up to the net profit of the range |
+| `GET /insights/drill?kind&key&from&to&currency&top` | The lines behind a bar or slice: `{ kind, key, title, from, to, count, truncated, total: { pkr, display }, items }`. At most 1,000 lines, newest first; **`total` is the exact total of ALL the lines, not of the page**. Item amounts are always **PKR** (so the lines add up to `total.pkr` exactly; in USD `total.display` is shown with the rate). `kind` and `key`: `revenue-month`, `expense-month`, `profit-month`, `cash-month` (key a month such as `2026-11`; an amount is credit minus debit on revenue accounts, debit minus credit on expense accounts, the profit effect of the line, and the movement of a bank account), `expense-account` (key an account id or `other`), `project` and `client` (key an id or `none`; the profit effect), `aging-bucket` (key `0-30`...; the items are INVOICES `{ invoiceId, number, partyName, issueDate, dueDate, ageDays, open, entryId }` and the answer has `asOf` instead of `from` and `to`). A key that does not fit its kind is a validation 400; an id that is not an expense account, an unknown project or a vendor given as client is 404 |
+
+**Audit actions (Module 11).** `finance.sheet.view_saved`, `finance.sheet.view_updated`, `finance.sheet.view_deleted`,
+`finance.sheet.imported`, `finance.entry.correction_created`, `sheet.exported`; a draft cell edit is the existing
+`finance.entry.updated`; refused attempts are `access.denied`. The rows of views, imports and exports never hold a figure or a line
+of the file; the correction row holds the old and new value of the cells it changed (the audit log is read by the Owner and the
+Director only). **`POST /activity/export` (M4)** refuses sheet and ledger data with `403 export_not_recordable`: the server records
+the export itself when it builds the file. See `docs/M11-ACCEPTANCE.md` for how each rule is checked by hand.
+
+## M12: audit log, notifications, backups, settings and home
+
+**Shared rules for every route below.** None of them is a finance screen: a person without the permission gets a normal **403**
+`forbidden` (the website hides the screen as "not found"), and the 30-minute idle limit applies. The one exception is the settings
+routes, which answer **404** to a caller who may not see a section (see "Settings"). Requests that change something need
+`X-CSRF-Token`. Bad input is a `400` with `issues`. Times are UTC; the `from` and `to` filters are **Pakistan days**. People are
+Emp-IDs. No notice, backup answer or home widget carries a salary, a journal amount, a score, a bank number or a key.
+
+**Polled routes** (`GET /notifications`, `GET /notifications/unread-count`, `GET /backups/status`, `GET /dashboard/home`, and
+Module 7's `GET /attendance/today`, which the top bar asks every minute) are marked "a poll is not activity": they **never keep
+a session alive**, so a forgotten open tab still times out, and they are not written to the activity record. In the browser, Home
+uses the 10-minute finance idle limit while it shows the live finance cards (`m11`, `insights.view`).
+
+| Permission | Who holds it |
+|---|---|
+| `audit.view`, `audit.export` | Owner, Director |
+| `activity.security` (audit integrity status and security alerts) | Owner, Director, CTO |
+| `backup.view` | Owner, Director, CTO |
+| `backup.manage` | Director, CTO |
+| `settings.view` | Owner, Director, CTO |
+| `settings.manage` | Director |
+| (none: signed in) | notifications, the preferences, the home dashboard |
+
+`audit.export` and `backup.manage` are new keys (migration `20261218090000_m10_m12_permissions`).
+
+### Audit log
+
+Read only. **No route writes, edits or deletes an audit row** (the table also refuses it by trigger). Every answer is
+`Cache-Control: private, no-store`.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /audit` | `audit.view` | Search, newest first. Query, all optional (an empty value counts as missing): `empId` (an Emp-ID or `system`), `module` (`Access`, `People`, `Tasks`, `Performance`, `Attendance`, `Payroll`, `Ledger`, `Statements`, `Billing`, `Sales`, `Integrations`, `Settings`, `Other`), `action` (a category: `create`, `edit`, `delete`, `approve`, `reject`, `post`, `reverse`, `export`, `permission_change`, `lock`, `unlock`, `close`, `reopen`, `reveal`, `denied`), `rawAction` (the stored name, such as `finance.entry.approved`), `recordType`, `recordId`, `outcome` (`success`, `denied`), `from`, `to`, `q` (1 to 100 characters, matched literally against the action, the record id, the reason and the actor's Emp-ID, not against the summary sentence), `page` (1 to 10,000), `pageSize` (default 100, at most 500). Answer `{ items, total, page, pageSize }`. Each item: `id`, `seq`, `at`, `empId` (or `system`), `module`, `action` (category), `rawAction`, `outcome`, `recordType`, `recordId`, `summary`, `changes?` (`field`, `from`, `to`), `reason?`, `ip?`, `requestId?`, `hash`, `prevHash`. A row written less than about a minute ago is not chained yet: `seq`, `hash` and `prevHash` are all `null`. **Redaction** happens on the server before anything leaves it: secrets, tokens, CNIC, IBAN and account numbers always; pay unless the viewer has `people.view_pay` or `payroll.view`; finance amounts unless `finance.view`; whole finance, statement, payroll, billing and pay rows are left out of the page and the total for a viewer without those rights (the Owner and the Director hold them all today). Errors: `400`, `403`. No audit row of its own (Module 4 records the screen view) |
+| `GET /audit/integrity` | signed in with `audit.view` **or** `activity.security` (Owner, Director, CTO) | The **status** of the tamper-evident chain, never a row: `{ status: "ok" \| "broken" \| "never_checked", ok, checkedAt, rows, headSeq, headHash, checkAgeHours, waitingRows, brokenAt?, reason?, newestBrokenAt?, brokenRows? }` with `reason` one of `hash_mismatch`, `prev_hash_mismatch`, `gap`, `truncated`, `anchor_mismatch`. On a broken chain, `brokenAt` and `reason` are the **first** break, `newestBrokenAt` the newest broken row and `brokenRows` how many are broken. `checkAgeHours` is the whole hours since the last check (`null` before the first) and `waitingRows` the audit rows not linked into the chain yet: both show a job that has stopped. Anyone else: `403 forbidden`, audited `access.denied`. Not a polled route. There is no route that starts a check: it runs as the job `audit.chain_check` |
+| `GET /audit/export` | `audit.view` **and** `audit.export` (Owner, Director) | CSV of the same filters, no paging, built by the server. Optional `format=csv` (any other value is `400`: there is no Excel or PDF). Order of checks: permission (`403 forbidden`), filters (`400`), level 1 to 3 (`403 export_level_not_allowed`, audited), **confirm again** (`403 step_up_required`; password and code, valid 5 minutes in this session), then at most **20,000 rows** (`400 too_many_rows`, "narrow the dates or the filters"). Nothing is read from the log before the confirm-again passes. The file has a byte-order mark; **line 1** is `HIGHLY CONFIDENTIAL, exported by ACV-0003 on 12 Jan 2027 14:05 (Pakistan time)`; line 2 is `seq,at,emp_id,module,action,raw_action,outcome,record_type,record_id,summary,reason,changes,hash,prev_hash`; every text cell is protected against spreadsheet formulas; rows are redacted exactly as in the search. File name `audit-<from or all>-<to or all>-HIGHLY-CONFIDENTIAL.csv`; `private, no-store`, `nosniff`. Audit `audit.exported` (target `audit`, `<from or all>..<to or all>`; details `{ format, rows }` plus the closed filters used as flat facts; the free text and the record-number value are **not** kept, only `textFilter` and `recordIdFilter`). The row count goes to the activity record: a file of at least `largeExportRows` rows (default 500) raises a "Large export of employee data" alert |
+
+**How the chain works** (so the status can be read correctly). A job links every new audit row into its own table `audit_chain`
+every 60 seconds (`audit_log` itself is not changed). The nightly check at 01:45 Pakistan time links what is left, recomputes the
+whole chain, compares it with the newest check that passed and with the copies of the chain head held by the backups (the newest
+successful backup row and up to 100 manifests, only while backups are on), stores one `audit_integrity_checks` row, and emits
+`audit.integrity.checked`. The check **goes on past the first break** (a broken chain can never be repaired): every later row is
+checked against the stored hash of the row before it and against its own hash, so a later change is still found. A **new or
+changed** break (another first or newest broken row, another count or reason) also writes the audit row `audit.integrity.failed`
+(actor `system`, target `audit_chain` and the first bad row number; details: numbers only) and alerts again; an unchanged break
+does not, however many nights it stays. The check row keeps the first break; the newest broken row and the count are kept in
+that audit row, which the status reads back.
+
+### Backups
+
+No route downloads a backup, shows a key or lists the path of one copy. Without `BACKUP_ENABLED=true`, a valid key and a usable
+folder, the status says `configured: false` and the two "start" routes answer `409 backup_not_configured`.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /backups/status` | `backup.view` (Owner, Director, CTO) | **Polled** (see above); `private, no-store`. `{ configured, offsite, offsiteConfigured, offsiteCopiedAt, offsiteError, running, lastBackupAt, ok, nextBackupAt, location, encrypted: true, dailyCopies, dailyKept: 30, monthlyCopies, monthlyKept: 12, recent (newest 7 runs: id, at, kind daily or monthly, trigger scheduled or manual, status, sizeMb, ok, durationMin), lastRestoreTest, restoreTests (newest 6: at, ok, by an Emp-ID or "system", durationMin, note, kind manual or automatic, checks) }`. `offsite` is `true` only when the **newest successful** backup's copy on the second server was checked (SHA-256 of every file) and backups are on; `offsiteCopiedAt` is when. `offsiteConfigured` says whether the second server is set up; `offsiteError` is why the newest attempt for that backup failed (one of the program's fixed sentences). Never the address, user, folder or key of the second server. `ok` is false when the newest finished run failed or is more than 26 hours old. `location` is the backup folder |
+| `POST /backups/run` | `backup.manage` (Director, CTO) | Body `{}` (strict). `202 { runId }` at once; the job `backup.manual` does the work and the screen polls the status. `409 backup_running` (a run started less than 2 hours ago is still running), `409 backup_not_configured`. Audit `backup.run.requested` |
+| `POST /backups/restore-tests` | `backup.manage` | A person records that a real restore was tried on a test server. `{ runId? (default: the newest good copy), ok, durationMin (0 to 600), note (3 to 500, one line) }`. `201` with the new record. `404` unknown run; `409 run_not_restorable` (failed, still running or removed run, or no copy at all). Audit `backup.restore_test.recorded` (the note is the reason); event `backup.restore_tested`. No confirm-again |
+| `POST /backups/restore-tests/verify` | `backup.manage` | Runs the **automatic check** on the newest good copy now, as a job: `{}` gives `202 { jobId }`; `409 backup_not_configured`. Audit `backup.restore_test.requested`. The check proves the copy can still be read (checksums, every encrypted chunk, `pg_restore --list` with the core tables, every file's SHA-256, the manifest); it does **not** restore into a database. Its result is a restore-test record by `system` and the event `backup.restore_tested` |
+
+The restore itself is not a route: it is the script `backend/scripts/backup-restore.ts` (see `docs/RESTORE.md`).
+
+The **off-site copy** has no route either: after a backup succeeds the server sends its three files over SSH to the second
+server set in `BACKUP_OFFSITE_SSH_*` (`docs/VPS-BACKUP-SETUP.md`), retries every hour (job `backup.offsite_retry`), and
+removes there what retention removed here. A failed copy sends one `security_alert` notice and email per backup to the CTO and
+the Director. The settings are checked with `npx tsx scripts/backup-offsite-check.ts`.
+
+### Notifications and preferences
+
+The notices live in the notification core: its routes are in "Cycle 3 foundation: notifications and module settings" below
+(Module 12 added `GET /notifications/unread-count` and made the list a poll). There is no paging, no filter and no other route
+(`read-all`, `:id/read` and `/preferences` answer 404). Which event makes which notice is in `docs/EVENTS.md`.
+
+**Daily summary** (no route of its own). On working days at 08:30 Pakistan time each manager (the Owner, the Director, the CTO)
+whose summary is on gets one notice of type `daily_summary` (a body of several lines, link `/`), also mailed: counts only, and for
+the Owner the audit anchor. The routine notices of Modules 1 to 12 (tasks, task mentions, scorecards, leave and correction
+answers, the payslip) wait for it instead of being mailed one by one; approvals, security alerts and the notices of billing, chat,
+meetings, announcements, sales and sales tools are mailed at once. It needs both background switches
+(`docs/SETUP.md`, "Module 12 setup", section 4).
+
+### Settings
+
+Three kinds of section: **stored** here (`company`, `alert-rules`, `retention`), **view** only (`security`: the password and
+session numbers the login code really uses) and **linked** to the module that owns them (`schedule`, `holidays`, `leave-types`,
+`task-sizes`, `score-weights`, `approval-limits`, `currencies`, `finance-year`, `chart-of-accounts`, `tax-slabs`, `backups`,
+`sales` -> `/settings/modules/sales` (Module 15) and `sales-tools` -> `/settings/modules/integrations` (Module 16)). A fourth kind,
+**deferred** (a module not built yet), is still in the code, but no section has it now. Finance sections need `finance.view` (tax
+slabs: `payroll.view` or `finance.view`), `sales` needs `sales.targets` or `sales.all`, `sales-tools` `integrations.view`,
+`backups` `backup.view`; so the CTO does not see the finance or sales-target sections. The static routes the other modules already
+own (`/settings/finance`, `/work-schedule`, `/office-networks`, `/leave-entitlements`, `/tax-slabs`, `/score-weights`,
+`/task-sizes`) are registered first and keep working, so `GET /settings/task-sizes`, `/settings/score-weights` and
+`/settings/tax-slabs` are answered by Modules 5, 6 and 8. The module settings of the foundation (`/settings/modules/:module`:
+`billing`, `comms`, `notifications`, `sales`, `integrations`) have two path parts, so the generic section routes never take them.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /settings` | signed in | The sections the caller may open: `{ section, kind, starred, canView, canEdit, version, updatedAt, updatedBy, linkedTo }`. Without `settings.view` the answer is `[]` |
+| `GET /settings/:section` | `settings.view` plus the section's own rule | **404** (one same body) for no `settings.view`, an unknown name, or a section hidden from the caller; a refused look at a real section is audited `access.denied`. Stored: `{ section, kind: "stored", values, version, isDefault, updatedAt, updatedBy, canEdit, starred }`. `version` is the time the row was last saved (ISO with milliseconds), `null` while nothing is saved. `security`: `{ kind: "view", values: { minLength, historyCount, lockoutAttempts, idleMinutes, financeIdleMinutes, maxSessionHours, resetLinkMinutes, twoFactor }, canEdit: false }` (`twoFactor` is a sentence that says who needs two-step login, or that it is SWITCHED OFF on this server when `TWO_FACTOR=off`). Linked: `{ kind, linkedTo: { module, endpoint, screen }, canEdit: false }` |
+| `PATCH /settings/:section` | the Director (`settings.manage`) | Body `{ reason, version, value }`: `reason` 5 to 500 characters on one line, `version` exactly as read (`null` when nothing was saved), `value` only the fields that change (at most 8 KB). No `<` or `>` in text values. Checks in order: `404`; `403 view_only` (Owner, CTO: "View only. The Director changes settings.", audited); `409 edit_in_module` (linked, with `linkedTo`) or `409 read_only_section` (`security`); `400 validation_failed` (the body); `403 step_up_required` (a starred stored section: `alert-rules`; confirm again with `POST /auth/step-up`, valid 5 minutes in this session); then, in one transaction: `409 version_conflict` (someone else saved first; carries the current `version` and `values`), `400 below_policy_floor` (with `field` and `floor`: retention at least 1 year for sessions, 3 for actions, 10 for finance), `400 validation_failed` (the merged values), `400 nothing_changed`. Answer: the new stored record. Audit `settings.company.changed`, `settings.alert_rules.changed` or `settings.retention.changed` (target `settings`, the section; the reason; details `{ before, after }` of the changed fields only, `version`). Module 4 reads the alert rules on every use, so a saved change applies at once. A saved change of `alert-rules` also gives the Owner and the CTO a `security_alert` notice (always emailed) naming who changed which rule, old and new value, in the same transaction |
+| `GET /settings/:section/history?limit=1..50` | whoever may open the section (so the CTO, without `audit.view`) | Default 5, newest first, from the audit log with the same redaction as the audit screen: `{ section, items: [{ at, empId, reason, version, changes }] }`. Linked sections show the changes their module wrote (`leave-types`: the types only, never one person's allowance or its reason, which stay in the audit log); `security`, `sales` and `sales-tools` are empty (the changes of the last two are made in their module settings and audited as `settings.module.changed`). `404` as above |
+
+Stored fields: `company` (`legalName` 2 to 120, `tradingName`, `ntn`, `secpNumber`, `address`, `phone`, `website`,
+`emailDomain`, `outreachPostalAddress`); `alert-rules` (`newDevice`, `newCity`, `outsideHours`, `outsideFrom`, `outsideTo`,
+`largeExportRows`, `salaryViewsPerHour`, `financeAttempts`); `retention` (`sessionsYears`, `actionsYears`, `financeYears`, at most
+100). Nothing deletes records by these times (Module 14's retention periods are its own, in `/settings/modules/comms`).
+
+**Removed thresholds.** Earlier drafts also kept `syncFailingMinutes`, `creditsBelow` and `bounceRatePct` in `alert-rules` for the
+sales tools. Nothing read them: Module 16 reads its own `failingAlertMinutes`, `creditsAlertBelow` and `bounceLimitPct`
+(`/settings/modules/integrations`). A PATCH of `alert-rules` that sends one of the three is refused (`unknown_key`).
+
+**Company details are entered twice.** Invoices use the company details of the billing settings (`/settings/modules/billing`);
+nothing reads the `company` section yet. Keep the two the same.
+
+### Home dashboard
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /dashboard/home` | signed in (only `401`) | **Polled** (once a minute); `Cache-Control: no-store`. `{ variant, generatedAt, widgets }`. Each widget `{ key, state: "ok" \| "empty" \| "unavailable" \| "error", data?, module?, message? }`, in the order of the layout. A widget the caller may not see is **left out** (never "forbidden"). Each is built by its module's own service with the caller as the person asking, so every scope rule applies; each has 2 seconds, and a failed one is `error` with one generic sentence while the others stay. The home data has no card of its own for Modules 13 to 15: it answers `unavailable` with the module's name for those keys ("Available when Module 14 is switched on"). When the module is switched on in the website, the screen shows that module's own widget in the card's place, with that module's own calls; the server still decides who gets the card. No audit row |
+
+| Variant (role) | Widget keys |
+|---|---|
+| `executive` (Owner) | `team_kpis`, `oversight`, `payroll_stage`, `pipeline`, `security_alerts`, `online_now`, `billing`, `backup` |
+| `director` | `check_in`, `team_kpis`, `approvals`, `payroll_stage`, `pipeline`, `billing`, `team_today`, `my_sales_day` |
+| `cto` | `check_in`, `team_kpis`, `team_today`, `team_workload`, `review_queue`, `approvals`, `security_alerts`, `team_overdue`, `online_now`, `backup` |
+| `sales` | `check_in`, `my_sales_day`, `my_tasks`, `announcements`, `leave_balance`, `my_scorecard` |
+| `finance` | `check_in`, `my_tasks`, `payroll_stage`, `billing`, `leave_balance`, `announcements` |
+| `employee` (Developer, SQA) | `check_in`, `my_tasks`, `leave_balance`, `my_scorecard`, `announcements`, `meetings` |
+
+**No finance figure is ever in this answer.** The finance KPI row and the revenue-against-expenses graph of the Owner, Director and
+Finance screens are read from Module 11's two finance routes (`GET /insights/kpis`, `GET /insights/revenue-expense`, 10-minute
+idle rule), only when `m11` is live, once when the page opens. `payroll_stage` carries the run's number, month, headcount, stage and
+next step, **no totals**.
+
+**Approvals inbox (additive).** `GET /approvals` and `GET /approvals/oversight` now also list five read-only kinds: `leave`,
+`attendance_correction`, `journal_entry`, `payroll` and `month_close` (no amounts). Module 15's own kinds `won_deal` and
+`commission` are in the same inbox with an amount in their subtitle; the home cards leave that subtitle out. Deciding one through the inbox
+(`POST /approvals/:id/approve` or `/reject`) answers **`409 decide_in_module`** with `href`, the screen of the module where it is
+decided. The website's Approvals page still takes these five from their own modules.
+
+### Audit actions (Module 12)
+
+| Action | Written by | Target and details (never data, a figure or a secret) |
+|---|---|---|
+| `audit.exported` | `GET /audit/export` | `audit`, `<from>..<to>`; format, row count, closed filters |
+| `audit.integrity.failed` | the chain check (actor `system`) | `audit_chain`, the first bad row; reason, newest broken row, broken count, row count, head number, source. Once per new or changed break |
+| `settings.company.changed`, `settings.alert_rules.changed`, `settings.retention.changed` | `PATCH /settings/:section` | `settings`, the section; reason; old and new values of the changed fields; the new version |
+| `backup.run.requested` | `POST /backups/run` | `backup_run`, the 8-character reference |
+| `backup.restore_test.requested` | `POST /backups/restore-tests/verify` | `backup_restore_test` |
+| `backup.restore_test.recorded` | `POST /backups/restore-tests` | `backup_run`; the note; passed or not, minutes |
+| `backup.offsite.copied`, `backup.offsite.removed` | the off-site copy (actor `system`) | `backup_run`, the 8-character reference; number of files |
+| `backup.offsite.failed`, `backup.offsite.remove_failed` | the off-site copy (actor `system`) | `backup_run`; the problem code and its fixed sentence. The first failure of a run and each new reason, not every hourly retry |
+| `access.denied` | refused routes, the integrity and settings checks, the export level and confirm-again | The route or section, and why |
+
+The notification routes write no audit row, except a change of the email choices (`notifications.prefs.changed`, the notification
+core). The home dashboard and the nightly backup itself write none either (a run and its result are kept in
+`backup_runs`; the off-site copy writes the four rows above, and every attempt is kept in `backup_offsite_copies`). How each
+rule is checked by hand is in `docs/M12-ACCEPTANCE.md`.
+
+### Daily expenses
+
+Everyday costs written down one by one: a title, an amount in PKR, a date and, if there is one, an invoice. They are not in
+the books while the month is running. After the month ends, finance records the whole month as **one journal entry** (one
+debit line per expense, one credit for the total, dated the last day of the month, source `daily_expense`) that waits for
+approval like every other entry, with the invoices attached to it. While that entry stands, the month's expenses cannot
+change. A rejected entry, or one taken back by a posted reversal, unlocks the month so it can be corrected and recorded
+again. A month that has daily expenses cannot be closed until they are recorded (checklist item `daily_expenses`).
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /daily-expenses?month=YYYY-MM` (default: this month) | `finance.view` | `{ month, state, total, items, entryId, entryNumber, rejectedReason, unrecordedMonths }`. `state`: `open` (running month, or nothing to record), `ready` (month over, not recorded), `waiting` (entry waiting for approval), `recorded` (entry posted). `unrecordedMonths` lists finished months that still need recording |
+| `POST /daily-expenses {date, title, amount}`, `PATCH /daily-expenses/:id`, `DELETE /daily-expenses/:id` | `finance.entry_create` | `title` up to 200 characters, a payment card number is refused; `amount` above zero; no future date (`400 date_in_future`). `PATCH` sends all three fields. `DELETE` marks the row removed and keeps it. A recorded month refuses changes (`409 month_recorded`) |
+| `POST /daily-expenses/:id/invoice` (multipart `file`), `GET /daily-expenses/:id/invoice` | upload: `finance.entry_create`; download: `finance.view` | Optional. PDF, PNG or JPEG by real content, 10 MB, private storage; uploading again replaces it; downloads audited |
+| `POST /daily-expenses/months/:month/record {expenseAccountId, paidFromAccountId}` | `finance.entry_create` | Only a month that has ended (`409 month_not_over`) and has expenses (`409 nothing_to_record`). `paidFromAccountId` is a cash or bank account in PKR (`400 invalid_account`). Answers with the month, now `waiting` |
 
 ### Notes on finance records
 
@@ -500,7 +952,8 @@ Permissions are the ones that create the record (`finance.entry_create`; `financ
 
 | Endpoint | Who | Notes |
 |---|---|---|
-| `GET /notifications?unread=` | everyone logged in | The caller's own, newest first (the latest 100): `{ id, empId, type, title, body, link, at, read, essential }` |
+| `GET /notifications?unread=` | everyone logged in | The caller's own, newest first (the latest 100): `{ id, empId, type, title, body, link, at, read, essential }`. A poll: it never keeps the session alive and is not written to the activity record |
+| `GET /notifications/unread-count` | everyone logged in | `{ count }`: how many of the caller's notices are unread (the bell asks once a minute). A poll, like the list (added by Module 12) |
 | `POST /notifications/read {ids?}` | everyone logged in | Marks the caller's own read (no ids = all); other people's ids are not matched. `{ updated }` |
 | `GET /notifications/prefs`, `PATCH /notifications/prefs` | everyone logged in | `{ email: { [type]: boolean }, dailySummary }`. Turning off an essential type: `400 essential_notification` |
 | `GET /settings/modules/:module` | the module's view permission (default `settings.view`) | `{ module, value, version, updatedAt, updatedByEmpId }`; version 0 = defaults. Unknown module or no permission: 404 |
@@ -524,7 +977,7 @@ applies. Invoices and payments are Module 9's (one system); full table of routes
 | `POST /billing/customers/:id/confirm` | `billing.manage` | Confirm a client created automatically from a Won deal |
 | `POST /billing/invoices/:id/payments {requestKey, bankAccountId, date, amount, method, reference?}` | `billing.manage` + `finance.entry_create` | A Module 9 payment waiting for approval; card numbers refused |
 | `GET /billing/invoices/:id/document` | `billing.view` | Printable HTML with the company details from the settings |
-| `GET /billing/invoices/export` | `billing.view` + `finance.export` | CSV; step-up, watermark, audit |
+| `GET /billing/invoices/export` | `billing.view` + `finance.export` | CSV; step-up, watermark, audit. It does not go through the shared `ExportRecorder` yet, so its row count does not reach the large-export alert |
 | `GET /billing/payments`, `GET/POST /billing/customers`, `PATCH /billing/customers/:id` | view / `billing.manage` | A client is a Module 9 party with billing details |
 | `GET /billing/recurring`, `POST /billing/recurring/:id/stop {reason}` | view / `billing.manage` | Recurring and rental rules |
 | `GET /billing/subscriptions`, `GET /billing/subscriptions/renewal-events`, `GET /billing/subscriptions/:id` | `subscriptions.view` | Register with status, latest readings, usage flag, costs |

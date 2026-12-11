@@ -32,6 +32,8 @@ export const PERMISSION_KEYS: string[] = [
   'finance.entry_approve', 'finance.close', 'finance.close_approve', 'finance.reopen', 'finance.authority_manage', 'finance.export', 'statements.view', 'people.approve_hire',
   'statements.export', 'sheet.view', 'sheet.import', 'insights.view', 'audit.view', 'settings.view',
   'settings.manage', 'backup.view', 'billing.view', 'billing.manage', 'subscriptions.view',
+  // Modules 10 to 12: export the audit log (Owner, Director); start a backup and record a restore test (Director, CTO)
+  'audit.export', 'backup.manage',
   'subscriptions.manage', 'comms.use', 'comms.admin', 'announcements.publish', 'sales.own',
   'sales.team', 'sales.all', 'sales.targets', 'sales.commission_view', 'sales.commission_approve',
   'sales.export', 'integrations.view', 'integrations.manage', 'approval.approve', 'duty.assign',
@@ -78,7 +80,7 @@ const OWNER: string[] = [
   'people.view_personal', 'people.view_pay', 'activity.view_team', 'activity.view_all',
   'activity.security', 'task.view_team', 'performance.view_team', 'performance.view_all',
   'attendance.view_team', 'payroll.view', 'payroll.export', 'finance.view', 'finance.export',
-  'statements.view', 'statements.export', 'sheet.view', 'insights.view', 'audit.view',
+  'statements.view', 'statements.export', 'sheet.view', 'insights.view', 'audit.view', 'audit.export',
   'settings.view', 'backup.view', 'billing.view', 'subscriptions.view', 'sales.own', 'sales.team',
   'sales.all', 'sales.commission_view', 'sales.export', 'integrations.view', 'announcements.publish',
   // only for the Director's own items (see above): leave, attendance corrections, journal entries and hire requests
@@ -113,8 +115,8 @@ const DIRECTOR: string[] = [
   // close, reopening a month, journal entries of any amount (confirm again above 50,000), hire requests.
   'payroll.approve', 'finance.entry_approve', 'finance.close_approve', 'finance.reopen', 'people.approve_hire',
   'payroll.export', 'finance.view', 'finance.export', 'statements.view', 'statements.export',
-  'sheet.view', 'insights.view', 'audit.view', 'settings.view', 'settings.manage', 'backup.view',
-  'billing.view', 'subscriptions.view', 'subscriptions.manage', 'sales.own', 'sales.team',
+  'sheet.view', 'insights.view', 'audit.view', 'audit.export', 'settings.view', 'settings.manage', 'backup.view',
+  'backup.manage', 'billing.view', 'subscriptions.view', 'subscriptions.manage', 'sales.own', 'sales.team',
   'sales.all', 'sales.targets', 'sales.commission_view', 'sales.commission_approve', 'sales.commission_hold', 'sales.export',
   'integrations.view', 'integrations.manage', 'approval.approve', 'duty.assign',
   'auth.set_temporary_password',
@@ -131,7 +133,7 @@ const CTO: string[] = [
   'standin.manage', 'activity.view_team', 'activity.view_all', 'task.assign', 'task.review',
   'task.view_team', 'performance.view_team', 'performance.view_all', 'attendance.view_team',
   'attendance.approve_correction', 'leave.approve', 'auth.unlock_account', 'session.force_logout',
-  'comms.admin', 'announcements.publish', 'activity.security', 'settings.view', 'backup.view',
+  'comms.admin', 'announcements.publish', 'activity.security', 'settings.view', 'backup.view', 'backup.manage',
   'integrations.view', 'integrations.manage', 'approval.approve',
 ];
 

@@ -45,6 +45,6 @@ import { ScorecardsService } from './scorecards.service';
     { provide: ATTENDANCE_SOURCE, useClass: NotBuiltAttendanceSource },
     { provide: SALES_SOURCE, useClass: NotBuiltSalesSource },
   ],
-  exports: [PerformanceCalculator, PerformanceDirectory, ScorecardsService, DisputesService, ScoreWeightsService],
+  exports: [PerformanceCalculator, PerformanceDirectory, ScorecardsService, DisputesService, ScoreWeightsService, PerformanceService],
 })
 export class PerformanceModule {}

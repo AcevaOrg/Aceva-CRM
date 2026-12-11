@@ -6,6 +6,9 @@ import { m2, naturalSign, type FlatLine } from "@/features/ledger/logic";
 import type { Account, AccountKind, Bill, FinanceProject, Party, ReceivableDoc } from "@/features/ledger/types";
 import type { ReportRow, ReportTable, StatementCheck, StatementLine, StatementSection } from "./types";
 
+/** The shared change-percent rule (a local copy of the contracts function; see change-percent.ts). The screen uses it for the change column. */
+export { changeLabel, changePercent } from "./change-percent";
+
 export interface BuildContext {
   lines: FlatLine[];
   accounts: Account[];

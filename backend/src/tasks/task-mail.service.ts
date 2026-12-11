@@ -1,8 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { OutboxEvent } from '@aceva/contracts';
+import type { NotificationType, OutboxEvent } from '@aceva/contracts';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 import { Mailer } from '../mail/mailer';
+import { NotificationPrefsService } from '../notifications/notification-prefs.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   assignedMail,
@@ -32,6 +33,8 @@ interface Person {
 interface Outgoing {
   to: Person;
   mail: MailText;
+  /** The notification type of this mail: the person's mail preferences are asked before a NON-essential one is sent (Module 12). No type: always sent. */
+  type?: NotificationType;
 }
 
 /**
@@ -48,6 +51,7 @@ export class TaskMail {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mailer: Mailer,
+    private readonly prefs: NotificationPrefsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -62,7 +66,7 @@ export class TaskMail {
     if (!to) return;
     const assigner = people.get(p.assignedBy)?.fullName ?? p.assignedBy;
     await this.deliver([
-      { to, mail: assignedMail({ name: to.fullName, assigner, number: task.number, title: task.title, size: task.size, priority: task.priority, deadline: task.deadline, repeating: p.repeatRuleId !== null, link: this.link(p.taskId) }) },
+      { to, type: 'task_assigned', mail: assignedMail({ name: to.fullName, assigner, number: task.number, title: task.title, size: task.size, priority: task.priority, deadline: task.deadline, repeating: p.repeatRuleId !== null, link: this.link(p.taskId) }) },
     ]);
   }
 
@@ -80,7 +84,7 @@ export class TaskMail {
     for (const empId of p.recipients) {
       const to = people.get(empId);
       if (!to) continue;
-      out.push({ to, mail: reminderMail({ kind: p.kind, name: to.fullName, assigneeName, forAssignee: empId === task.assignee.empId, number: task.number, title: task.title, deadline: new Date(p.deadline), link: this.link(p.taskId) }) });
+      out.push({ to, type: p.kind === 'overdue' ? 'task_overdue' : 'task_due_soon', mail: reminderMail({ kind: p.kind, name: to.fullName, assigneeName, forAssignee: empId === task.assignee.empId, number: task.number, title: task.title, deadline: new Date(p.deadline), link: this.link(p.taskId) }) });
     }
     await this.deliver(out);
   }
@@ -97,7 +101,7 @@ export class TaskMail {
     for (const empId of p.mentions) {
       const to = people.get(empId);
       if (!to || empId === comment.author.empId) continue;
-      out.push({ to, mail: mentionMail({ name: to.fullName, author: comment.author.fullName, number: task.number, title: task.title, comment: comment.body, link: this.link(p.taskId) }) });
+      out.push({ to, type: 'message_mention', mail: mentionMail({ name: to.fullName, author: comment.author.fullName, number: task.number, title: task.title, comment: comment.body, link: this.link(p.taskId) }) });
     }
     await this.deliver(out);
   }
@@ -123,7 +127,7 @@ export class TaskMail {
         reviewer = manager ? (await this.people([manager.empId])).get(manager.empId) : undefined;
       }
       const assignee = people.get(p.assignee)?.fullName ?? p.assignee;
-      if (reviewer && reviewer.empId !== event.actor) await this.deliver([{ to: reviewer, mail: reviewWaitingMail({ name: reviewer.fullName, assignee, number: task.number, title: task.title, link }) }]);
+      if (reviewer && reviewer.empId !== event.actor) await this.deliver([{ to: reviewer, type: 'approval_waiting', mail: reviewWaitingMail({ name: reviewer.fullName, assignee, number: task.number, title: task.title, link }) }]);
       return;
     }
 
@@ -140,7 +144,7 @@ export class TaskMail {
       const review = await this.prisma.taskReview.findFirst({ where: { taskId: p.taskId, decision: 'rework' }, orderBy: { createdAt: 'desc' }, select: { reason: true } });
       reason = review?.reason ?? null;
     }
-    await this.deliver([{ to, mail: statusMail({ name: to.fullName, by, number: task.number, title: task.title, to: p.to, rating, reason, link }) }]);
+    await this.deliver([{ to, type: 'task_reviewed', mail: statusMail({ name: to.fullName, by, number: task.number, title: task.title, to: p.to, rating, reason, link }) }]);
   }
 
   /** Extension requested -> the assigner; extension decided -> the person who asked (with the new deadline or the reason). */
@@ -158,7 +162,7 @@ export class TaskMail {
       if (!to) return;
       const requester = people.get(q.assignee)?.fullName ?? q.assignee;
       await this.deliver([
-        { to, mail: extensionRequestedMail({ name: to.fullName, requester, number: task.number, title: task.title, currentDeadline: new Date(q.currentDeadline), requestedDeadline: new Date(q.requestedDeadline), reason: extension.reason, late: q.late, link }) },
+        { to, type: 'extension_requested', mail: extensionRequestedMail({ name: to.fullName, requester, number: task.number, title: task.title, currentDeadline: new Date(q.currentDeadline), requestedDeadline: new Date(q.requestedDeadline), reason: extension.reason, late: q.late, link }) },
       ]);
       return;
     }
@@ -169,7 +173,7 @@ export class TaskMail {
     if (!to) return;
     const decider = people.get(d.decidedBy)?.fullName ?? d.decidedBy;
     await this.deliver([
-      { to, mail: extensionDecidedMail({ name: to.fullName, decider, number: task.number, title: task.title, approved: d.decision === 'approved', newDeadline: d.newDeadline ? new Date(d.newDeadline) : null, reason: extension.decisionReason, link }) },
+      { to, type: 'extension_answered', mail: extensionDecidedMail({ name: to.fullName, decider, number: task.number, title: task.title, approved: d.decision === 'approved', newDeadline: d.newDeadline ? new Date(d.newDeadline) : null, reason: extension.decisionReason, link }) },
     ]);
   }
 
@@ -214,12 +218,18 @@ export class TaskMail {
   /** Sends every mail it can; people without an address or who left are skipped; throws after the last one if any failed. */
   private async deliver(out: Outgoing[]): Promise<void> {
     const failures: string[] = [];
-    for (const { to, mail } of out) {
+    for (const { to, mail, type } of out) {
       if (to.left || !to.email) {
         this.logger.debug(`No mail to ${to.empId}: ${to.left ? 'has left' : 'no official address'}`);
         continue;
       }
       try {
+        // An employee is emailed only about a newly assigned task. A manager who switched a kind of mail off, or reads the daily
+        // summary, gets no single mail for a non-essential notice. The bell notice is made by the reader m12-notifications either way.
+        if (type && !(await this.prefs.sendsNow(to.empId, type))) {
+          this.logger.debug(`No mail to ${to.empId}: ${type} is not emailed to them, is switched off or is left to the daily summary`);
+          continue;
+        }
         await this.mailer.send({ to: to.email, subject: mail.subject, text: mail.text, html: mail.html });
       } catch (error) {
         failures.push(`${to.empId}: ${(error as Error).message}`);
