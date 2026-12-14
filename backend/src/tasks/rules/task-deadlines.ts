@@ -6,6 +6,7 @@
  */
 import type { TaskSizeName } from '@aceva/contracts';
 import { dayWindow, MINUTE_MS, pakistanDay } from '../../activity/rules/activity-time';
+import { companyDay } from '../../common/pakistan-time';
 
 /** The hour (Pakistan time) a suggested deadline falls on. */
 export const DEADLINE_HOUR_PKT = 18;
@@ -99,7 +100,7 @@ export function pakistanInstant(day: string, time = '00:00'): Date {
  */
 export function suggestedDeadline(start: Date, days: number | null, holidays: DaySet = []): Date | null {
   if (days === null) return null;
-  let day = addWorkingDays(pakistanDay(start), days, holidays);
+  let day = addWorkingDays(companyDay(start), days, holidays); // a task started at 1 AM counts from the evening's day
   let deadline = pakistanInstant(day, `${DEADLINE_HOUR_PKT}:00`);
   while (deadline.getTime() <= start.getTime()) {
     day = nextWorkingDay(addDays(day, 1), holidays);
@@ -114,7 +115,7 @@ export function suggestedDeadline(start: Date, days: number | null, holidays: Da
  * suggested deadline (which also counts days after the start).
  */
 export function givenWorkingDays(start: Date, deadline: Date, holidays: DaySet = []): number {
-  return workingDaysBetween(addDays(pakistanDay(start), 1), pakistanDay(deadline), holidays);
+  return workingDaysBetween(addDays(companyDay(start), 1), pakistanDay(deadline), holidays);
 }
 
 /** The longest a task may run: its deadline is at most this many days after its start (two years). */

@@ -65,6 +65,20 @@ export class JobRunner {
     return count === 1;
   }
 
+  /**
+   * Moves a job that has not run yet to `runAt` when it is still armed for an earlier moment, with a fresh retry budget.
+   * For jobs armed before their due time moved later (the company day now ends at 2:00 AM, not midnight): without this
+   * they would start early, find the period not over and use up their retries before it ends. Never touches a job that
+   * is running or finished. Returns true if it moved one.
+   */
+  async postponeIfEarlier(dedupeKey: string, runAt: Date): Promise<boolean> {
+    const { count } = await this.prisma.scheduledJob.updateMany({
+      where: { dedupeKey, status: 'pending', lockedAt: null, runAt: { lt: runAt } },
+      data: { runAt, attempts: 0, lastError: null },
+    });
+    return count === 1;
+  }
+
   @Interval(30_000)
   async scheduledTick(): Promise<void> {
     await this.tick().catch((e) => this.logger.error(`Job tick failed: ${(e as Error).message}`));

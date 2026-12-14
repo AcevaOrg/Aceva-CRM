@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/misc";
 import { ErrorState } from "@/components/shared/states";
 import { http } from "@/lib/api/http";
 import { useCan } from "@/lib/auth/viewer";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate, pkCalendarDay } from "@/lib/dates";
 
 const SHOWN = 12;
 
@@ -26,7 +26,7 @@ export function ExchangeRates() {
   const qc = useQueryClient();
   // Under "ledger", so saving also refreshes the rates the entry screens use.
   const q = useQuery({ queryKey: ["ledger", "saved-rates"], queryFn: () => http.get<ExchangeRateView[]>("/exchange-rates") });
-  const [date, setDate] = React.useState(() => isoDay(new Date()));
+  const [date, setDate] = React.useState(() => pkCalendarDay());
   const [rate, setRate] = React.useState("");
   const taken = q.data?.some((r) => r.date === date) ?? false;
   const valid = !!date && !taken && rateSchema.safeParse(rate).success;
@@ -67,7 +67,7 @@ export function ExchangeRates() {
           }}
         >
           <Field label="Date" htmlFor="rate-date">
-            <Input id="rate-date" type="date" value={date} max={isoDay(new Date())} onChange={(e) => setDate(e.target.value)} />
+            <Input id="rate-date" type="date" value={date} max={pkCalendarDay()} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Field label="PKR for 1 USD" htmlFor="rate-value">
             <Input id="rate-value" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value.replace(/[^\d.]/g, ""))} placeholder="281.50" className="w-36 font-mono" />

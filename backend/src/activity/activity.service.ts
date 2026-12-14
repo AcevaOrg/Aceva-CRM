@@ -28,7 +28,8 @@ import { activityAccess, PersonSignalThrottle, screenWords, SignalThrottle, time
 import { appNow, browserDay, browserDetails, browserWords, parseBrowserDetails, siteNow, tabNow } from './rules/activity-browser';
 import { changesFromAudit, type FieldDiff } from './rules/activity-changes';
 import { deviceLabel, financeScreenAccess, isFinanceModule, moduleOf } from './rules/activity-classify';
-import { dayWindow, daysBetween, MINUTE_MS, pakistanDay, sessionStateNow } from './rules/activity-time';
+import { companyDay, companyDayRange } from '../common/pakistan-time';
+import { daysBetween, MINUTE_MS, sessionStateNow } from './rules/activity-time';
 import { refusedExportFamily } from './rules/export-record';
 
 /** Activity search returns at most this many rows (newest first); narrow the filters for more. */
@@ -301,8 +302,8 @@ export class ActivityService {
     if (q.module) and.push({ module: q.module });
     if (q.action) and.push({ action: q.action });
     if (q.source) and.push({ source: q.source });
-    if (q.from) and.push({ occurredAt: { gte: dayWindow(q.from).start } });
-    if (q.to) and.push({ occurredAt: { lt: dayWindow(q.to).end } });
+    if (q.from) and.push({ occurredAt: { gte: companyDayRange(q.from).start } });
+    if (q.to) and.push({ occurredAt: { lt: companyDayRange(q.to).end } });
     const rows = await this.prisma.activityEvent.findMany({ where: { AND: and }, orderBy: { occurredAt: 'desc' }, take: SEARCH_LIMIT, select: eventSelect });
     return this.views(rows);
   }
@@ -334,7 +335,7 @@ export class ActivityService {
     if (view === 'refused') await this.deny(actor, 'activity.timeline', empId, client);
     const summary = await this.summaries.summaryOf(person, date);
     if (view === 'summary') return { summary, events: null };
-    const { start, end } = dayWindow(date);
+    const { start, end } = companyDayRange(date);
     const [newest, beats] = await Promise.all([
       this.prisma.activityEvent.findMany({
         where: { employeeId: person.id, occurredAt: { gte: start, lt: end } },
@@ -353,7 +354,7 @@ export class ActivityService {
   /** GET /activity/me: what the system recorded about the caller (everyone sees their own). */
   async mine(actor: Actor, sessionId: string | null): Promise<MyActivityResponse> {
     const now = this.clock.now();
-    const today = pakistanDay(now);
+    const today = companyDay(now);
     const [summary, rows, screens, beats] = await Promise.all([
       this.summaries.summaryOf({ id: actor.id, empId: actor.empId }, today),
       this.prisma.activityEvent.findMany({
@@ -366,7 +367,7 @@ export class ActivityService {
         ? this.prisma.activityEvent.findMany({ where: { sessionId, action: 'screen_view' }, orderBy: { occurredAt: 'desc' }, take: 40, select: { occurredAt: true, target: true } })
         : [],
       sessionId
-        ? this.prisma.activityHeartbeat.findMany({ where: { sessionId, at: { gte: dayWindow(today).start } }, orderBy: { at: 'desc' }, take: 120, select: { at: true, active: true } })
+        ? this.prisma.activityHeartbeat.findMany({ where: { sessionId, at: { gte: companyDayRange(today).start } }, orderBy: { at: 'desc' }, take: 120, select: { at: true, active: true } })
         : [],
     ]);
     return {

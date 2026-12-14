@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Tip } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/misc";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/shared/states";
-import { formatDate, formatRelative, formatTime, isoDay } from "@/lib/dates";
+import { companyDayLabel, formatDate, formatRelative, formatTime } from "@/lib/dates";
 import type { Permission } from "@/lib/auth/permissions";
 import { useCan, useViewer } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
@@ -51,15 +51,6 @@ const PREF_GROUPS: { title: string; types: NotificationType[]; permission?: Perm
   { title: "Finance", types: ["renewal_due", "invoice_overdue", "invoice_due", "invoice_draft_ready", "usage_alert"], permission: "billing.view" },
 ];
 
-function dayLabel(iso: string) {
-  const d = isoDay(iso);
-  const today = isoDay(new Date());
-  const y = new Date();
-  y.setDate(y.getDate() - 1);
-  if (d === today) return "Today";
-  if (d === isoDay(y)) return "Yesterday";
-  return formatDate(iso);
-}
 
 export function NotificationsScreen() {
   const q = useNotifications();
@@ -75,7 +66,8 @@ export function NotificationsScreen() {
     return true;
   });
   const groups = list.reduce<Record<string, Notification[]>>((acc, n) => {
-    (acc[dayLabel(n.at)] ||= []).push(n);
+    // Today / Yesterday / the date, by company day (it changes at 2:00 AM).
+    (acc[companyDayLabel(n.at)] ||= []).push(n);
     return acc;
   }, {});
   const typesPresent = Array.from(new Set(all.map((n) => n.type)));

@@ -4,7 +4,7 @@ import type { Actor } from '../access/access.types';
 import { ScopeService } from '../access/scope.service';
 import { WorkCalendarService } from '../attendance/work-calendar.service';
 import { Clock } from '../common/clock';
-import { addDays, dayOf, dbDate, pkDate, pkInstant } from '../common/pakistan-time';
+import { addDays, companyDayRange, dayOf, dbDate, pkDate, pkInstant } from '../common/pakistan-time';
 import { ENV } from '../config/config.module';
 import { backgroundWorkersOn, type Env } from '../config/env';
 import type { Prisma } from '../generated/prisma/client';
@@ -20,8 +20,11 @@ import { person } from './sales-views';
 type Tx = Prisma.TransactionClient;
 
 export const SALES_DAILY_REPORT_JOB = 'sales.daily_report';
-/** The nightly report runs at 00:30 Pakistan time (approved; the archive job runs separately at 02:00). */
-const RUN_MINUTE = 30;
+/**
+ * The nightly report runs at 02:30 Pakistan time: the sales day is a company day (7 PM to 2 AM work belongs to the
+ * evening's date), so a day is over at 2:00 AM. (It ran at 00:30 before; the archive job runs separately at 02:00.)
+ */
+const RUN_MINUTE = 2 * 60 + 30;
 /** A night also builds any report missing from the days before (a server that was down, a failed run): up to 7 days. */
 const CATCH_UP_DAYS = 7;
 
@@ -36,7 +39,7 @@ type ReportRow = Prisma.SalesDailyReportGetPayload<{ include: typeof reportInclu
  * the connected tools and the manual log, and compared with that day's targets"; "the next morning the sales manager sees
  * the whole team on one screen, and the Director gets it in the daily summary email").
  *
- * At 00:30 Pakistan time, for each working day (Module 7's calendar) that has just ended and every working day of the last
+ * At 02:30 Pakistan time, for each working day (Module 7's calendar) that has just ended and every working day of the last
  * week still missing one, each salesperson gets one report: the targets in force that day, the measures, the latest log
  * version, and the result. Built under the person's day lock (the same lock as the log), inserted once (one per person
  * and day; the database refuses a second and never lets one change), so a retry, a second server or a run at the same
@@ -70,7 +73,7 @@ export class SalesDailyReportService implements OnModuleInit {
     await this.scheduleFor(pkDate(this.clock.now()), true).catch((e) => this.logger.error(`Could not schedule the daily sales report: ${(e as Error).message}`));
   }
 
-  /** The run of `day` at 00:30 Pakistan time (dedupe key sales.daily_report:<day>). */
+  /** The run of `day` at 02:30 Pakistan time (dedupe key sales.daily_report:<day>). */
   async scheduleFor(day: string, keepExisting = false): Promise<void> {
     const runAt = pkInstant(day, RUN_MINUTE);
     const dedupeKey = `${SALES_DAILY_REPORT_JOB}:${day}`;
@@ -87,6 +90,8 @@ export class SalesDailyReportService implements OnModuleInit {
     const built: Record<string, number> = {};
     for (let i = CATCH_UP_DAYS; i >= 1; i--) {
       const day = addDays(runDay, -i);
+      // A day whose company day is not over yet (a run left over from the old 00:30 time) is built by the next night.
+      if (companyDayRange(day).end.getTime() > this.clock.now().getTime()) continue;
       if (!(await this.calendar.isWorkingDay(day))) continue;
       const n = await this.buildDay(day, `${SALES_DAILY_REPORT_JOB}:${runDay}`);
       if (n) built[day] = n;

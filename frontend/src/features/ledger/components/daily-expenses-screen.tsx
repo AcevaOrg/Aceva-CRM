@@ -17,7 +17,7 @@ import { Money } from "@/components/shared/money";
 import { EmptyState } from "@/components/shared/states";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useCan } from "@/lib/auth/viewer";
-import { formatDate, formatMonthKey, isoDay, monthKey } from "@/lib/dates";
+import { formatDate, formatMonthKey, monthKey, pkCalendarDay } from "@/lib/dates";
 import { toNumber } from "@/lib/format";
 import { dailyApi } from "../daily-api";
 import { useAccounts, useDailyExpenses, useRecordDailyExpenses, useRemoveDailyExpense, useSaveDailyExpense } from "../hooks";
@@ -195,7 +195,7 @@ function MonthSummary({ view, canRecord, onRecord }: { view: DailyExpenseMonthVi
 
 function ExpenseDialog({ expense, onSaved, onClose }: { expense?: DailyExpenseView; onSaved: (date: string) => void; onClose: () => void }) {
   const save = useSaveDailyExpense();
-  const today = isoDay(new Date());
+  const today = pkCalendarDay();
   const [title, setTitle] = React.useState(expense?.title ?? "");
   const [amount, setAmount] = React.useState(expense?.amount ?? "");
   const [date, setDate] = React.useState(expense?.date ?? today);

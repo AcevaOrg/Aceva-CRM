@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
-import { addWorkingDays, isoDay } from "@/lib/dates";
+import { addWorkingDays, companyToday, companyTodayDate, isoDay } from "@/lib/dates";
 import { useFollowUpDone, useSetNextStep } from "../hooks";
 
 export function dayToIso(day: string, time = "12:00") {
@@ -36,11 +36,11 @@ export function FollowUpDialog({
   // Callers mount this dialog only while it's in use, so the initial state is fresh each time.
   const [summary, setSummary] = React.useState(() => (mode === "done" && currentStep ? `Done: ${currentStep}` : ""));
   const [nextStep, setNextStep] = React.useState(() => (mode === "edit" ? (currentStep ?? "") : ""));
-  const [date, setDate] = React.useState(() => (mode === "edit" && currentDate ? isoDay(currentDate) : isoDay(addWorkingDays(new Date(), 2))));
+  const [date, setDate] = React.useState(() => (mode === "edit" && currentDate ? isoDay(currentDate) : isoDay(addWorkingDays(companyTodayDate(), 2))));
   const done = useFollowUpDone();
   const edit = useSetNextStep();
 
-  const minDay = isoDay(new Date());
+  const minDay = companyToday();
   const valid = nextStep.trim().length >= 3 && !!date && date >= minDay;
   const busy = done.isPending || edit.isPending;
 

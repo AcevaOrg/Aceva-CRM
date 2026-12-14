@@ -9,7 +9,7 @@ import type {
 } from "@aceva/contracts";
 import { http } from "@/lib/api/http";
 import { getViewer } from "@/lib/auth/viewer";
-import { isoDay } from "@/lib/dates";
+import { isoDay, pkCalendarDay } from "@/lib/dates";
 import type { Currency, Money } from "@/types";
 import { PAYMENT_METHOD, setUsdRate, USD_TO_PKR } from "./logic";
 import type {
@@ -291,7 +291,7 @@ export const liveBillingApi = {
 
   /** POST /billing/subscriptions/:id/usage (typed in; a cost on it is an estimate) */
   addUsageReading: async (id: string, used: number, estimatedCost?: string) => {
-    await http.post(`/billing/subscriptions/${id}/usage`, { readingDate: isoDay(new Date()), used: String(used), estimatedCost: estimatedCost || undefined });
+    await http.post(`/billing/subscriptions/${id}/usage`, { readingDate: pkCalendarDay(), used: String(used), estimatedCost: estimatedCost || undefined });
   },
 
   // ---- live only (the mock has simple stand-ins) ----

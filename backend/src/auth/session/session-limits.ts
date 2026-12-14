@@ -1,12 +1,16 @@
 /** The fixed session limits (plan section 6). Pure values and rules: no Nest, no database. */
+import { COMPANY_DAY_CHANGES_AT_HOUR, PAKISTAN_UTC_OFFSET_MS } from '@aceva/contracts';
+
 export const IDLE_LIMIT_MS = 30 * 60_000; // normal screens
 export const FINANCE_IDLE_LIMIT_MS = 10 * 60_000; // finance screens
 export const MAX_SESSION_MS = 12 * 3_600_000; // in any case
 
-/** Everyone still signed in is signed out at 2:00 AM Pakistan time, so a session nobody closed never runs overnight. */
-export const NIGHTLY_SIGN_OUT_HOUR_PK = 2;
-/** Pakistan is UTC+5 all year (no daylight saving). */
-const PK_OFFSET_MS = 5 * 3_600_000;
+/**
+ * Everyone still signed in is signed out at 2:00 AM Pakistan time, when the company's day changes (working hours 7 PM to
+ * 2 AM), so a session nobody closed never runs overnight. The web app starts a new day in the chat at the same hour.
+ */
+export const NIGHTLY_SIGN_OUT_HOUR_PK = COMPANY_DAY_CHANGES_AT_HOUR;
+const PK_OFFSET_MS = PAKISTAN_UTC_OFFSET_MS;
 const DAY_MS = 86_400_000;
 
 /** The first 2:00 AM Pakistan time strictly after `nowMs` (a sign-in at exactly 2:00 AM gets the next night's). */

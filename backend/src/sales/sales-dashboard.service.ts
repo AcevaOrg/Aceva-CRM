@@ -9,7 +9,7 @@ import {
 } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { Clock } from '../common/clock';
-import { addDays, dayOf, dbDate, isoWeekday, monthOf, pkDate } from '../common/pakistan-time';
+import { addDays, companyDay, dayOf, dbDate, isoWeekday, monthOf } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
 import { DealsService } from './deals.service';
 import { type SalesAccess, SalesAccessService } from './sales-access.service';
@@ -43,7 +43,7 @@ export class SalesDashboardService {
   ) {}
 
   private today(): string {
-    return pkDate(this.clock.now());
+    return companyDay(this.clock.now()); // the company day: it changes at 2:00 AM Pakistan time
   }
 
   /** GET /sales/dashboard?month */

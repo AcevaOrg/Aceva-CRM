@@ -1,10 +1,10 @@
 import {
   addDays,
-  differenceInCalendarDays,
   formatDistanceToNowStrict,
   isWeekend,
   startOfDay,
 } from "date-fns";
+import { COMPANY_DAY_CHANGES_AT_HOUR, companyDayOf, companyMonthOf, PAKISTAN_UTC_OFFSET_MS, pakistanCalendarDay } from "@aceva/contracts";
 
 /** All times are stored in UTC and shown in Pakistan time (plan §22). */
 export const TIME_ZONE = "Asia/Karachi";
@@ -84,13 +84,16 @@ export function monthKey(d: DateInput = new Date()) {
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/** The BROWSER's calendar date of a Date, 'YYYY-MM-DD': for local calendar cells and date inputs. Not a company day (companyDayIso). */
 export function isoDay(d: DateInput) {
   const x = toDate(d);
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 }
 
+/** By the Pakistan clock. Until 2:00 AM it is still the evening's shift, so 1 AM says "Good evening". */
 export function greeting(d: Date = new Date()) {
-  const h = d.getHours();
+  const h = new Date(d.getTime() + PAKISTAN_UTC_OFFSET_MS).getUTCHours();
+  if (h < COMPANY_DAY_CHANGES_AT_HOUR) return "Good evening";
   if (h < 12) return "Good morning";
   if (h < 17) return "Good afternoon";
   return "Good evening";
@@ -125,6 +128,80 @@ function dayNumberOf(year: number, month: number, day: number) {
   const t = new Date(0);
   t.setUTCFullYear(year, month, day);
   return t.getTime() / DAY_MS;
+}
+
+/* ---------- The company's day (working hours 7 PM to 2 AM) ---------- */
+
+/*
+ * Work runs from 7 PM to 2 AM Pakistan time, so the day changes at 2:00 AM, not at midnight: a message sent at 1 AM
+ * belongs to the night before. The rule lives in @aceva/contracts and the server uses the same one (it also signs
+ * everyone out at that hour). Records with a legal or accounting date (invoices, payments, bank entries) keep the
+ * Pakistan calendar date instead: pkCalendarDay.
+ */
+const HOUR_MS = 3_600_000;
+
+/** The company day of a moment, 'YYYY-MM-DD': a deadline at 1:30 AM on the 11th is on the 10th. */
+export function companyDayIso(at: DateInput): string {
+  return companyToday(at);
+}
+
+/** Today's company day, 'YYYY-MM-DD': at 1:00 AM on the 11th it is still the 10th. */
+export function companyToday(now: DateInput = new Date()): string {
+  return companyDayOf(toDate(now));
+}
+
+/**
+ * Today's company day as a Date at the browser's midnight of that date, for date-fns calendar code (week grids, working-day
+ * counting, date inputs) that works on local dates: at 1:00 AM on the 11th it is the 10th, 00:00.
+ */
+export function companyTodayDate(now: DateInput = new Date()): Date {
+  const [y, m, d] = companyToday(now).split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** "Today", "Yesterday" or the date (formatted by `formatOlder`), by company day: 1 AM still belongs to the evening before. */
+export function companyDayLabel(at: DateInput, now: DateInput = new Date(), formatOlder: (d: Date) => string = formatDate): string {
+  const daysAgo = companyDayNumber(now) - companyDayNumber(at);
+  if (daysAgo === 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  return formatOlder(companyDayDate(at));
+}
+
+/** Company days from `now` to `at`: 0 the same company day, 1 the next, -1 the one before. */
+export function companyDaysUntil(at: DateInput, now: DateInput = new Date()): number {
+  return companyDayNumber(at) - companyDayNumber(now);
+}
+
+/** Pakistan hours since the midnight that starts a company day's date: 19 is 7 PM, 25 is 1 AM the night after. */
+export function hoursIntoCompanyDay(at: DateInput): number {
+  const t = toDate(at).getTime();
+  return (t - companyDayNumber(t) * DAY_MS + PAKISTAN_UTC_OFFSET_MS) / HOUR_MS;
+}
+
+/** This company month, 'YYYY-MM': at 1:00 AM on 1 January it is still December. */
+export function companyMonthKey(now: DateInput = new Date()): string {
+  return companyMonthOf(toDate(now));
+}
+
+/** The Pakistan calendar date, 'YYYY-MM-DD' (changes at midnight, whatever the browser's time zone). For record dates. */
+export function pkCalendarDay(at: DateInput = new Date()): string {
+  return pakistanCalendarDay(toDate(at));
+}
+
+/** The company day a moment belongs to, as a whole number of days (2:00 AM to 2:00 AM, Pakistan time). */
+export function companyDayNumber(d: DateInput): number {
+  const at = toDate(d);
+  return Number.isNaN(at.getTime()) ? NaN : Date.parse(`${companyDayOf(at)}T00:00:00.000Z`) / DAY_MS;
+}
+
+/** Do two moments fall on the same company day? (11 PM and 1 AM the night after: yes. 1 AM and 3 AM: no.) */
+export function isSameCompanyDay(a: DateInput, b: DateInput): boolean {
+  return companyDayNumber(a) === companyDayNumber(b);
+}
+
+/** Noon (Pakistan time) of the company day a moment belongs to: format it to show that day's date. */
+export function companyDayDate(d: DateInput): Date {
+  return new Date(companyDayNumber(d) * DAY_MS + 12 * HOUR_MS - PAKISTAN_UTC_OFFSET_MS);
 }
 
 /** Monday to Friday? Day 0 (1970-01-01) was a Thursday. */
@@ -165,10 +242,10 @@ export function workingDaysBetween(a: DateInput, b: DateInput, holidays: string[
 
 export type DueTone = "overdue" | "today" | "soon" | "later" | "done";
 
-/** Deadline chip text and tone (spec §3.5, DeadlineChip). */
+/** Deadline chip text and tone (spec §3.5, DeadlineChip). Days are company days: at 1 AM, a 1:30 AM deadline is "Today". */
 export function dueInfo(deadline: DateInput, now: Date = new Date()): { label: string; tone: DueTone } {
   const d = toDate(deadline);
-  const days = differenceInCalendarDays(d, now);
+  const days = companyDayNumber(d) - companyDayNumber(now);
   if (d.getTime() < now.getTime()) {
     const late = Math.max(1, -days);
     return { label: days === 0 ? "Overdue today" : `${late} day${late === 1 ? "" : "s"} overdue`, tone: "overdue" };

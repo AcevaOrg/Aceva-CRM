@@ -3,7 +3,7 @@ import * as React from "react";
 import { minutesLabel } from "@/lib/format";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { addDays, addWeeks, isSameDay, isToday, startOfWeek } from "date-fns";
+import { addDays, addWeeks, startOfWeek } from "date-fns";
 import { CalendarClock, ChevronLeft, ChevronRight, List, ListTodo, MapPin, Paperclip, Plus, Rows3 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { AvatarStack } from "@/components/shared/emp-chip";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/shared/states";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDateShort, formatHour, formatWeekday } from "@/lib/dates";
+import { companyDayIso, companyToday, companyTodayDate, formatDateShort, formatHour, formatWeekday, hoursIntoCompanyDay, isoDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useMeetings } from "../hooks";
 import { dayLabel } from "../logic";
@@ -167,16 +167,22 @@ function MeetingCard({ m, past }: { m: Meeting; past?: boolean }) {
   );
 }
 
+/**
+ * The grid runs from 8 AM to 2:00 AM (26 = 2 AM the morning after): daytime meetings and the evening shift (7 PM to 2 AM). Each column
+ * is a company day: a meeting at 12:30 AM is drawn at the bottom of the evening it belongs to, not on the next day.
+ */
 const START_HOUR = 8;
-const END_HOUR = 18;
+const END_HOUR = 26;
 const HOUR_PX = 52;
 
 function WeekView({ meetings }: { meetings: Meeting[] }) {
-  const [week, setWeek] = React.useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
+  const [week, setWeek] = React.useState(() => startOfWeek(companyTodayDate(), { weekStartsOn: 1 }));
   const days = Array.from({ length: 5 }, (_, i) => addDays(week, i));
   const hours = Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i);
   const now = new Date();
-  const nowTop = ((now.getHours() + now.getMinutes() / 60 - START_HOUR) * HOUR_PX);
+  const today = companyToday(now);
+  const isTodayColumn = (d: Date) => isoDay(d) === today;
+  const nowTop = (hoursIntoCompanyDay(now) - START_HOUR) * HOUR_PX;
 
   return (
     <Card className="overflow-hidden">
@@ -188,7 +194,7 @@ function WeekView({ meetings }: { meetings: Meeting[] }) {
           <Button size="icon-sm" variant="ghost" onClick={() => setWeek((w) => addWeeks(w, -1))} aria-label="Previous week">
             <ChevronLeft />
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setWeek(startOfWeek(new Date(), { weekStartsOn: 1 }))}>
+          <Button size="sm" variant="ghost" onClick={() => setWeek(startOfWeek(companyTodayDate(), { weekStartsOn: 1 }))}>
             This week
           </Button>
           <Button size="icon-sm" variant="ghost" onClick={() => setWeek((w) => addWeeks(w, 1))} aria-label="Next week">
@@ -200,9 +206,9 @@ function WeekView({ meetings }: { meetings: Meeting[] }) {
         <div className="grid min-w-[720px] grid-cols-[56px_repeat(5,minmax(0,1fr))]">
           <div className="border-b border-border" />
           {days.map((d) => (
-            <div key={d.toISOString()} className={cn("border-b border-l border-border px-2 py-2 text-center", isToday(d) && "bg-signal/15")}>
+            <div key={d.toISOString()} className={cn("border-b border-l border-border px-2 py-2 text-center", isTodayColumn(d) && "bg-signal/15")}>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{formatWeekday(d)}</p>
-              <p className={cn("mx-auto mt-0.5 grid size-7 place-content-center rounded-full text-[14px] font-semibold tabular", isToday(d) && "bg-signal text-signal-foreground")}>{d.getDate()}</p>
+              <p className={cn("mx-auto mt-0.5 grid size-7 place-content-center rounded-full text-[14px] font-semibold tabular", isTodayColumn(d) && "bg-signal text-signal-foreground")}>{d.getDate()}</p>
             </div>
           ))}
           <div className="relative">
@@ -213,20 +219,20 @@ function WeekView({ meetings }: { meetings: Meeting[] }) {
             ))}
           </div>
           {days.map((d) => {
-            const dayMeetings = meetings.filter((m) => isSameDay(new Date(m.start), d));
+            const dayMeetings = meetings.filter((m) => companyDayIso(m.start) === isoDay(d));
             return (
               <div key={d.toISOString()} className="relative border-l border-border">
                 {hours.map((h) => (
                   <div key={h} className="border-b border-dashed border-border/70" style={{ height: HOUR_PX }} />
                 ))}
-                {isToday(d) && nowTop > 0 && nowTop < hours.length * HOUR_PX && (
+                {isTodayColumn(d) && nowTop > 0 && nowTop < hours.length * HOUR_PX && (
                   <div className="absolute inset-x-0 z-[2] h-0.5 bg-danger" style={{ top: nowTop }} aria-hidden>
                     <span className="absolute -left-1 -top-1 size-2.5 rounded-full bg-danger" />
                   </div>
                 )}
                 {dayMeetings.map((m) => {
                   const s = new Date(m.start);
-                  const top = (s.getHours() + s.getMinutes() / 60 - START_HOUR) * HOUR_PX;
+                  const top = (hoursIntoCompanyDay(s) - START_HOUR) * HOUR_PX;
                   const height = Math.max(24, (m.durationMin / 60) * HOUR_PX - 3);
                   return (
                     <Link
@@ -249,7 +255,7 @@ function WeekView({ meetings }: { meetings: Meeting[] }) {
         </div>
       </div>
       <p className="border-t border-border px-4 py-2 text-[12px] text-muted-foreground">
-        Working hours {formatHour(START_HOUR)} to {formatHour(END_HOUR)}, Monday to Friday.
+        Shows {formatHour(START_HOUR)} to {formatHour(END_HOUR)}, Monday to Friday. A meeting after midnight is shown on the evening it belongs to.
       </p>
     </Card>
   );

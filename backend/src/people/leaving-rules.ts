@@ -1,5 +1,7 @@
+import { PAKISTAN_UTC_OFFSET_MS } from '@aceva/contracts';
+
 /** Pakistan Standard Time is UTC+5 all year (no daylight saving). */
-const PKT_OFFSET_MS = 5 * 3600_000;
+const PKT_OFFSET_MS = PAKISTAN_UTC_OFFSET_MS;
 
 /** Today's date in Pakistan (YYYY-MM-DD). */
 export function pakistanToday(now: Date): string {

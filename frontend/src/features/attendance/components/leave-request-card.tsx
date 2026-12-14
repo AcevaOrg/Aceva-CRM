@@ -11,7 +11,7 @@ import { Mono } from "@/components/shared/money";
 import { useTasks } from "@/features/tasks/hooks";
 import { isOpen } from "@/features/tasks/logic";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDate, formatRelative, isoDay } from "@/lib/dates";
+import { companyToday, formatDate, formatRelative, isoDay } from "@/lib/dates";
 import { currentLeaveApprover } from "../api";
 import { useCancelLeave, useDecideLeave, useLeaveBalances, useLeaveTypes } from "../hooks";
 import { isPendingLeave, LEAVE_STATUS, leaveStatusLabel } from "../logic";
@@ -54,7 +54,7 @@ export function LeaveRequestCard({ r, showPerson }: { r: LeaveRequest; showPerso
   // Someone above in the reporting line (the CEO / Founder / Owner, or the Director while the CTO decides) only views it.
   const waitingStep = isPendingLeave(r.status) ? r.chain.find((s) => s.state === "waiting") : undefined;
   const viewOnlyStep = !isMine && !canDecide ? waitingStep : undefined;
-  const canCancel = r.canCancel ?? (isMine && (r.status === "pending_manager" || r.status === "pending_director" || (r.status === "approved" && r.from > isoDay(new Date()))));
+  const canCancel = r.canCancel ?? (isMine && (r.status === "pending_manager" || r.status === "pending_director" || (r.status === "approved" && r.from > companyToday())));
   const st = LEAVE_STATUS[r.status];
 
   const act = async (approve: boolean) => {

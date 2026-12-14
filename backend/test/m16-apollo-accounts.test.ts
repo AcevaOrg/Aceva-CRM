@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
-import { pkDate, pkInstant } from '../src/common/pakistan-time';
+import { companyDay, companyDayRange } from '../src/common/pakistan-time';
 import { MailConnector } from '../src/integrations/connectors/mail-connector';
 import { TOOL_FETCH } from '../src/integrations/connectors/tool-http';
 import { IntegrationAlertsService } from '../src/integrations/integration-alerts.service';
@@ -58,8 +58,8 @@ beforeAll(async () => {
   t = await createTestApp({ overrides: [{ provide: TOOL_FETCH, useValue: tools.fetch }, { provide: MailConnector, useValue: new FakeMailServer() }] });
   await t.signInAll();
   prisma = createTestPrisma();
-  today = pkDate(t.clock.now());
-  dayStart = pkInstant(today).getTime();
+  today = companyDay(t.clock.now()); // the server's day: until 2:00 AM, still the evening's date
+  dayStart = companyDayRange(today).start.getTime(); // the company day starts at 2:00 AM
   span = Math.max(60_000, t.clock.now().getTime() - dayStart);
   for (const e of await prisma.employee.findMany({ select: { id: true, empId: true } })) ids[e.empId] = e.id;
   lead.a = (await as(HIRA).post(`${API}/sales/leads`).send({ source: 'linkedin', fullName: 'Ayesha Khan', email: 'ayesha@a-optb.test', company: { name: 'A OptB', website: 'a-optb.test' } }).expect(201)).body.id;

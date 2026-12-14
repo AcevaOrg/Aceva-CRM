@@ -31,7 +31,7 @@ describe('the 24 roles are the same everywhere', () => {
     const match = /enum AccountStatementRole \{([^}]*)\}/.exec(schema);
     expect(match, 'the Prisma enum').not.toBeNull();
     const names = match![1]!
-      .split('\n')
+      .split(/\r?\n/)
       .map((line) => line.replace(/\/\/.*$/, '').trim())
       .filter((line) => line !== '' && !line.startsWith('@@'));
     expect(names).toEqual([...STATEMENT_ROLES]);

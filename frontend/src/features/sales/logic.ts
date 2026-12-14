@@ -2,7 +2,7 @@
  * Pure sales rules (plan §20). Mirrored on the server; unit-test these.
  */
 import type { BadgeTone } from "@/components/ui/badge";
-import { monthKey } from "@/lib/dates";
+import { companyMonthKey, companyTodayDate } from "@/lib/dates";
 import type { Money } from "@/types";
 import type {
   ActivityKind, Company, DailySalesSummary, DailyTargets, Deal, DealService, DealStage, DuplicateResult, EmailCheck, Lead, LeadSource, LoggedActivity, PipelineSummary,
@@ -197,14 +197,13 @@ export { cap as capScore };
 export function isMissed(dateIso?: string) {
   if (!dateIso) return false;
   const d = new Date(dateIso);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = companyTodayDate(); // the company day: at 1 AM a step dated the evening before is not missed yet
   return d.getTime() < today.getTime();
 }
 
 export function isDueToday(dateIso?: string) {
   if (!dateIso) return false;
-  const end = new Date();
+  const end = companyTodayDate(); // the company day: it changes at 2:00 AM
   end.setHours(23, 59, 59, 999);
   return new Date(dateIso).getTime() <= end.getTime();
 }
@@ -246,21 +245,21 @@ Sophie Turner,sophie@fernandfig.co.uk,Fern & Fig,fernandfig.co.uk,United Kingdom
 
 /** Pipeline totals for a list of deals, in PKR. Used by the mock and by the live pipeline. */
 export function pipelineSummary(deals: Deal[]): PipelineSummary {
-  const month = monthKey();
+  const month = companyMonthKey();
   const stages = STAGES.map((stage) => {
     const list = deals.filter((d) => d.stage === stage);
     return { stage, count: list.length, valuePkr: list.reduce((s, d) => s + toPkr(d.value), 0) };
   });
   const open = deals.filter((d) => OPEN_STAGES.includes(d.stage));
   const closedAt = (d: Deal) => d.history[d.history.length - 1]?.at ?? d.updatedAt;
-  const wonMonth = deals.filter((d) => d.stage === "won" && d.wonStatus === "confirmed" && monthKey(closedAt(d)) === month);
+  const wonMonth = deals.filter((d) => d.stage === "won" && d.wonStatus === "confirmed" && companyMonthKey(closedAt(d)) === month);
   return {
     stages,
     openValuePkr: open.reduce((s, d) => s + toPkr(d.value), 0),
     openCount: open.length,
     wonThisMonthPkr: wonMonth.reduce((s, d) => s + toPkr(d.value), 0),
     wonThisMonthCount: wonMonth.length,
-    lostThisMonthCount: deals.filter((d) => d.stage === "lost" && monthKey(closedAt(d)) === month).length,
+    lostThisMonthCount: deals.filter((d) => d.stage === "lost" && companyMonthKey(closedAt(d)) === month).length,
     pendingWonCount: deals.filter((d) => d.wonStatus === "pending").length,
   };
 }

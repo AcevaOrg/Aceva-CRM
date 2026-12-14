@@ -22,7 +22,7 @@ import { REPORTS_TO_HINT, reportsToLevel } from "@/features/access/logic";
 import { useLookup } from "@/hooks/use-directory";
 import { LEVEL_LABEL, ROLE_LABEL } from "@/lib/auth/permissions";
 import { useCan, useViewer } from "@/lib/auth/viewer";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate, pkCalendarDay } from "@/lib/dates";
 import { maskTail } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { roleFor, type Level } from "@/types";
@@ -82,7 +82,7 @@ function Wizard() {
   const form = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: {
-      name: "", designation: "", departmentId: "", officeId: "", officialEmail: "", level: 5, reportsTo: "", joiningDate: isoDay(new Date()), type: "full_time",
+      name: "", designation: "", departmentId: "", officeId: "", officialEmail: "", level: 5, reportsTo: "", joiningDate: pkCalendarDay(), type: "full_time",
       addPay: canPay, bankName: "", accountNumber: "", allowanceName: "Internet",
     },
   });

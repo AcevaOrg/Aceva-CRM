@@ -1,12 +1,12 @@
 /**
  * Pure communication rules (plan §19). Mirrored on the server; unit-test these.
  */
-import { formatDistanceStrict, isSameDay, isToday, isYesterday } from "date-fns";
+import { formatDistanceStrict } from "date-fns";
 import { COMMS_FILE_MAX_BYTES } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
 import type { Employee } from "@/types";
 import { isTopLevelRole } from "@/types";
-import { formatTime, formatWeekdayLong } from "@/lib/dates";
+import { companyDayLabel, formatTime, formatWeekdayLong, isSameCompanyDay } from "@/lib/dates";
 import type { Message } from "./types";
 
 /**
@@ -34,13 +34,14 @@ export function isViewableImage(fileName: string, mimeType: string): boolean {
 }
 
 /**
- * The time beside a conversation in the list: the time today, otherwise how long ago ("3 days"). A conversation with no
- * messages yet has no time (the server sends none, and the 1970 placeholder used for sorting would read "57 years").
+ * The time beside a conversation in the list: the time today, otherwise how long ago ("3 days"). "Today" is the company
+ * day, which changes at 2:00 AM (lib/dates.ts). A conversation with no messages yet has no time (the server sends none,
+ * and the 1970 placeholder used for sorting would read "57 years").
  */
 export function conversationListTime(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime()) || at.getTime() <= 0) return "";
-  if (isSameDay(at, now)) return formatTime(at);
+  if (isSameCompanyDay(at, now)) return formatTime(at);
   return formatDistanceStrict(at, now, { addSuffix: true }).replace(" ago", "");
 }
 
@@ -56,20 +57,18 @@ export function retentionNotice(p: { messageRetentionDays: number | null; fileRe
   return `Retention set by management: messages ${period(p.messageRetentionDays)}, files ${period(p.fileRetentionDays)}. Automatic removal is not switched on yet.`;
 }
 
-export function dayLabel(iso: string) {
-  const d = new Date(iso);
-  if (isToday(d)) return "Today";
-  if (isYesterday(d)) return "Yesterday";
-  return formatWeekdayLong(d);
+/** "Today", "Yesterday" or "Friday 11 December", by company day: it changes at 2:00 AM, so 1 AM is still the night before. */
+export function dayLabel(iso: string, now: Date = new Date()) {
+  return companyDayLabel(iso, now, formatWeekdayLong);
 }
 
-/** Group top-level messages by day for the list. */
-export function groupByDay(messages: Message[]) {
+/** Group top-level messages by company day for the list (one night's work, 7 PM to 2 AM, stays in one group). */
+export function groupByDay(messages: Message[], now: Date = new Date()) {
   const groups: { day: string; label: string; items: Message[] }[] = [];
   for (const m of messages) {
     const last = groups[groups.length - 1];
-    if (last && isSameDay(new Date(last.items[0].at), new Date(m.at))) last.items.push(m);
-    else groups.push({ day: m.at, label: dayLabel(m.at), items: [m] });
+    if (last && isSameCompanyDay(last.items[0].at, m.at)) last.items.push(m);
+    else groups.push({ day: m.at, label: dayLabel(m.at, now), items: [m] });
   }
   return groups;
 }

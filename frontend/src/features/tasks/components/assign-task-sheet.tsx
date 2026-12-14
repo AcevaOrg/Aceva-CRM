@@ -18,7 +18,7 @@ import { useLookup } from "@/hooks/use-directory";
 import { ApiError } from "@/lib/api/mock";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatWeekdayLong } from "@/lib/dates";
+import { companyTodayDate, formatWeekdayLong } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { confirmationWarnings } from "../api";
 import { useCreateTask, useHolidays, useProjects, useSizeRules, useSizeRulesState, useWorkload } from "../hooks";
@@ -78,7 +78,8 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
   const below = React.useMemo(() => (viewer ? descendantsOf(viewer.employee.empId, lookup.employees) : []), [viewer, lookup.employees]);
 
   const defaults = React.useCallback((): FormValues => {
-    const start = new Date();
+    // Today's company day: at 1 AM the task starts on the evening's date, and working days are counted from it.
+    const start = companyTodayDate();
     return {
       title: "",
       description: "",
@@ -108,10 +109,10 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
   const applySize = (s: TaskSize) => {
     setValue("size", s);
     setValue("estimatedHours", sizeRule(s, rules).hours);
-    if (!deadlineTouched && sizeRule(s, rules).days !== null) setValue("deadline", toLocalInput(suggestedDeadline(startDate || new Date(), s, holidayDates, rules)));
+    if (!deadlineTouched && sizeRule(s, rules).days !== null) setValue("deadline", toLocalInput(suggestedDeadline(startDate || companyTodayDate(), s, holidayDates, rules)));
   };
 
-  const suggestion = sizeRule(size, rules).days !== null ? suggestedDeadline(startDate || new Date(), size, holidayDates, rules) : null;
+  const suggestion = sizeRule(size, rules).days !== null ? suggestedDeadline(startDate || companyTodayDate(), size, holidayDates, rules) : null;
   const hints = deadlineHints(startDate, deadline, size, holidayDates, rules);
   const wl = workload.data?.find((w) => w.empId === assignee);
   const after = wl ? wl.openHours + (Number(estimatedHours) || 0) : 0;

@@ -12,7 +12,7 @@ import { useLookup } from "@/hooks/use-directory";
 import { useUrlState } from "@/hooks/use-url-state";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatHour, formatTime, formatWeekdayLong, isoDay } from "@/lib/dates";
+import { companyToday, formatHour, formatTime, formatWeekdayLong, hoursIntoCompanyDay } from "@/lib/dates";
 import { minutesLabel } from "@/lib/format";
 import { useTimeline } from "../hooks";
 import type { EventGroup } from "../group";
@@ -26,7 +26,7 @@ export function TimelinePanel() {
   const viewer = useViewer();
   const lookup = useLookup();
   const [emp, setEmp] = useUrlState<string>("emp", "");
-  const [date, setDate] = useUrlState<string>("date", isoDay(new Date()));
+  const [date, setDate] = useUrlState<string>("date", companyToday());
   const query = useTimeline(emp, date);
   if (!viewer) return null;
   const team = new Set(descendantsOf(viewer.employee.empId, lookup.employees));
@@ -38,7 +38,7 @@ export function TimelinePanel() {
           <EmployeeSelect id="tl-emp" value={emp} onChange={setEmp} filter={(e) => team.has(e.empId)} placeholder="Choose someone in your team" />
         </Field>
         <Field label="Day" htmlFor="tl-date">
-          <Input id="tl-date" type="date" value={date} max={isoDay(new Date())} onChange={(e) => setDate(e.target.value || isoDay(new Date()))} />
+          <Input id="tl-date" type="date" value={date} max={companyToday()} onChange={(e) => setDate(e.target.value || companyToday())} />
         </Field>
       </div>
 
@@ -306,16 +306,18 @@ export function BrowserDayBlock({ b }: { b: BrowserDay }) {
   );
 }
 
-/** 8 AM to 8 PM strip: signed-in time in the zone colour, idle spans hatched. */
+/**
+ * 8 AM to 2 AM strip of the company day (Pakistan time; the evening shift runs 7 PM to 2 AM): signed-in time in the zone
+ * colour, idle spans hatched.
+ */
 function DayStrip({ s }: { s: DailySummary }) {
   const [now] = React.useState(() => Date.now());
   if (!s.firstLogin) return null;
-  const day = new Date(s.firstLogin);
-  const start = new Date(day).setHours(8, 0, 0, 0);
-  const end = new Date(day).setHours(20, 0, 0, 0);
+  const from = new Date(s.firstLogin).getTime();
+  const start = from - (hoursIntoCompanyDay(from) - 8) * 3_600_000; // 8 AM of the first sign-in's company day
+  const end = start + 18 * 3_600_000; // 2 AM the morning after
   const span = end - start;
   const pos = (t: number) => Math.max(0, Math.min(100, ((t - start) / span) * 100));
-  const from = new Date(s.firstLogin).getTime();
   const to = s.lastLogout ? new Date(s.lastLogout).getTime() : Math.min(now, end);
   return (
     <div>
@@ -334,7 +336,7 @@ function DayStrip({ s }: { s: DailySummary }) {
         ))}
       </div>
       <div className="mt-1 flex justify-between text-[10.5px] text-muted-foreground tabular">
-        {[8, 12, 16, 20].map((h) => (
+        {[8, 14, 20, 26].map((h) => (
           <span key={h}>{formatHour(h)}</span>
         ))}
       </div>

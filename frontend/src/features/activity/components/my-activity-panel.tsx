@@ -10,7 +10,7 @@ import { StatCard } from "@/components/shared/metrics";
 import { CardsSkeleton, EmptyState, QueryState } from "@/components/shared/states";
 import { useLoginHistory } from "@/features/auth/hooks";
 import { isLive } from "@/lib/api/http";
-import { formatDateTime, formatTime, isoDay } from "@/lib/dates";
+import { companyDayIso, companyToday, formatDateTime, formatTime } from "@/lib/dates";
 import { minutesLabel } from "@/lib/format";
 import { useMyActivity } from "../hooks";
 import { groupEvents, groupScreens } from "../group";
@@ -74,8 +74,8 @@ export function MyActivityPanel() {
   return (
     <QueryState query={query} skeleton={<CardsSkeleton count={3} />}>
       {(d) => {
-        const today = isoDay(new Date());
-        const todayEvents = d.events.filter((e) => isoDay(e.at) === today);
+        const today = companyToday();
+        const todayEvents = d.events.filter((e) => companyDayIso(e.at) === today);
         // Mock: `today` is the seeded summary, so this tab's own heartbeats are added on top. Live (Module 4): the
         // server works `today` out from every heartbeat already, so adding them again would count them twice.
         const beats = isLive("m4") ? [] : d.heartbeats;

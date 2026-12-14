@@ -26,7 +26,7 @@ import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { Clock } from '../common/clock';
-import { dbDate, dayOf, pkDate } from '../common/pakistan-time';
+import { companyDay, dbDate, dayOf } from '../common/pakistan-time';
 import { noteActivity } from '../common/request-context';
 import { OutboxService } from '../events/outbox.service';
 import { Prisma } from '../generated/prisma/client';
@@ -98,7 +98,7 @@ export class DealsService {
   ) {}
 
   private today(): string {
-    return pkDate(this.clock.now());
+    return companyDay(this.clock.now()); // the company day: it changes at 2:00 AM Pakistan time
   }
 
   // ------------------------------------------------------------------------------------------------------------ reads

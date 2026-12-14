@@ -13,12 +13,13 @@ import { StatusBadge } from "@/components/shared/chips";
 import { StatCard } from "@/components/shared/metrics";
 import { EmptyState, QueryState } from "@/components/shared/states";
 import type { BadgeTone } from "@/components/ui/badge";
-import { formatClock, formatMonth, formatTime, isoDay, monthKey } from "@/lib/dates";
+import { companyMonthKey, companyTodayDate, formatClock, formatMonth, formatTime, monthKey } from "@/lib/dates";
 import { isWorkingDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useWorkHours } from "../check-in-state";
 import { useHolidayList, useTeamMonth, useTeamToday } from "../hooks";
 import { minutesBetween, onTimeUntilLabel } from "../logic";
+import { useAttendanceToday } from "../today";
 import type { TeamTodayRow, TodayState } from "../types";
 
 export const TODAY_STATE: Record<TodayState, { label: string; tone: BadgeTone }> = {
@@ -50,8 +51,8 @@ function LoginGap({ r }: { r: TeamTodayRow }) {
 export function TeamTodayBoard({ compact }: { compact?: boolean }) {
   const q = useTeamToday();
   const holidays = useHolidayList();
-  const today = new Date();
-  const holiday = holidays.find((h) => h.date === isoDay(today));
+  const today = useAttendanceToday(); // the server's work day: at 1 AM, the evening's date
+  const holiday = holidays.find((h) => h.date === today);
   const hours = useWorkHours();
   return (
     <QueryState query={q} isEmpty={(d) => d.length === 0} empty={<EmptyState compact icon={<Users />} title="No team to show" description="People who report to you appear here." />}>
@@ -94,9 +95,9 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
 }
 
 export function TeamAttendance() {
-  const [month, setMonth] = React.useState(() => new Date());
+  const [month, setMonth] = React.useState(() => companyTodayDate());
   const q = useTeamMonth(monthKey(month));
-  const isCurrent = monthKey(month) === monthKey(new Date());
+  const isCurrent = monthKey(month) === companyMonthKey();
   return (
     <div className="grid gap-8">
       <section>

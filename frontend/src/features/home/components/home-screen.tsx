@@ -11,7 +11,7 @@ import { LevelMark } from "@/components/shared/level-mark";
 import { useHolidayList } from "@/features/attendance/hooks";
 import { ErrorState } from "@/components/shared/states";
 import { useViewer, type Viewer } from "@/lib/auth/viewer";
-import { formatWeekdayLong, greeting, isoDay } from "@/lib/dates";
+import { companyDayDate, companyToday, formatWeekdayLong, greeting } from "@/lib/dates";
 import { HomeDataProvider, useHomeData, useHomeSlice } from "../home-data";
 import { HOME_LIVE } from "../live";
 import { HomeLayout } from "./home-layouts";
@@ -69,7 +69,7 @@ function HomePage({ holiday, notice }: { holiday: React.ReactNode; notice?: Reac
   return (
     <>
       <PageHeader
-        eyebrow={now ? formatWeekdayLong(now) : "Today"}
+        eyebrow={now ? formatWeekdayLong(companyDayDate(now)) : "Today"}
         title={`${now ? greeting(now) : "Hello"}, ${e.name.split(" ")[0]}`}
         description={SUBTITLE[variant]}
         meta={
@@ -99,7 +99,7 @@ function HolidayBadge({ name }: { name: string }) {
 function DemoHoliday() {
   const nowMs = useNow(60_000);
   const holidays = useHolidayList();
-  const holiday = nowMs ? holidays.find((h) => h.date === isoDay(new Date(nowMs))) : undefined;
+  const holiday = nowMs ? holidays.find((h) => h.date === companyToday(nowMs)) : undefined; // until 2:00 AM, the evening's holiday
   return holiday ? <HolidayBadge name={holiday.name} /> : null;
 }
 

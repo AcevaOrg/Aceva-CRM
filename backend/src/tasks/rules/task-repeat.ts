@@ -5,6 +5,7 @@
  * month). It ends on its stop date (that day is still created) or when someone stops it. Occurrences are Pakistan days;
  * each new task starts at the start time of day of the task that began the series and runs for the same length.
  */
+import { PAKISTAN_UTC_OFFSET_MS } from '@aceva/contracts';
 import { MINUTE_MS, pakistanDay, dayWindow } from '../../activity/rules/activity-time';
 import { addDays, isoWeekdayOf, pakistanInstant } from './task-deadlines';
 
@@ -54,7 +55,7 @@ export function occurrenceRunAt(day: string): Date {
 
 /** "09:00" (Pakistan time) of an instant. */
 export function pakistanTimeOfDay(at: Date): string {
-  return new Date(at.getTime() + 5 * 3_600_000).toISOString().slice(11, 16);
+  return new Date(at.getTime() + PAKISTAN_UTC_OFFSET_MS).toISOString().slice(11, 16);
 }
 
 /** What a series remembers from the task that started it: its start time of day and how long it runs. */

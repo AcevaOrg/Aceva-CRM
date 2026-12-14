@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OutboxEvent } from '@aceva/contracts';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
-import { addDays, pkDate, pkInstant } from '../src/common/pakistan-time';
+import { addDays, companyDay, companyDayRange } from '../src/common/pakistan-time';
 import { ConnectionsService } from '../src/integrations/connections.service';
 import { MailConnector } from '../src/integrations/connectors/mail-connector';
 import { TOOL_FETCH } from '../src/integrations/connectors/tool-http';
@@ -71,8 +71,8 @@ beforeAll(async () => {
   t = await createTestApp({ overrides: [{ provide: TOOL_FETCH, useValue: tools.fetch }, { provide: MailConnector, useValue: mail }] });
   await t.signInAll();
   prisma = createTestPrisma();
-  today = pkDate(t.clock.now());
-  dayStart = pkInstant(today).getTime();
+  today = companyDay(t.clock.now()); // the server's day: until 2:00 AM, still the evening's date
+  dayStart = companyDayRange(today).start.getTime(); // the company day starts at 2:00 AM
   span = Math.max(60_000, t.clock.now().getTime() - dayStart);
   for (const e of await prisma.employee.findMany({ select: { id: true, empId: true } })) ids[e.empId] = e.id;
   const add = async (who: string, key: string, name: string, email: string) => {

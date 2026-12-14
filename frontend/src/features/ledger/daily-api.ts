@@ -7,7 +7,7 @@ import type { DailyExpenseInput, DailyExpenseMonthView, DailyExpenseView, Record
 import { http, isLive } from "@/lib/api/http";
 import { ApiError, mock, notFound } from "@/lib/api/mock";
 import { getViewer } from "@/lib/auth/viewer";
-import { isoDay, monthKey } from "@/lib/dates";
+import { monthKey, pkCalendarDay } from "@/lib/dates";
 import { uid } from "@/lib/utils";
 import { m2, num } from "./logic";
 import { findEntry, saveEntry } from "./store";
@@ -100,7 +100,7 @@ const demoApi: typeof liveApi = {
   save: ({ id, input, file }) =>
     mock(() => {
       guard(true);
-      if (input.date > isoDay(new Date())) throw new ApiError("validation", "An expense cannot be dated after today.");
+      if (input.date > pkCalendarDay()) throw new ApiError("validation", "An expense cannot be dated after today.");
       assertUnlocked(input.date.slice(0, 7));
       let expense = id ? rows.find((r) => r.id === id) : undefined;
       if (id && !expense) notFound("Expense");

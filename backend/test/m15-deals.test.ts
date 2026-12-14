@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { outboxEventSchema, SALES_DEAL_SERVICE_LABEL } from '@aceva/contracts';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { BILLING_CONSUMER } from '../src/billing/billing-events.consumer';
-import { pkDate } from '../src/common/pakistan-time';
+import { companyDay } from '../src/common/pakistan-time';
 import { OutboxConsumerRunner } from '../src/events/outbox-consumer-runner.service';
 import { OutboxService } from '../src/events/outbox.service';
 import { addMonths } from '../src/sales/deals.service';
@@ -60,7 +60,7 @@ beforeAll(async () => {
   await t.signInAll();
   prisma = createTestPrisma();
   runner = t.app.get(OutboxConsumerRunner);
-  today = pkDate(t.clock.now());
+  today = companyDay(t.clock.now()); // the server's day: until 2:00 AM, still the evening's date
   await runner.drain(BILLING_CONSUMER); // the billing reader starts here
   const mk = async (who: string, body: Record<string, unknown>) => (await as(who).post(`${API}/sales/leads`).send({ source: 'linkedin', ...body }).expect(201)).body.id as string;
   lead.hira = await mk(HIRA, { fullName: 'Ayesha Khan', email: 'ayesha@northwind-deals.test', company: { name: 'Northwind Deals', website: 'northwind-deals.test', country: 'United Kingdom' } });

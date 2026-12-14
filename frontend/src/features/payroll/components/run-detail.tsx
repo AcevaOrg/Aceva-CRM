@@ -21,7 +21,7 @@ import { ErrorState } from "@/components/shared/states";
 import { useLookup } from "@/hooks/use-directory";
 import { isLive } from "@/lib/api/http";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDateTime, formatMonthKey, isoDay } from "@/lib/dates";
+import { formatDateTime, formatMonthKey, pkCalendarDay } from "@/lib/dates";
 import { formatMoney, toNumber } from "@/lib/format";
 import type { RunAction } from "../api";
 import { useAdjustments, useBankAccounts, useBankSheet, useCanPreparePayroll, usePayrollRun, useRunAction } from "../hooks";
@@ -412,7 +412,7 @@ function MarkPaidDialog({ open, onOpenChange, run, onDone }: { open: boolean; on
   const banks = useBankAccounts(open);
   const act = useRunAction();
   const [bankAccountId, setBankAccountId] = React.useState("");
-  const [paidOn, setPaidOn] = React.useState(isoDay(new Date()));
+  const [paidOn, setPaidOn] = React.useState(pkCalendarDay());
   const chosen = bankAccountId || banks.data?.[0]?.id || "";
   const save = () =>
     act.mutateAsync({ id: run.id, action: "mark_paid", bankAccountId: chosen, paidOn }).then(

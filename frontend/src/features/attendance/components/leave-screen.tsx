@@ -17,6 +17,7 @@ import { LeaveBalanceCards } from "./leave-balances";
 import { LeaveCalendar } from "./leave-calendar";
 import { LeaveRequestCard } from "./leave-request-card";
 import { RequestLeaveSheet } from "./request-leave-sheet";
+import { useAttendanceToday } from "../today";
 
 type Tab = "me" | "team" | "calendar" | "approvals";
 
@@ -62,7 +63,7 @@ function MyLeave({ onRequest }: { onRequest: () => void }) {
 function TeamLeave() {
   const q = useLeaveRequests("team");
   const [filter, setFilter] = React.useState<"waiting" | "upcoming" | "all">("waiting");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = useAttendanceToday(); // was the UTC date (wrong from midnight to 5 AM)
   return (
     <section className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">

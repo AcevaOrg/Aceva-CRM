@@ -118,9 +118,11 @@ describe('the suggested deadline', () => {
   });
 
   it('counts the start day by its Pakistan date, not its UTC date', () => {
-    // 2026-11-16 23:30 Pakistan time is still the 16th in Pakistan (18:30 UTC), and 00:30 on the 17th is the 17th.
+    // 2026-11-16 23:30 Pakistan time is still the 16th in Pakistan (18:30 UTC), and 00:30 on the 17th is still the 16th's company day.
     expect(suggestedDeadline(pk(MON, '23:30'), 1)!.toISOString()).toBe(pk('2026-11-17', '18:00').toISOString());
-    expect(suggestedDeadline(pk('2026-11-17', '00:30'), 1)!.toISOString()).toBe(pk('2026-11-18', '18:00').toISOString());
+    // 00:30 on the 17th is still the 16th's company day (the day changes at 2:00 AM); 02:30 is the 17th.
+    expect(suggestedDeadline(pk('2026-11-17', '00:30'), 1)!.toISOString()).toBe(pk('2026-11-17', '18:00').toISOString());
+    expect(suggestedDeadline(pk('2026-11-17', '02:30'), 1)!.toISOString()).toBe(pk('2026-11-18', '18:00').toISOString());
   });
 
   it('builds an instant from a Pakistan day and a time', () => {

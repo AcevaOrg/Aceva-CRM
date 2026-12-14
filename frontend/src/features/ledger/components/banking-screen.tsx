@@ -22,7 +22,7 @@ import { Money, Mono } from "@/components/shared/money";
 import { CardsSkeleton, EmptyState, ErrorState, ListSkeleton } from "@/components/shared/states";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useCan, useViewer } from "@/lib/auth/viewer";
-import { formatDate, formatDateShort, formatMonthKey } from "@/lib/dates";
+import { formatDate, formatDateShort, formatMonthKey, pkCalendarDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import type { Currency } from "@/types";
 import { isTopLevelRole } from "@/types";
@@ -252,7 +252,7 @@ function TransferDialog({ accounts, onClose }: { accounts: Account[]; onClose: (
   const [toId, setTo] = React.useState("acc-1110");
   const [amount, setAmount] = React.useState("");
   const [note, setNote] = React.useState("");
-  const [date, setDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = React.useState(() => pkCalendarDay());
   const from = banks.find((a) => a.id === fromId);
   const currency: Currency = from?.currency ?? "PKR";
   const rate = rates.data?.[rates.data.length - 1]?.rate ?? "283";

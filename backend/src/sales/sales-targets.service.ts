@@ -11,7 +11,7 @@ import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
-import { dbDate, monthOf, pkDate } from '../common/pakistan-time';
+import { companyDay, dbDate, monthOf } from '../common/pakistan-time';
 import { noteActivity } from '../common/request-context';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -40,7 +40,7 @@ export class SalesTargetsService {
   ) {}
 
   private today(): string {
-    return pkDate(this.clock.now());
+    return companyDay(this.clock.now()); // the company day: it changes at 2:00 AM Pakistan time
   }
 
   /** GET /sales/targets?month */

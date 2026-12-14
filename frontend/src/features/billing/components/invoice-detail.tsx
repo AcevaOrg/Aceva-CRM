@@ -27,7 +27,7 @@ import { Timeline, type TimelineItem } from "@/components/shared/timeline";
 import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { useCan, useViewer } from "@/lib/auth/viewer";
-import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
+import { formatDate, formatDateTime, pkCalendarDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { useBankAccounts, useCancelInvoice, useConfirmCustomer, useEmailInvoice, useInvoice, useRecordPayment, useRestoreInvoice, useSaveInvoiceInternalNotes, useSendInvoice, useStopRecurring } from "../hooks";
 import { PAYMENT_METHOD, previewInvoiceOf, reminderLabel } from "../logic";
@@ -491,7 +491,7 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
   const balance = Number(invoice.balance.amount) - Number(invoice.pendingPayments?.amount ?? 0);
   const { register, handleSubmit, setValue, watch, formState } = useForm<PayValues>({
     resolver: zodResolver(paySchema),
-    defaultValues: { date: isoDay(new Date()), amount: balance.toFixed(2), method: "bank_transfer", reference: "", notes: "" },
+    defaultValues: { date: pkCalendarDay(), amount: balance.toFixed(2), method: "bank_transfer", reference: "", notes: "" },
   });
   const amount = Number(watch("amount")) || 0;
   const errors = formState.errors;

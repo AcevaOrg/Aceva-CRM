@@ -28,7 +28,7 @@ import type { RequestInfo } from '../access/decorators';
 import { CryptoService } from '../auth/crypto.service';
 import { StepUpService } from '../auth/step-up.service';
 import { Clock } from '../common/clock';
-import { dbDate, pkDate, pkInstant } from '../common/pakistan-time';
+import { companyDay, companyDayRange, dbDate } from '../common/pakistan-time';
 import { OutboxConsumerRunner } from '../events/outbox-consumer-runner.service';
 import type { IntegrationConnection, IntegrationSyncRun, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -142,7 +142,7 @@ export class ConnectionsService implements OnModuleInit {
     const now = this.clock.now();
     const settings = await this.settings.value<IntegrationSettings>(INTEGRATION_SETTINGS);
     const [itemsToday, connectedBy, configured] = await Promise.all([
-      this.prisma.integrationItem.count({ where: { tool, createdAt: { gte: pkInstant(pkDate(now)) } } }),
+      this.prisma.integrationItem.count({ where: { tool, createdAt: { gte: companyDayRange(companyDay(now)).start } } }),
       c.connectedById ? this.prisma.employee.findUnique({ where: { id: c.connectedById }, select: { empId: true, fullName: true } }) : null,
       this.configured(c),
     ]);
@@ -393,7 +393,7 @@ export class ConnectionsService implements OnModuleInit {
           connectedAt: c.connectedAt ?? now,
           connectedById: c.connectedById ?? actor.id,
           // Nothing from before the day it was first turned on is ever read.
-          syncFrom: c.syncFrom ?? dbDate(pkDate(now)),
+          syncFrom: c.syncFrom ?? dbDate(companyDay(now)), // the company day: at 00:30, that evening's work is read too
           nextSyncAt: now,
           attempt: 0,
           failingSince: null,

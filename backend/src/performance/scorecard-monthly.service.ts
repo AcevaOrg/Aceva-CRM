@@ -11,7 +11,7 @@ import { draftedPayload, isUniqueViolation, PERF_AUDIT, releasedPayload, scoreca
 import { PerformanceDirectory, type DirectoryPerson } from './performance-directory.service';
 import { PerformanceMail } from './performance-mail.service';
 import { checkRunnable, ensureRunAt, failureMessage, runSummary, splitExisting } from './rules/auto-monthly';
-import { monthsToEnsure, monthWindow, scorecardJobKey, SCORECARD_JOB } from './rules/perf-month';
+import { isMonth, monthOf, monthsToEnsure, monthWindow, scorecardJobKey, scorecardRunAt, SCORECARD_JOB } from './rules/perf-month';
 
 /** What one run of the monthly job did. */
 export interface MonthlyRunResult {
@@ -33,7 +33,7 @@ const ENSURE_EVERY_MS = 3_600_000;
 type MadeOne = { made: false } | { made: true; autoReleased: boolean; reviewerEmpId: string | null };
 
 /**
- * Module 6, the monthly scorecard job (plan section 10): on the 1st of each month, at 00:10 Pakistan time, a draft scorecard for
+ * Module 6, the monthly scorecard job (plan section 10): on the 1st of each month, at 02:10 Pakistan time (after the company month ends at 2:00 AM), a draft scorecard for
  * every person who is still with the company (and has a manager: the CEO / Founder / Owner is not scored), for the month that
  * just closed, with the weights version in force for their kind and department.
  *
@@ -73,7 +73,14 @@ export class ScorecardMonthly implements OnModuleInit, OnApplicationBootstrap, O
   /** Registers the job type SCORECARD_JOB on the JobRunner: its handler calls `run(String(payload.month))`. Never throws. */
   onModuleInit(): void {
     this.jobs.register(SCORECARD_JOB, async (payload) => {
-      await this.run(String(payload.month));
+      const month = String(payload.month);
+      // A job armed for the old 00:10 time waits for the month's real end (2:00 AM): the runner retries it later. A month that
+      // is not a month or has not started goes straight to run(), which refuses it with its own message.
+      const now = this.clock.now();
+      if (isMonth(month) && month <= monthOf(now) && now.getTime() < monthWindow(month).end.getTime()) {
+        throw new Error(`The month ${month} ends at 2:00 AM; scoring waits for it`);
+      }
+      await this.run(month);
     });
   }
 
@@ -94,8 +101,8 @@ export class ScorecardMonthly implements OnModuleInit, OnApplicationBootstrap, O
   }
 
   /**
-   * Creates the jobs of monthsToEnsure(now) that do not exist yet: the month that just closed (run at 00:10 on the 1st, or right
-   * away when that moment has passed) and the current month (due 00:10 Pakistan time on the 1st of next month). One job per
+   * Creates the jobs of monthsToEnsure(now) that do not exist yet: the month that just closed (run at 02:10 on the 1st, or right
+   * away when that moment has passed) and the current month (due 02:10 Pakistan time on the 1st of next month). One job per
    * month (scheduleOnce: never made twice, never re-armed once it ran). Returns how many jobs it created. Older months are never
    * made up for.
    */
@@ -103,7 +110,9 @@ export class ScorecardMonthly implements OnModuleInit, OnApplicationBootstrap, O
     const now = this.clock.now();
     let created = 0;
     for (const month of monthsToEnsure(now)) {
-      if (await this.jobs.scheduleOnce(SCORECARD_JOB, scorecardJobKey(month), ensureRunAt(month, now), { month }, null)) created++;
+      const runAt = ensureRunAt(month, now);
+      if (await this.jobs.scheduleOnce(SCORECARD_JOB, scorecardJobKey(month), runAt, { month }, null)) created++;
+      else await this.jobs.postponeIfEarlier(scorecardJobKey(month), scorecardRunAt(month)); // a job armed for the old 00:10 waits for 02:10
     }
     return created;
   }

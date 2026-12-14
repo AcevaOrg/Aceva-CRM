@@ -8,7 +8,7 @@ import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { CryptoService } from '../auth/crypto.service';
 import { Clock } from '../common/clock';
-import { addDays, pkDate, pkInstant } from '../common/pakistan-time';
+import { addDays, companyDay, companyDayRange } from '../common/pakistan-time';
 import { ENV } from '../config/config.module';
 import { backgroundWorkersOn, type Env } from '../config/env';
 import type { IntegrationConnection, IntegrationMailbox, Prisma } from '../generated/prisma/client';
@@ -58,7 +58,7 @@ export function windowStart(c: { syncFrom: Date | null; lastSuccessAt: Date | nu
   const first = c.syncFrom ? c.syncFrom.toISOString().slice(0, 10) : today;
   let from = addDays(today, -LOOKBACK_DAYS);
   if (c.lastSuccessAt) {
-    const last = addDays(pkDate(c.lastSuccessAt), -1);
+    const last = addDays(companyDay(c.lastSuccessAt), -1);
     if (last < from) from = last;
   }
   return from > first ? from : first;
@@ -239,9 +239,9 @@ export class SyncService {
   private async readApollo(c: IntegrationConnection, session: ApolloSession): Promise<SyncOutcome> {
     const tool = c.tool as IntegrationTool;
     const now = this.clock.now();
-    const today = pkDate(now);
+    const today = companyDay(now);
     const day = windowStart(c, today);
-    const since = pkInstant(day);
+    const since = companyDayRange(day).start; // company days: 2:00 AM to 2:00 AM
     const notes: string[] = [];
 
     const users = (await this.apollo.users(session)).map(apolloUser).filter((u) => u !== null);
@@ -375,9 +375,9 @@ export class SyncService {
 
   private async readOne(c: IntegrationConnection, box: IntegrationMailbox): Promise<{ counts: IngestCounts; hasSent: boolean }> {
     // Nothing older than the day the sync was turned on, or the day this mailbox was added, is ever read.
-    const first = windowStart({ syncFrom: c.syncFrom, lastSuccessAt: box.lastSuccessAt }, pkDate(this.clock.now()));
-    const added = pkDate(box.createdAt);
-    const since = pkInstant(first > added ? first : added);
+    const first = windowStart({ syncFrom: c.syncFrom, lastSuccessAt: box.lastSuccessAt }, companyDay(this.clock.now()));
+    const added = companyDay(box.createdAt);
+    const since = companyDayRange(first > added ? first : added).start;
     const reader = await ImapReader.over(await this.connector.open(box.imapHost));
     try {
       await reader.login(box.address, this.crypto.decrypt(box.secretEnc!));

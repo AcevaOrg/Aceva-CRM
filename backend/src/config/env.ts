@@ -154,6 +154,13 @@ export const envSchema = z.object({
   /** Module 4: build the nightly activity summaries at 00:15 Pakistan time ("off" in the automated tests). */
   ACTIVITY_SUMMARY_SCHEDULE: z.enum(['on', 'off']).default('on'),
   /**
+   * The first day ('YYYY-MM-DD') counted as a company day (2:00 AM to 2:00 AM Pakistan time, working hours 7 PM to 2 AM).
+   * Set it to the day this rule is deployed: days before it keep their midnight-to-midnight numbers (stored daily reports
+   * and summaries never change), and that day itself runs from midnight to 2:00 AM the next morning. Unset: every day is a
+   * company day.
+   */
+  COMPANY_DAY_FROM: z.iso.date().optional(),
+  /**
    * Module 4: record an employee's activity (screens, tabs, programs, "still here" signals, ordinary actions) only between
    * their check-in and check-out: on | off. Defaults to on. Signing in and out, refused attempts, salary and bank views,
    * exports and security changes are always recorded. "off" records whenever the person is signed in (the automated tests

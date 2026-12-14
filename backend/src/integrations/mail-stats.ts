@@ -1,5 +1,5 @@
 import type { MailDomainView } from '@aceva/contracts';
-import { addDays, pkInstant } from '../common/pakistan-time';
+import { addDays, companyDayRange } from '../common/pakistan-time';
 import type { Prisma } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { bounceRatePct, overBounceLimit } from './rules/health-rules';
@@ -20,8 +20,8 @@ export const NO_MAIL: MailCounts = { sentToday: 0, repliesToday: 0, bouncesToday
  * counts once; it counts whether Apollo or the mailbox reported it.
  */
 export async function mailboxCounts(db: PrismaService | Prisma.TransactionClient, today: string): Promise<Map<string, MailCounts>> {
-  const day = pkInstant(today);
-  const week = pkInstant(addDays(today, -6));
+  const day = companyDayRange(today).start; // company days: 2:00 AM to 2:00 AM
+  const week = companyDayRange(addDays(today, -6)).start;
   const rows = await db.$queryRaw<Array<{ address: string; sent_today: number; replies_today: number; bounces_today: number; sent_week: number; bounces_week: number }>>`
     SELECT mailbox_address AS address,
            count(*) FILTER (WHERE kind = 'email_sent' AND occurred_at >= ${day})::int AS sent_today,

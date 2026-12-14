@@ -16,7 +16,7 @@ import type {
 import { SALES_OPEN_STAGES } from "@aceva/contracts";
 import { http, isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
-import { formatDateTime, isoDay, monthKey } from "@/lib/dates";
+import { companyMonthKey, formatDateTime, isoDay } from "@/lib/dates";
 import type { DealRow, LeadRow, MoveResult } from "./api";
 import { totalsByCurrency } from "./logic";
 import type {
@@ -389,8 +389,8 @@ export const liveDealsApi: DealsApi = {
     const [server, deals] = await Promise.all([http.get<SalesPipelineSummaryView>("/sales/deals/summary"), allDeals()]);
     const money = (totals: { currency: "PKR" | "USD"; value: string }[]) => totals.map((t) => ({ amount: t.value, currency: t.currency }));
     const isOpen = (stage: string) => (SALES_OPEN_STAGES as readonly string[]).includes(stage);
-    const month = monthKey();
-    const closedThisMonth = (d: SalesDealView) => !!d.closedAt && monthKey(d.closedAt) === month;
+    const month = companyMonthKey();
+    const closedThisMonth = (d: SalesDealView) => !!d.closedAt && companyMonthKey(d.closedAt) === month;
     const won = deals.filter((d) => d.stage === "won" && closedThisMonth(d));
     const openStages = server.stages.filter((s) => isOpen(s.stage));
     return {

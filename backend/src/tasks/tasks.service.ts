@@ -6,7 +6,8 @@ import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
-import { dayWindow, pakistanDay } from '../activity/rules/activity-time';
+import { pakistanDay } from '../activity/rules/activity-time';
+import { companyDayRange } from '../common/pakistan-time';
 import { Clock } from '../common/clock';
 import { noteActivity } from '../common/request-context';
 import { OutboxService } from '../events/outbox.service';
@@ -129,7 +130,7 @@ export class TasksService {
     }
     if (query.projectId) and.push({ projectId: query.projectId });
     if (query.dueFrom || query.dueTo) {
-      and.push({ deadline: { ...(query.dueFrom ? { gte: dayWindow(query.dueFrom).start } : {}), ...(query.dueTo ? { lt: dayWindow(query.dueTo).end } : {}) } });
+      and.push({ deadline: { ...(query.dueFrom ? { gte: companyDayRange(query.dueFrom).start } : {}), ...(query.dueTo ? { lt: companyDayRange(query.dueTo).end } : {}) } });
     }
     const rows = await this.prisma.task.findMany({ where: { AND: and }, include: TASK_INCLUDE, orderBy: [{ deadline: 'asc' }, { number: 'asc' }] });
     const now = this.clock.now();

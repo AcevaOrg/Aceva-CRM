@@ -13,7 +13,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { Avatar } from "@/components/ui/misc";
 import { useLookup } from "@/hooks/use-directory";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDate, isoDay } from "@/lib/dates";
+import { companyToday, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { HOLIDAYS } from "@/mocks/seed/calendar";
 import { attendanceApi } from "../api";
@@ -22,7 +22,8 @@ import { useAttendanceHolidays, useLeaveBalances, useLeaveClashes, useLeavePrevi
 import { mapStep } from "../live-api";
 import { buildLeaveChain } from "../logic";
 
-const today = () => isoDay(new Date());
+/** Today's company day (it changes at 2:00 AM; the server checks the start against its own work day). */
+const today = () => companyToday();
 
 const schema = z
   .object({

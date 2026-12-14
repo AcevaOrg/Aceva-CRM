@@ -16,13 +16,14 @@ import { ROLE_LABEL } from "@/lib/auth/permissions";
 import { useViewer } from "@/lib/auth/viewer";
 import { DetailList } from "@/components/shared/pickers";
 import { TimeField } from "@/components/ui/time-field";
-import { formatDate, formatTime, formatWeekdayLong, isoDay, toClockValue } from "@/lib/dates";
+import { formatDate, formatTime, formatWeekdayLong, toClockValue } from "@/lib/dates";
 import { useCorrections, useRequestCorrection } from "../hooks";
 import { isLive } from "@/lib/api/http";
 import { useWorkHours } from "../check-in-state";
 import { correctionApprover, DAY_STATUS, minutesBetween, runsPastMidnight } from "../logic";
 import type { AttendanceDay } from "../types";
 import { CorrectionCompare, CORRECTION_STATUS } from "./corrections-panel";
+import { useAttendanceToday } from "../today";
 
 /** On a night shift (7:00 PM to 2:00 AM) the check-out, 1:30 AM, is the morning after: it may look earlier than the check-in. */
 const makeSchema = (nightShift: boolean) =>
@@ -53,7 +54,8 @@ export function DaySheet({ day, onClose }: { day: AttendanceDay | null; onClose:
   const corrections = useCorrections("mine");
   const request = useRequestCorrection();
   const existing = day ? corrections.data?.find((c) => c.date === day.date) : undefined;
-  const isPast = day ? day.date < isoDay(new Date()) : false;
+  const today = useAttendanceToday(); // the shift's own day: at 1 AM the evening's day is still today, not past
+  const isPast = day ? day.date < today : false;
   // Corrections go to the Director (decision D23; the Director's own to the CEO / Founder / Owner); the CEO / Founder / Owner has no one above.
   // Live (m7): the server routes the request when it is sent (and refuses it if nobody is above), so no guess is made here.
   const live = isLive("m7");
