@@ -336,6 +336,16 @@ It must answer `PONG`, and the address must be `127.0.0.1:3310`, never `0.0.0.0:
 If memory is tight, set `ConcurrentDatabaseReload no` in `/etc/clamav/clamd.conf` and restart. It uses less memory, but
 scans wait while the signatures reload.
 
+The chat accepts ZIP files. The app already refuses password-protected zips itself, but ClamAV should refuse what it
+cannot fully check as well: a password-protected file inside an archive, and an archive too big or too deep to scan
+completely (which ClamAV would otherwise report as clean). Add these two lines to `/etc/clamav/clamd.conf` and restart:
+
+```bash
+echo 'AlertEncryptedArchive yes' | sudo tee -a /etc/clamav/clamd.conf
+echo 'AlertExceedsMax yes' | sudo tee -a /etc/clamav/clamd.conf
+sudo systemctl restart clamav-daemon
+```
+
 ---
 
 ## 7. Get the code

@@ -10,7 +10,7 @@ import { Prisma } from '../generated/prisma/client';
 import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
-import { detectFileType, safeFileName } from '../storage/file-type';
+import { detectFileType, detectZipFile, inspectZip, safeFileName, zipFileName } from '../storage/file-type';
 import { MALWARE_SCANNER, type MalwareScanner } from '../storage/malware-scanner';
 import { CommsAccessService } from './comms-access.service';
 import { commsDb } from './comms-errors';
@@ -95,8 +95,14 @@ export class CommsFileService implements OnModuleInit {
     if (file.size > COMMS_FILE_MAX_BYTES || file.buffer.length > COMMS_FILE_MAX_BYTES) {
       throw new PayloadTooLargeException({ statusCode: 413, code: 'file_too_large', message: 'A file can be at most 10 MB' });
     }
-    const detected = detectFileType(file.buffer);
-    if (!detected) throw new BadRequestException({ statusCode: 400, code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG and Word (.docx) files can be shared' });
+    const detected = detectFileType(file.buffer) ?? detectZipFile(file.buffer);
+    if (!detected) throw new BadRequestException({ statusCode: 400, code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG, Word (.docx) and ZIP files can be shared' });
+    if (detected.mime === 'application/zip') {
+      // The virus check cannot look inside a password-protected zip, so it is never accepted; nor is one whose list of files cannot be read.
+      const zip = inspectZip(file.buffer);
+      if (zip === 'encrypted') throw new BadRequestException({ statusCode: 400, code: 'zip_encrypted', message: 'Password-protected ZIP files cannot be shared: the virus check cannot look inside them. Share it without a password.' });
+      if (zip === 'invalid') throw new BadRequestException({ statusCode: 400, code: 'zip_invalid', message: 'This ZIP file is damaged or in a format that cannot be checked' });
+    }
     await this.checkUploadRate(actor);
     const id = randomUUID();
     const key = `${folder}/${id}${detected.ext}`;
@@ -113,7 +119,7 @@ export class CommsFileService implements OnModuleInit {
               id,
               ...owner,
               uploaderId: actor.id,
-              fileName: safeFileName(file.originalname),
+              fileName: detected.mime === 'application/zip' ? zipFileName(safeFileName(file.originalname)) : safeFileName(file.originalname),
               mimeType: detected.mime,
               sizeBytes: file.buffer.length,
               sha256: createHash('sha256').update(file.buffer).digest('hex'),

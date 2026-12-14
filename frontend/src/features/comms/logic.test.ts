@@ -33,11 +33,11 @@ describe('retentionNotice', () => {
 });
 
 describe('checkFile (live: the server rules)', () => {
-  it('accepts PDF, PNG, JPEG and Word files up to 10 MB', async () => {
+  it('accepts PDF, PNG, JPEG, Word and ZIP files up to 10 MB', async () => {
     const { checkFile, FILE_LIMIT_BYTES, ALLOWED_EXTENSIONS } = await loadLogic('m1,m14');
     expect(FILE_LIMIT_BYTES).toBe(10 * 1024 * 1024);
-    expect(ALLOWED_EXTENSIONS).toEqual(['pdf', 'png', 'jpg', 'jpeg', 'docx']);
-    for (const name of ['plan.pdf', 'screen.PNG', 'photo.jpg', 'photo.jpeg', 'notes.docx']) expect(checkFile(name, 1000)).toBeNull();
+    expect(ALLOWED_EXTENSIONS).toEqual(['pdf', 'png', 'jpg', 'jpeg', 'docx', 'zip']);
+    for (const name of ['plan.pdf', 'screen.PNG', 'photo.jpg', 'photo.jpeg', 'notes.docx', 'designs.zip', 'BACKUP.ZIP']) expect(checkFile(name, 1000)).toBeNull();
     expect(checkFile('big.pdf', 10 * 1024 * 1024)).toBeNull();
   });
 

@@ -10,12 +10,12 @@ import { companyDayLabel, formatTime, formatWeekdayLong, isoDay, isSameCompanyDa
 import type { Meeting, MeetingChanges, Message } from "./types";
 
 /**
- * File sharing limits (plan §19: file-type and size limits). Live: the server's rules (PDF, PNG, JPEG and Word, 10 MB,
+ * File sharing limits (plan §19: file-type and size limits). Live: the server's rules (PDF, PNG, JPEG, Word and ZIP, 10 MB,
  * recognised from the content); the demo keeps its wider list.
  */
 const LIVE_FILES = isLive("m14");
 export const FILE_LIMIT_BYTES = LIVE_FILES ? COMMS_FILE_MAX_BYTES : 25 * 1024 * 1024;
-export const ALLOWED_EXTENSIONS = LIVE_FILES ? ["pdf", "png", "jpg", "jpeg", "docx"] : ["pdf", "docx", "xlsx", "pptx", "csv", "txt", "png", "jpg", "jpeg", "webp", "zip"];
+export const ALLOWED_EXTENSIONS = LIVE_FILES ? ["pdf", "png", "jpg", "jpeg", "docx", "zip"] : ["pdf", "docx", "xlsx", "pptx", "csv", "txt", "png", "jpg", "jpeg", "webp", "zip"];
 
 export function checkFile(name: string, size: number): string | null {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
