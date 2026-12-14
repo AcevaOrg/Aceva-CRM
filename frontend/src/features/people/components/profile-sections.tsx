@@ -31,7 +31,9 @@ import type { DocumentKind, ProfileView } from "../types";
 import { useQueryClient } from "@tanstack/react-query";
 import { http, isLive } from "@/lib/api/http";
 import { livePeopleApi } from "../live-api";
+import { photoFileProblem } from "../photo-crop";
 import { LoggedMaskedValue } from "./logged-masked-value";
+import { PhotoCropDialog } from "./photo-crop-dialog";
 import { FormActions, SectionCard } from "./section-card";
 
 /** Shown on sections the viewer can see but not change (the CEO / Founder / Owner views every profile, edits none). */
@@ -49,15 +51,36 @@ const basicSchema = z.object({
   officialEmail: z.string().trim().email("Enter a valid email."),
 });
 
-/** The profile photo (live): the employee, or the Director/HR for people below them, can change it. JPEG or PNG, 2 MB. */
+/**
+ * The profile photo (live): the employee, or the Director/HR for people below them, can change it. A chosen JPEG or PNG
+ * is cropped first; the small square that results is what is uploaded.
+ */
 function PhotoControl({ view }: { view: ProfileView }) {
   const empId = view.employee.empId;
   const qc = useQueryClient();
   const [src, setSrc] = React.useState<string | null>(null);
   const [version, setVersion] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
+  const [picked, setPicked] = React.useState<File | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const canChange = view.access.isSelf || view.access.edit.basic;
+
+  const upload = async (photo: Blob) => {
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.set("file", photo, "photo.jpg");
+      await http.upload(`/employees/${empId}/photo`, form);
+      setPicked(null);
+      setVersion((v) => v + 1);
+      qc.invalidateQueries({ queryKey: ["people"] });
+      toast.success("Photo updated");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't upload the photo.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   React.useEffect(() => {
     if (!view.hasPhoto && version === 0) return;
@@ -93,26 +116,16 @@ function PhotoControl({ view }: { view: ProfileView }) {
             accept="image/png,image/jpeg"
             className="sr-only"
             data-testid="photo-input"
-            onChange={async (ev) => {
+            onChange={(ev) => {
               const f = ev.target.files?.[0];
               ev.target.value = "";
               if (!f) return;
-              if (f.size > 2 * 1024 * 1024) return void toast.error("The photo must be 2 MB or smaller.");
-              setBusy(true);
-              try {
-                const form = new FormData();
-                form.set("file", f, f.name);
-                await http.upload(`/employees/${empId}/photo`, form);
-                setVersion((v) => v + 1);
-                qc.invalidateQueries({ queryKey: ["people"] });
-                toast.success("Photo updated");
-              } catch (e) {
-                toast.error(e instanceof Error ? e.message : "Couldn't upload the photo.");
-              } finally {
-                setBusy(false);
-              }
+              const problem = photoFileProblem(f);
+              if (problem) return void toast.error(problem);
+              setPicked(f);
             }}
           />
+          <PhotoCropDialog file={picked} busy={busy} onCancel={() => setPicked(null)} onDone={(photo) => void upload(photo)} />
         </>
       )}
     </div>
