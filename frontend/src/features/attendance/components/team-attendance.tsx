@@ -132,14 +132,6 @@ export function TeamAttendance() {
             { key: "absent", header: "Absent", align: "right", cell: (r) => <span className={cn("tabular", r.absent > 0 && "font-semibold text-danger")}>{r.absent}</span>, sortValue: (r) => r.absent },
             { key: "missed", header: "Missed check-out", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular">{r.missedCheckout}</span>, sortValue: (r) => r.missedCheckout },
             { key: "avgIn", header: "Avg check-in", align: "right", cell: (r) => <span className="font-mono tabular">{r.avgCheckIn ? formatClock(r.avgCheckIn) : "—"}</span>, sortValue: (r) => r.avgCheckIn ?? "" },
-            {
-              key: "gap",
-              header: "Avg login gap",
-              align: "right",
-              hideOnMobile: true,
-              cell: (r) => (r.avgLoginGapMin === null ? "—" : <span className={cn("tabular", r.avgLoginGapMin > 15 && "font-semibold text-[oklch(0.58_0.14_65)]")}>{minutesLabel(r.avgLoginGapMin)}</span>),
-              sortValue: (r) => r.avgLoginGapMin ?? 0,
-            },
           ]}
         />
       </section>
