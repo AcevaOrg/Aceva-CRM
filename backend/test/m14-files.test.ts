@@ -4,6 +4,7 @@ import { COMMS_FILE_SCAN_JOB } from '../src/comms/comms-file.service';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { JobRunner } from '../src/jobs/job-runner.service';
 import { FILE_STORAGE, type FileStorage } from '../src/storage/file-storage';
+import { detectFileType, detectZipFile, zipFileName } from '../src/storage/file-type';
 import { MALWARE_SCANNER, type MalwareScanner, type ScanResult } from '../src/storage/malware-scanner';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
@@ -23,6 +24,18 @@ const SALES1 = 'ACV-0009';
 
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+/** A real .zip made by Windows' Compress-Archive (report.txt and sub/notes.txt) — not Word: no word/ entry. */
+const ZIP = Buffer.from('UEsDBBQAAAAIAAWzjl2CUpQiDgAAAAwAAAANAAAAc3ViXG5vdGVzLnR4dMtLLS5JTVFIy8xJ5QIAUEsDBBQAAAAIAAWzjl0oKWZFDwAAAA0AAAAKAAAAcmVwb3J0LnR4dMtIzcnJVyhKLcgvKuECAFBLAQIUABQAAAAIAAWzjl2CUpQiDgAAAAwAAAANAAAAAAAAAAAAAAAAAAAAAABzdWJcbm90ZXMudHh0UEsBAhQAFAAAAAgABbOOXSgpZkUPAAAADQAAAAoAAAAAAAAAAAAAAAAAOQAAAHJlcG9ydC50eHRQSwUGAAAAAAIAAgBzAAAAcAAAAAAA', 'base64');
+/** The same zip with a password: the "encrypted" flag set on each file, in its header and in the list of files. */
+function withPassword(zip: Buffer): Buffer {
+  const copy = Buffer.from(zip);
+  for (let i = 0; i + 4 <= copy.length; i++) {
+    const sig = copy.readUInt32LE(i);
+    if (sig === 0x04034b50) copy.writeUInt16LE(copy.readUInt16LE(i + 6) | 1, i + 6);
+    if (sig === 0x02014b50) copy.writeUInt16LE(copy.readUInt16LE(i + 8) | 1, i + 8);
+  }
+  return copy;
+}
 
 let verdict: ScanResult = { verdict: 'clean' };
 const scanned: number[] = [];
@@ -78,6 +91,37 @@ describe('limits', () => {
     await upload(SALES1, `${conv(group)}/files`, PDF, 'outsider.pdf', 404);
     const ok = await upload(DEV1, `${conv(group)}/files`, PNG, 'screen.png');
     expect(ok).toMatchObject({ fileName: 'screen.png', mimeType: 'image/png', sizeBytes: PNG.length, scan: 'clean', uploaderEmpId: DEV1 });
+  });
+});
+
+describe('zip files', () => {
+  it('a .zip archive can be shared in the chat: recognised by its content, scanned and stored as a zip', async () => {
+    const before = scanned.length;
+    const zip = await upload(DEV2, `${conv(group)}/files`, ZIP, 'designs.zip');
+    expect(zip).toMatchObject({ fileName: 'designs.zip', mimeType: 'application/zip', sizeBytes: ZIP.length, scan: 'clean', uploaderEmpId: DEV2 });
+    expect(scanned.length).toBe(before + 1);
+    expect((await prisma.commsFile.findUniqueOrThrow({ where: { id: zip.id } })).storageKey).toMatch(/\.zip$/);
+    // an empty archive is a zip too; a file only NAMED .zip is still refused by its content
+    expect(await upload(DEV2, `${conv(group)}/files`, Buffer.concat([Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18, 0)]), 'empty.zip')).toMatchObject({ mimeType: 'application/zip' });
+    // a program or macro file is a zip inside: it is kept as a .zip, so nobody opens it with one click
+    expect(await upload(DEV2, `${conv(group)}/files`, ZIP, 'invoice.jar')).toMatchObject({ fileName: 'invoice.zip', mimeType: 'application/zip' });
+    // a password-protected zip is refused before it is scanned or stored: the virus check cannot look inside it
+    const scansBefore = scanned.length;
+    expect(await upload(DEV2, `${conv(group)}/files`, withPassword(ZIP), 'secret.zip', 400)).toMatchObject({ code: 'zip_encrypted' });
+    expect(await upload(DEV2, `${conv(group)}/files`, ZIP.subarray(0, ZIP.length - 30), 'broken.zip', 400)).toMatchObject({ code: 'zip_invalid' });
+    expect(scanned.length).toBe(scansBefore);
+    const refused = await upload(DEV2, `${conv(group)}/files`, Buffer.from('MZ fake program'), 'tool.zip', 400);
+    expect(refused).toMatchObject({ code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG, Word (.docx) and ZIP files can be shared' });
+  });
+
+  it('only the chat takes zip files: the check every other upload uses still refuses them, and a .docx is still Word', () => {
+    expect(detectFileType(ZIP)).toBeNull();
+    expect(detectZipFile(ZIP)).toEqual({ mime: 'application/zip', ext: '.zip' });
+    expect(detectZipFile(PDF)).toBeNull();
+    expect(detectZipFile(Buffer.from('PK'))).toBeNull();
+    const docx = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(26, 0), Buffer.from('word/document.xml')]);
+    expect(detectFileType(docx)?.ext).toBe('.docx');
+    expect(['designs.zip', 'BACKUP.ZIP', 'budget.xlsm', 'app', 'a.b.jar'].map(zipFileName)).toEqual(['designs.zip', 'BACKUP.ZIP', 'budget.zip', 'app.zip', 'a.b.zip']);
   });
 });
 
