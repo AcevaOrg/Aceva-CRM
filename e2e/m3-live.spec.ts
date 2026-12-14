@@ -32,7 +32,6 @@ let temporary = '';
 
 const tabs = (page: Page) => page.getByRole('tab');
 const toastText = (page: Page, text: RegExp | string) => page.locator('[data-sonner-toast]').filter({ hasText: text }).first();
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)]);
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
 
 /** A real authenticator code (each code works once; wait for the next 30-second window when two were just used). */
@@ -214,8 +213,23 @@ test('the person uploads a CV and downloads it back, and sets a photo that other
 
   await page.goto(`/people/${hireId}?tab=basic`);
   await expect(page.getByTestId('no-photo')).toBeVisible();
-  await page.getByTestId('photo-input').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
+  // A real picture (a screenshot, wider than it is tall). It is cropped first: nothing is uploaded until Done.
+  await page.getByTestId('photo-input').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: await page.screenshot() });
+  const cropWindow = page.getByTestId('crop-window');
+  await expect(cropWindow).toBeVisible();
+  await expect(page.getByTestId('no-photo')).toBeVisible();
+  await page.getByRole('slider', { name: 'Zoom' }).fill('1.5');
+  await cropWindow.press('ArrowRight');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(toastText(page, 'Photo updated')).toBeVisible();
+  await expect(cropWindow).toHaveCount(0);
   await expect(page.getByTestId('profile-photo')).toBeVisible();
+  // What was saved is the square that was chosen.
+  const saved = await page.getByTestId('profile-photo').evaluate(async (image: HTMLImageElement) => {
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  });
+  expect(saved[0]).toBe(saved[1]);
 
   const peer = await openAs(browser, PEER, `/people/${hireId}?tab=basic`);
   await expect(peer.page.getByTestId('profile-photo')).toBeVisible(); // the photo is basic information

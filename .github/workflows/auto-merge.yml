@@ -1,0 +1,76 @@
+name: Auto-merge to main
+
+# A push to deploy/test-site is merged into main after the checks pass on exactly the merged code. The live server then
+# picks main up by itself (deploy/live/). Nothing reaches main from here if the merge conflicts or a check fails.
+
+on:
+  push:
+    branches: [deploy/test-site]
+
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  statuses: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.merge.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: merge
+        name: Merge with main (main does not move yet)
+        run: |
+          git config user.name "Aceva auto-merge"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin main
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::notice::main already has this version."
+            exit 0
+          fi
+          if ! git diff --quiet "origin/main...$GITHUB_SHA" -- .github/workflows; then
+            echo "::warning::This push changes .github/workflows. GitHub does not let a workflow merge that: merge the pull request into main by hand this one time."
+            exit 0
+          fi
+          git checkout -q -B auto/candidate origin/main
+          git merge --no-ff -m "Merge deploy/test-site into main" "$GITHUB_SHA"
+          git push -q -f origin auto/candidate
+          echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
+  checks:
+    needs: merge
+    if: needs.merge.outputs.sha != ''
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.merge.outputs.sha }}
+
+  publish:
+    needs: [merge, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Mark the merged code as tested (the live server looks for this)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.merge.outputs.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=success -f context=aceva/tested -f description="Checks passed on exactly this code"
+
+      - name: Move main forward
+        run: |
+          git push origin HEAD:refs/heads/main || {
+            echo "::error::main changed while the checks ran. Press 'Re-run all jobs' to merge and check again."
+            exit 1
+          }

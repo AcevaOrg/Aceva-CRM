@@ -6,8 +6,8 @@ import { COMMS_FILE_MAX_BYTES } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
 import type { Employee } from "@/types";
 import { isTopLevelRole } from "@/types";
-import { companyDayLabel, formatTime, formatWeekdayLong, isSameCompanyDay } from "@/lib/dates";
-import type { Message } from "./types";
+import { companyDayLabel, formatTime, formatWeekdayLong, isoDay, isSameCompanyDay } from "@/lib/dates";
+import type { Meeting, MeetingChanges, Message } from "./types";
 
 /**
  * File sharing limits (plan §19: file-type and size limits). Live: the server's rules (PDF, PNG, JPEG and Word, 10 MB,
@@ -113,6 +113,32 @@ export function seesAllAnnouncements(e: Pick<Employee, "role">) {
 /** Meetings not cancelled and not yet finished, soonest first. */
 export function upcomingMeetings<T extends { start: string; durationMin: number; cancelled?: boolean }>(list: T[], now: number) {
   return list.filter((m) => !m.cancelled && new Date(m.start).getTime() + m.durationMin * 60_000 > now).sort((a, b) => a.start.localeCompare(b.start));
+}
+
+/** What the meeting edit form opens with: the start as the computer's own date and time, as the new meeting form reads them. */
+export function meetingFormValues(m: Meeting) {
+  const start = new Date(m.start);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return {
+    title: m.title,
+    date: isoDay(start),
+    time: `${two(start.getHours())}:${two(start.getMinutes())}`,
+    duration: String(m.durationMin),
+    location: m.location,
+    agenda: m.agenda,
+  };
+}
+
+/** Only what the organizer changed. An untouched date and time is never sent, so nobody is asked to reply again. */
+export function meetingChanges(meeting: Meeting, values: ReturnType<typeof meetingFormValues>): MeetingChanges {
+  const before = meetingFormValues(meeting);
+  const changes: MeetingChanges = {};
+  if (values.title.trim() !== before.title.trim()) changes.title = values.title.trim();
+  if (values.date !== before.date || values.time !== before.time) changes.start = new Date(`${values.date}T${values.time}`).toISOString();
+  if (Number(values.duration) !== meeting.durationMin) changes.durationMin = Number(values.duration);
+  if (values.location.trim() !== before.location.trim()) changes.location = values.location.trim();
+  if (values.agenda.trim() !== before.agenda.trim()) changes.agenda = values.agenda.trim();
+  return changes;
 }
 
 export function initialsOfChannel(name: string) {

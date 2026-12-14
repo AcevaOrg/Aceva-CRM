@@ -10,7 +10,7 @@ import { liveCommsApi } from "./live-api";
 import { presenceStore } from "./live-store";
 import { startCommsRealtime } from "./realtime";
 import { upcomingMeetings } from "./logic";
-import type { Message, MessagesData, NewAnnouncementInput, NewConversationInput, NewMeetingInput, Rsvp, SendMessageInput } from "./types";
+import type { MeetingChanges, Message, MessagesData, NewAnnouncementInput, NewConversationInput, NewMeetingInput, Rsvp, SendMessageInput } from "./types";
 
 export const commsKeys = {
   all: ["comms"] as const,
@@ -293,6 +293,11 @@ export function useCreateMeeting() {
 export function useRsvp() {
   const done = useInvalidate();
   return useMutation({ mutationFn: ({ id, rsvp }: { id: string; rsvp: Rsvp }) => commsApi.rsvp(id, rsvp), onSuccess: done });
+}
+
+export function useUpdateMeeting() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: ({ id, changes }: { id: string; changes: MeetingChanges }) => commsApi.updateMeeting(id, changes), onSuccess: done });
 }
 
 export function useSaveMeetingNotes() {

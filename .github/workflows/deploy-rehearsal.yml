@@ -1,0 +1,52 @@
+name: Deploy rehearsal
+
+# Installs deploy/live on a throw-away Ubuntu machine like the live server and counts failed requests during updates.
+# Runs only when someone pushes the branch deploy/rehearsal.
+
+on:
+  push:
+    branches: [deploy/rehearsal]
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: aceva_app
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: aceva_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aceva_app"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Rehearse
+        run: |
+          sudo env ACEVA_REHEARSAL=yes bash deploy/live/rehearse.sh \
+            "$GITHUB_WORKSPACE" "$(dirname "$(dirname "$(command -v node)")")" "$(git rev-parse origin/main)" "$GITHUB_SHA"

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aceva browser companion",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuCmX0PjXiHED18UVOBozkgfHBKgOQ45ud8EkN10szZ1GM9w0oiCgUpGGSALcaZl+Jl+WibnhTvF+4mgueCMOI+92iFnCPoFG3uhbIqnCTEg7SawC6p8xjERD9dPIKakoo0OUYn99sWblLAIBWyPs8/fuV4Mkia0l8v0c0oJbl3KDJ3cQhfdCUt21b0JJOd6fI+rMNj5hkMFuHhXSNL2WntwPIokCpUGO1EuKfugziFlrqaezmMOmB3LBSoZ/qCmtTMcMS44QL5gTANC8VzQNVRG7aNsYAGRTwT7NtUr/23PIhu2LUHUDvT67mDDvxMMCx4/GNkRKf5m80wReKaWrswIDAQAB",
   "description": "While you're signed in to Aceva: reports the front website's name and, with the Windows helper, the program and its window title.",
   "minimum_chrome_version": "110",

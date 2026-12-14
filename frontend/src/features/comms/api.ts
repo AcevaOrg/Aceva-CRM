@@ -19,7 +19,7 @@ import { liveCommsApi } from "./live-api";
 import { canCreateChannel, parseMentions, seesAllAnnouncements } from "./logic";
 import type {
   Announcement, AnnouncementWithStats, Conversation, ConversationCan, LinkedTaskRef, Meeting, MeetingDetail, Message, MessageSearchResult, MessagesData, NewAnnouncementInput,
-  NewConversationInput, NewMeetingInput, Presence, Rsvp, SendMessageInput,
+  NewConversationInput, NewMeetingInput, Presence, Rsvp, SendMessageInput, MeetingChanges,
 } from "./types";
 
 const convs = () => table<ConversationRecord>("comms.conversations", seedConversations);
@@ -500,6 +500,19 @@ const mockCommsApi = {
       if (!p) notFound("Meeting");
       p.rsvp = rsvp;
     }, { delay: 80 }),
+
+  /** PATCH /meetings/:id (organizer only; a new time asks everyone to reply again) */
+  updateMeeting: (id: string, changes: MeetingChanges) =>
+    mock(() => {
+      const m = meetingsTable().find((x) => x.id === id);
+      if (!m) notFound("Meeting");
+      if (m.organizer !== me()) throw new ApiError("forbidden", "Only the organizer can change the meeting.", 403);
+      if (changes.start && new Date(changes.start).getTime() !== new Date(m.start).getTime()) {
+        if (new Date(changes.start).getTime() < Date.now() - 60_000) throw new ApiError("validation", "Pick a time in the future.");
+        m.participants.forEach((p) => (p.rsvp = "pending"));
+      }
+      Object.assign(m, changes);
+    }),
 
   /** PATCH /meetings/:id { notes } (organizer only) */
   saveNotes: (id: string, notes: string) =>

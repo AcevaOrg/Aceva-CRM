@@ -129,6 +129,46 @@ describe('the day labels in a conversation (Today, Yesterday, a date) change at 
   });
 });
 
+describe('editing a meeting (only what changed is sent)', () => {
+  // Built from the computer's own clock, which is what the date and time fields show.
+  const meeting = {
+    id: 'm1',
+    title: 'Sprint review',
+    start: new Date(2026, 11, 15, 19, 30).toISOString(),
+    durationMin: 45,
+    location: 'Online',
+    agenda: '1. Demo',
+    organizer: 'ACV-0006',
+    participants: [],
+    attachments: [],
+    linkedTaskIds: [],
+  };
+
+  it('opens with the meeting as it is', async () => {
+    const { meetingFormValues } = await loadLogic('m14');
+    expect(meetingFormValues(meeting)).toEqual({ title: 'Sprint review', date: '2026-12-15', time: '19:30', duration: '45', location: 'Online', agenda: '1. Demo' });
+  });
+
+  it('sends nothing when nothing was changed, extra spaces and line breaks included', async () => {
+    const { meetingChanges, meetingFormValues } = await loadLogic('m14');
+    const values = meetingFormValues(meeting);
+    expect(meetingChanges(meeting, values)).toEqual({});
+    expect(meetingChanges({ ...meeting, agenda: '1. Demo\n' }, { ...values, agenda: '1. Demo' })).toEqual({});
+  });
+
+  it('a new agenda is sent alone: the start is not, so nobody is asked to reply again', async () => {
+    const { meetingChanges, meetingFormValues } = await loadLogic('m14');
+    expect(meetingChanges(meeting, { ...meetingFormValues(meeting), agenda: '1. Demo\n2. Plan' })).toEqual({ agenda: '1. Demo\n2. Plan' });
+  });
+
+  it('a new date or time is sent as the new start', async () => {
+    const { meetingChanges, meetingFormValues } = await loadLogic('m14');
+    const values = meetingFormValues(meeting);
+    expect(meetingChanges(meeting, { ...values, time: '20:00' })).toEqual({ start: new Date(2026, 11, 15, 20, 0).toISOString() });
+    expect(meetingChanges(meeting, { ...values, date: '2026-12-16', duration: '60' })).toEqual({ start: new Date(2026, 11, 16, 19, 30).toISOString(), durationMin: 60 });
+  });
+});
+
 describe('isViewableImage', () => {
   it('opens PNG, JPEG, WebP and GIF pictures in the viewer', async () => {
     const { isViewableImage } = await loadLogic('m14');
