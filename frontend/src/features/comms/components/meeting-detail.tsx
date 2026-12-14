@@ -3,7 +3,7 @@ import * as React from "react";
 import { minutesLabel } from "@/lib/format";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Ban, CalendarClock, CalendarPlus, Clock, ListTodo, MapPin, Paperclip, Save, User, X } from "lucide-react";
+import { Ban, CalendarClock, CalendarPlus, Clock, ListTodo, MapPin, Paperclip, Pencil, Save, User, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +24,7 @@ import { commsKeys } from "../hooks";
 import { liveCommsApi } from "../live-api";
 import { checkFile } from "../logic";
 import { CommsFile } from "./comms-file";
+import { EditMeetingSheet } from "./edit-meeting-sheet";
 import { STATUS_LABEL } from "@/features/tasks/logic";
 import type { TaskStatus } from "@/features/tasks/types";
 import { ApiError } from "@/lib/api/mock";
@@ -53,6 +54,7 @@ function MeetingBody({ id }: { id: string }) {
   const tasks = useTasks({ scope: "all" });
   const fileRef = React.useRef<HTMLInputElement>(null);
   const [adding, setAdding] = React.useState(false);
+  const [editing, setEditing] = React.useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: commsKeys.meeting(id) });
   const addFile = async (file: File | undefined) => {
     if (!file) return;
@@ -140,9 +142,14 @@ function MeetingBody({ id }: { id: string }) {
               </span>
             </Tip>
             {organizer && !m.cancelled && !past && (
-              <Button variant="ghost" onClick={onCancel} loading={cancel.isPending}>
-                <Ban /> Cancel meeting
-              </Button>
+              <>
+                <Button variant="outline" onClick={() => setEditing(true)}>
+                  <Pencil /> Edit meeting
+                </Button>
+                <Button variant="ghost" onClick={onCancel} loading={cancel.isPending}>
+                  <Ban /> Cancel meeting
+                </Button>
+              </>
             )}
           </>
         }
@@ -162,7 +169,7 @@ function MeetingBody({ id }: { id: string }) {
               <CardTitle>Agenda</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="whitespace-pre-wrap text-[14px] leading-relaxed">{m.agenda}</p>
+              {m.agenda ? <p className="whitespace-pre-wrap text-[14px] leading-relaxed">{m.agenda}</p> : <p className="text-[13px] text-muted-foreground">No agenda yet.</p>}
             </CardContent>
           </Card>
 
@@ -326,6 +333,8 @@ function MeetingBody({ id }: { id: string }) {
           </Card>
         </div>
       </div>
+
+      {organizer && <EditMeetingSheet meeting={m} open={editing} onOpenChange={setEditing} />}
     </>
   );
 }

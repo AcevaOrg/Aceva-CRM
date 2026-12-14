@@ -321,6 +321,28 @@ test('meetings: one person schedules and invites, the invitee answers, the organ
   await expect(invitee.page.getByText(`Decided: ship the screens ${tag}`)).toBeVisible({ timeout: 10_000 });
   await expect(invitee.page.getByLabel('Meeting notes')).toHaveCount(0); // read-only for invitees
 
+  // The organizer changes the time and the agenda (invitees cannot): the invitee is told and asked to reply again.
+  await expect(invitee.page.getByRole('button', { name: 'Edit meeting' })).toHaveCount(0);
+  await organizer.page.getByRole('button', { name: 'Edit meeting' }).click();
+  const sheet = organizer.page.getByRole('dialog');
+  await sheet.getByLabel('Date').fill(new Date(Date.now() + 3 * 86_400_000).toLocaleDateString('en-CA'));
+  await sheet.getByLabel('Start: hour').selectOption('8');
+  await sheet.getByLabel('Start: minute').selectOption('30');
+  await sheet.getByLabel('Start: AM or PM').selectOption('PM');
+  await sheet.getByLabel('Agenda').fill(`1. Screens ${tag}\n2. Next steps\n3. Release ${tag}`);
+  await sheet.getByRole('button', { name: 'Save changes' }).click();
+  await expect(organizer.page.getByText('Meeting updated')).toBeVisible({ timeout: 10_000 });
+  await expect(sheet).toHaveCount(0);
+  await expect(organizer.page.getByText(/8:30\sPM/).first()).toBeVisible(); // \s: the screen may use a narrow space
+  await invitee.page.reload();
+  await expect(invitee.page.getByText(`3. Release ${tag}`)).toBeVisible({ timeout: 10_000 });
+  await expect(invitee.page.getByText(/8:30\sPM/).first()).toBeVisible();
+  await expect(invitee.page.getByRole('radio', { name: 'Going' })).toHaveAttribute('aria-checked', 'false');
+  const told = await apiAs(playwright, DEV2);
+  await expect
+    .poll(async () => ((await (await told.get('/notifications')).json()) as Array<{ title: string; link: string }>).some((n) => n.link === `/meetings/${meetingId}` && /^Fahad Khan moved a meeting to .+\. Please reply again\.$/.test(n.title)), { timeout: 40_000 })
+    .toBe(true);
+
   // Nobody else can open it, a manager included; the invitee was notified (no title in the notification).
   for (const who of ['ACV-0009', DIRECTOR]) expect((await (await apiAs(playwright, who)).get(`/comms/meetings/${meetingId}`)).status()).toBe(404);
   const dev2 = await apiAs(playwright, DEV2);

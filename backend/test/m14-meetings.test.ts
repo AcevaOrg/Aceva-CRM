@@ -113,6 +113,54 @@ describe('answers, notes and changes', () => {
   });
 });
 
+describe('changing the time and the agenda', () => {
+  const notices = (id: string) => prisma.notification.findMany({ where: { link: `/meetings/${id}` }, select: { recipientId: true, type: true, title: true }, orderBy: { createdAt: 'asc' } });
+  const drain = () => t.app.get(OutboxConsumerRunner).drain(COMMS_NOTIFICATIONS_CONSUMER);
+  const answers = (body: { participants: Array<{ empId: string; rsvp: string }> }) => body.participants.map((p) => [p.empId, p.rsvp]);
+
+  it('keeps the answers for an agenda change; a new time asks again and tells the people invited', async () => {
+    const id = (await as(DEV1).post(API).send({ title: 'Roadmap', startsAt: inHours(72), durationMin: 30, location: 'Video call', agenda: 'First draft', participantEmpIds: [DEV2, DEV3] })).body.id as string;
+    expect((await as(DEV2).put(`${API}/${id}/rsvp`).send({ rsvp: 'yes' })).status).toBe(200);
+    await drain();
+    expect(await notices(id)).toHaveLength(2);
+
+    // Only the organizer; a time in the past is refused.
+    expect((await as(DEV2).patch(`${API}/${id}`).send({ startsAt: inHours(80) })).body.code).toBe('organizer_only');
+    expect((await as(DEV1).patch(`${API}/${id}`).send({ startsAt: inHours(-3) })).body.code).toBe('in_the_past');
+
+    const agenda = await as(DEV1).patch(`${API}/${id}`).send({ agenda: 'Second draft' });
+    expect(agenda.status, JSON.stringify(agenda.body)).toBe(200);
+    expect(agenda.body.agenda).toBe('Second draft');
+    expect(answers(agenda.body)).toEqual([
+      [DEV2, 'yes'],
+      [DEV3, 'pending'],
+    ]);
+    await drain();
+    expect(await notices(id)).toHaveLength(2);
+
+    const when = inHours(96);
+    const moved = await as(DEV1).patch(`${API}/${id}`).send({ startsAt: when });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.startsAt).toBe(when);
+    expect(answers(moved.body)).toEqual([
+      [DEV2, 'pending'],
+      [DEV3, 'pending'],
+    ]);
+    await drain();
+    const told = (await notices(id)).slice(2);
+    expect(told.map((n) => n.recipientId).sort()).toEqual([ids[DEV2], ids[DEV3]].sort());
+    expect(told[0]).toMatchObject({ type: 'meeting_invited' });
+    expect(told[0].title).toMatch(/^Fahad Khan moved a meeting to \d+ \w+, \d{1,2}:\d\d (AM|PM)\. Please reply again\.$/);
+
+    // Saving the same time again changes nothing for them.
+    expect((await as(DEV2).put(`${API}/${id}/rsvp`).send({ rsvp: 'yes' })).status).toBe(200);
+    const same = await as(DEV1).patch(`${API}/${id}`).send({ startsAt: when });
+    expect(answers(same.body)[0]).toEqual([DEV2, 'yes']);
+    await drain();
+    expect(await notices(id)).toHaveLength(4);
+  });
+});
+
 describe('cancelling', () => {
   it('is for the organizer, with a reason (audited); the meeting stays, read-only', async () => {
     expect((await as(DEV2).post(`${API}/${meeting}/cancel`).send({ reason: 'I cannot cancel this' })).body.code).toBe('organizer_only');

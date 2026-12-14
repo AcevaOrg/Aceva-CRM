@@ -30,9 +30,9 @@ import { isLive } from "@/lib/api/http";
 const LIVE = isLive("m14");
 
 /** The server accepts a meeting of 5 to 480 minutes (packages/contracts: meetingDuration). */
-const MEETING_MIN = 5;
-const MEETING_MAX = 480;
-const LENGTHS = [15, 30, 45, 60, 90, 120].map((d) => ({ value: String(d), label: minutesLabel(d) }));
+export const MEETING_MIN = 5;
+export const MEETING_MAX = 480;
+export const LENGTHS = [15, 30, 45, 60, 90, 120].map((d) => ({ value: String(d), label: minutesLabel(d) }));
 
 const schema = z
   .object({

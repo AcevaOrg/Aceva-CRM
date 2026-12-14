@@ -654,11 +654,14 @@ export const commsMessageChangedV1 = defineEvent(
   }),
 );
 
-/** M14: people were invited to a meeting (at creation or later; never the agenda or notes). */
+/**
+ * M14: people were invited to a meeting (at creation or later; never the agenda or notes). `movedTo` (the new start) marks
+ * the same people being told again because the organizer moved the meeting.
+ */
 export const commsMeetingInvitedV1 = defineEvent(
   'comms.meeting.invited',
   1,
-  z.object({ meetingId: z.uuid(), empIds: z.array(empIdSchema).min(1), byEmpId: empIdSchema }),
+  z.object({ meetingId: z.uuid(), empIds: z.array(empIdSchema).min(1), byEmpId: empIdSchema, movedTo: z.iso.datetime().optional() }),
 );
 
 /** M14: the organizer cancelled a meeting (never the reason text). */

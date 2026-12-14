@@ -116,10 +116,17 @@ export class MeetingService {
     }
     // Which fields changed, never their text (the agenda and notes can be private).
     const changed = (Object.keys(input) as Array<keyof UpdateMeetingInput>).filter((k) => input[k] !== undefined);
+    // A new start time: the answers were for the old one, so they are asked for again and everyone invited is told.
+    const movedTo = input.startsAt && new Date(input.startsAt).getTime() !== row.startsAt.getTime() ? new Date(input.startsAt).toISOString() : null;
+    const invited = row.participants.map((p) => p.employee.empId);
     await commsDb(() =>
       this.prisma.$transaction(async (tx) => {
         await tx.meeting.update({ where: { id: row.id }, data });
         await this.audit.record({ actorId: actor.id, action: 'comms.meeting.updated', targetType: 'meeting', targetId: row.id, details: { changed, ...(input.startsAt ? { startsAt: input.startsAt } : {}) }, ...client }, tx);
+        if (movedTo && invited.length) {
+          await tx.meetingParticipant.updateMany({ where: { meetingId: row.id }, data: { rsvp: 'pending', respondedAt: null } });
+          await this.outbox.emit({ type: 'comms.meeting.invited', actor: actor.empId, payload: { meetingId: row.id, empIds: invited, byEmpId: actor.empId, movedTo } }, tx);
+        }
       }),
     );
     return this.detail(actor, id);

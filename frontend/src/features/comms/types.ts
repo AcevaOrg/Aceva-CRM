@@ -206,6 +206,15 @@ export interface NewAnnouncementInput {
   requiresAck: boolean;
 }
 
+/** What the organizer changed on a meeting: only the fields that are given change. */
+export interface MeetingChanges {
+  title?: string;
+  start?: string;
+  durationMin?: number;
+  location?: string;
+  agenda?: string;
+}
+
 export interface NewMeetingInput {
   title: string;
   start: string;

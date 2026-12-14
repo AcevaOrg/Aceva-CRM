@@ -70,15 +70,21 @@ export class CommsNotificationsConsumer implements OnModuleInit {
       if (!m) return;
       const when = `${MEETING_DAY.format(m.startsAt)}, ${pkClockLabel(m.startsAt)}`;
       const invited = event.type === 'comms.meeting.invited' ? new Set(event.payload.empIds) : null;
+      const moved = event.type === 'comms.meeting.invited' && !!event.payload.movedTo;
       for (const { employee } of m.participants) {
         if (employee.empId === p.byEmpId || (invited && !invited.has(employee.empId))) continue;
         await this.notifications.create(tx, {
           recipientId: employee.id,
           type: invited ? 'meeting_invited' : 'meeting_cancelled',
-          title: invited ? `${m.organizer.fullName} invited you to a meeting on ${when}` : `The meeting on ${when} was cancelled by ${m.organizer.fullName}`,
+          title: moved
+            ? `${m.organizer.fullName} moved a meeting to ${when}. Please reply again.`
+            : invited
+              ? `${m.organizer.fullName} invited you to a meeting on ${when}`
+              : `The meeting on ${when} was cancelled by ${m.organizer.fullName}`,
           body: null,
           link: `/meetings/${p.meetingId}`,
-          dedupeKey: `comms:meeting:${p.meetingId}:${invited ? 'invited' : 'cancelled'}`,
+          // Every move is told once (its event id); an invitation and a cancellation once per meeting.
+          dedupeKey: `comms:meeting:${p.meetingId}:${moved ? `moved:${event.id}` : invited ? 'invited' : 'cancelled'}`,
           sourceEventId: event.id,
         });
       }

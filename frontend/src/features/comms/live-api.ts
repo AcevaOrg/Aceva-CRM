@@ -17,7 +17,7 @@ import { findEmployee } from "@/lib/directory";
 import { conversationIndex, knownSeq, membersOf, messageIndex, names, noteSeq, presenceStore, rememberMessage } from "./live-store";
 import type {
   AnnouncementWithStats, CommsAttachment, Conversation, Meeting, MeetingDetail, Message, MessageSearchResult, MessagesData, NewAnnouncementInput, NewConversationInput, NewMeetingInput,
-  Presence, Rsvp, SendMessageInput,
+  Presence, Rsvp, SendMessageInput, MeetingChanges,
 } from "./types";
 
 const API = "/comms";
@@ -499,6 +499,11 @@ export const liveCommsApi = {
   rsvp: async (id: string, rsvp: Rsvp): Promise<void> => {
     if (rsvp === "pending") return;
     await http.put(`${API}/meetings/${id}/rsvp`, { rsvp });
+  },
+
+  /** PATCH /comms/meetings/:id { title, startsAt, durationMin, location, agenda } (the organizer; only what changed) */
+  updateMeeting: async (id: string, { start, ...rest }: MeetingChanges): Promise<void> => {
+    await http.patch(`${API}/meetings/${id}`, { ...rest, ...(start ? { startsAt: start } : {}) });
   },
 
   /** PATCH /comms/meetings/:id { notes } (the organizer) */
