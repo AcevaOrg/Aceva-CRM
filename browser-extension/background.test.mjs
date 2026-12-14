@@ -68,6 +68,66 @@ test('a newly added or updated companion puts its script into the open Aceva tab
   }
 });
 
+test('every open Aceva page hears that the Windows helper is connected, not only the first tab', async () => {
+  const realSetTimeout = globalThis.setTimeout;
+  const realSetInterval = globalThis.setInterval;
+  globalThis.setTimeout = () => 0;
+  globalThis.setInterval = () => 0;
+  const none = () => ({ addListener: () => {} });
+  const heard = { 1: [], 2: [], 3: [] }; // what each tab was told about the helper
+  let onMessage;
+  let helperSays;
+  let helperGone;
+  globalThis.chrome = {
+    runtime: {
+      getManifest: () => manifest,
+      onInstalled: none(),
+      onStartup: none(),
+      onMessage: { addListener: (listener) => (onMessage = listener) },
+      lastError: null,
+      connectNative: () => {
+        const listeners = [];
+        helperSays = (message) => listeners.forEach((listener) => listener(message));
+        return { onMessage: { addListener: (l) => listeners.push(l) }, onDisconnect: { addListener: (l) => (helperGone = l) }, disconnect: () => {} };
+      },
+    },
+    tabs: {
+      query: async (what) => (what.url ? [{ id: 2 }, { id: 1 }, { id: 3 }] : []),
+      // Tab 1 sits at the sign-in page: its content script takes the helper notice, but the page answers nothing else.
+      sendMessage: async (tab, message) => {
+        if (message.type === 'helper') {
+          heard[tab].push(message.on);
+          return { delivered: true };
+        }
+        return { delivered: tab !== 1 };
+      },
+      onActivated: none(),
+      onUpdated: none(),
+      onRemoved: none(),
+    },
+    windows: { getLastFocused: async () => null, onFocusChanged: none() },
+    storage: { session: { get: async () => ({}), set: async () => {}, remove: async () => {} } },
+    action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+    scripting: { executeScript: async () => {} },
+  };
+  const tick = () => new Promise((resolve) => realSetTimeout(resolve, 5));
+  try {
+    await import('./background.js?every-tab');
+    await new Promise((resolve) => onMessage({ type: 'snapshot' }, {}, resolve)); // a signed-in page opens: the helper starts
+    helperSays({ type: 'hello' });
+    await tick();
+    assert.deepEqual(heard, { 1: [true], 2: [true], 3: [true] });
+
+    helperGone(); // the helper stops
+    await tick();
+    assert.deepEqual(heard, { 1: [true, false], 2: [true, false], 3: [true, false] });
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.setInterval = realSetInterval;
+    delete globalThis.chrome;
+  }
+});
+
 test('whoever signs in next on the same browser is sent the program in front, even if it has not changed', async () => {
   const realSetTimeout = globalThis.setTimeout;
   const realSetInterval = globalThis.setInterval;

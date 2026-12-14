@@ -51,16 +51,19 @@ async function frontNow() {
   }
 }
 
+/** The open Aceva tabs, oldest first (signed in or not). */
+async function acevaTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ url: ACEVA_PATTERNS });
+    return tabs.sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
+  } catch {
+    return [];
+  }
+}
+
 /** Gives a message to the first open Aceva tab that is signed in (it answers { delivered: true }). */
 async function deliver(message) {
-  let tabs = [];
-  try {
-    tabs = await chrome.tabs.query({ url: ACEVA_PATTERNS });
-  } catch {
-    return false;
-  }
-  tabs.sort((a, b) => (a.id ?? 0) - (b.id ?? 0));
-  for (const tab of tabs) {
+  for (const tab of await acevaTabs()) {
     try {
       const reply = await chrome.tabs.sendMessage(tab.id, message);
       if (reply && reply.delivered) return true;
@@ -121,8 +124,19 @@ function scheduleApp() {
   appTimer = setTimeout(evaluateApp, SETTLE_MS);
 }
 
-/** Tells the Aceva page whether the Windows helper is connected (no answer needed). */
-const tellHelper = (on) => deliver({ type: 'helper', on });
+/**
+ * Tells every open Aceva page whether the Windows helper is connected. Each page shows it for itself, so each one must hear
+ * it: a site or program is handed to one signed-in tab only, but a tab at the sign-in screen would swallow this notice.
+ */
+async function tellHelper(on) {
+  for (const tab of await acevaTabs()) {
+    try {
+      await chrome.tabs.sendMessage(tab.id, { type: 'helper', on });
+    } catch {
+      // this tab has no listener yet: it asks for the current state itself when it loads
+    }
+  }
+}
 
 function startHelper() {
   if (port) return;
