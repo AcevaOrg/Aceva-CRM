@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bounceRatePct, creditRunwayDays, creditsUsedPerDay, overBounceLimit } from './health-rules';
 import { holderAt, pickSameEmail, type DuplicateCandidate, type SameEmailFacts } from './item-rules';
-import { redactRaw } from './redact';
+import { HUBSPOT_KEPT, redactRaw } from './redact';
 import { afterRun, keyRotationDueAt, statusOf } from './sync-rules';
 import { isMailTool, sourceOf, toolLabel, toolName, toolOrder } from './tool-names';
 
@@ -140,13 +140,21 @@ describe('Option B: connection names', () => {
     expect(sourceOf('mailboxes')).toBe('mailbox');
   });
 
-  it('every Apollo account and the mailboxes see emails; MillionVerifier does not', () => {
-    expect(['apollo', 'apollo-team2', 'mailboxes'].map(isMailTool)).toEqual([true, true, true]);
-    expect(['millionverifier', 'apollo-', 'apollox', 'salesforce'].map(isMailTool)).toEqual([false, false, false, false]);
+  it('names HubSpot as HubSpot everywhere, with its own source', () => {
+    expect(toolLabel('hubspot')).toBe('HubSpot');
+    expect(toolLabel('hubspot', 'ignored')).toBe('HubSpot');
+    expect(toolName('hubspot')).toBe('HubSpot');
+    expect(sourceOf('hubspot')).toBe('hubspot');
   });
 
-  it('shows the first Apollo account first, the added ones by name, then MillionVerifier and the mailboxes', () => {
+  it('every Apollo account and the mailboxes see emails; MillionVerifier does not', () => {
+    expect(['apollo', 'apollo-team2', 'mailboxes'].map(isMailTool)).toEqual([true, true, true]);
+    expect(['millionverifier', 'apollo-', 'apollox', 'salesforce', 'hubspot'].map(isMailTool)).toEqual([false, false, false, false, false]);
+  });
+
+  it('shows the first Apollo account first, the added ones by name, then MillionVerifier, the mailboxes and HubSpot', () => {
     expect(['mailboxes', 'apollo-zed', 'millionverifier', 'apollo', 'apollo-ann'].sort(toolOrder)).toEqual(['apollo', 'apollo-ann', 'apollo-zed', 'millionverifier', 'mailboxes']);
+    expect(['hubspot', 'mailboxes', 'apollo-zed', 'millionverifier', 'apollo'].sort(toolOrder)).toEqual(['apollo', 'apollo-zed', 'millionverifier', 'mailboxes', 'hubspot']);
   });
 });
 
@@ -187,5 +195,35 @@ describe('raw answers are kept without any message text or secret', () => {
     const text = JSON.stringify(kept);
     for (const gone of ['Secret offer', 'private', '<p>', 'abc', 'https://x', 'yyyyyyyy']) expect(text).not.toContain(gone);
     expect(kept).toMatchObject({ emailer_messages: [{ id: '1', user_id: 'u', to_email: 'a@b.test', replied: true }], phone_calls: [{ id: '2', duration: 3 }] });
+  });
+});
+
+describe('HubSpot raw answers keep ids, states, times and paging only', () => {
+  it('drops names, deal names, amounts, call and meeting text and recording links', () => {
+    const kept = redactRaw(
+      {
+        results: [
+          { id: '7', email: 'owner@aceva.test', firstName: 'Hira', lastName: 'Khan', userId: 9, archived: false, createdAt: '2026-12-01T00:00:00Z' },
+          {
+            id: '8',
+            properties: { hs_timestamp: '2026-12-01T10:00:00Z', hubspot_owner_id: '7', hs_call_status: 'COMPLETED', hs_call_body: 'secret notes', hs_call_recording_url: 'https://rec', dealname: 'Big deal', amount: '5000' },
+          },
+        ],
+        paging: { next: { after: '200', link: 'https://api.hubapi.com/x?after=200' } },
+      },
+      0,
+      HUBSPOT_KEPT,
+    );
+    expect(kept).toEqual({
+      results: [
+        { id: '7', email: 'owner@aceva.test', userId: 9, archived: false, createdAt: '2026-12-01T00:00:00Z' },
+        { id: '8', properties: { hs_timestamp: '2026-12-01T10:00:00Z', hubspot_owner_id: '7', hs_call_status: 'COMPLETED' } },
+      ],
+      paging: { next: { after: '200' } },
+    });
+  });
+
+  it('leaves Apollo answers to the Apollo list (HubSpot keys are not kept there)', () => {
+    expect(redactRaw({ results: [{ id: '1' }], paging: {}, users: [{ id: '2', name: 'x' }] })).toEqual({ users: [{ id: '2' }] });
   });
 });

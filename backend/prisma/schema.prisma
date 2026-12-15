@@ -594,6 +594,7 @@ model Employee {
   integrationsConnected   IntegrationConnection[]   @relation("IntegrationConnectedBy")
   integrationLinks        IntegrationUserLink[]     @relation("IntegrationLinkEmployee")
   integrationItems        IntegrationItem[]         @relation("IntegrationItemEmployee")
+  hubspotDeals            IntegrationHubspotDeal[]  @relation("HubspotDealEmployee")
   integrationEmailChecks  IntegrationEmailCheck[]   @relation("IntegrationEmailCheckedBy")
   integrationFlagsRaised  IntegrationCountFlag[]    @relation("IntegrationFlagRaiser")
   integrationFlagsDecided IntegrationCountFlag[]    @relation("IntegrationFlagDecider")
@@ -3724,6 +3725,7 @@ enum SalesLeadSource {
   website
   field
   walk_in
+  hubspot
 
   @@map("sales_lead_source")
 }
@@ -4567,7 +4569,8 @@ model IntegrationItem {
   id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tool           String
   externalId     String    @map("external_id")
-  /// email_sent, reply, bounce, call, email_check, or new_contact (a contact already turned into a lead or skipped).
+  /// email_sent, reply, bounce, call, email_check, meeting (HubSpot), or new_contact (a contact already turned into a
+  /// lead or skipped).
   kind           String
   occurredAt     DateTime  @map("occurred_at") @db.Timestamptz(3)
   externalUserId String?   @map("external_user_id")
@@ -4706,6 +4709,33 @@ model IntegrationCountFlag {
   @@index([flaggedById])
   @@index([resolvedById])
   @@map("integration_count_flags")
+}
+
+/// A HubSpot deal as HubSpot last reported it, shown read-only to its owner and their managers. Never written into
+/// sales_deals and never counted toward a target; the amount is kept in HubSpot's currency and never converted.
+model IntegrationHubspotDeal {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  hubspotDealId    String    @unique @map("hubspot_deal_id")
+  ownerExternalId  String?   @map("owner_external_id")
+  employeeId       String?   @map("employee_id") @db.Uuid
+  name             String
+  pipelineId       String?   @map("pipeline_id")
+  pipelineLabel    String?   @map("pipeline_label")
+  stageId          String?   @map("stage_id")
+  stageLabel       String?   @map("stage_label")
+  amount           Decimal?  @db.Decimal(18, 2)
+  currencyCode     String?   @map("currency_code")
+  closeDate        DateTime? @map("close_date") @db.Timestamptz(3)
+  isClosed         Boolean   @default(false) @map("is_closed")
+  isWon            Boolean   @default(false) @map("is_won")
+  hubspotUpdatedAt DateTime? @map("hubspot_updated_at") @db.Timestamptz(3)
+  firstSeenAt      DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  employee Employee? @relation("HubspotDealEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId])
+  @@map("integration_hubspot_deals")
 }
 
 // ===== Modules 10 to 12: one block per module. A schema task adds models only between its own markers, one task at a time. =====
