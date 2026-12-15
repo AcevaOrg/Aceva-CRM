@@ -6,33 +6,63 @@ import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { Can } from "@/components/shared/can";
+import { useDraft } from "@/hooks/use-form-draft";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useViewer } from "@/lib/auth/viewer";
+import { readDraft, readLeftOpen, writeLeftOpen } from "@/lib/drafts";
+import { taskDraftKey } from "../draft";
 import { AssignTaskSheet } from "./assign-task-sheet";
 import { MyTasksView, TaskBoardView, TaskCalendarView, TaskListView, WorkloadView } from "./task-views";
 
 type View = "mine" | "list" | "board" | "calendar" | "workload";
+
+/**
+ * The "Assign task" button and its sheet, with the open/closed state kept HERE and not in TasksScreen: opening the sheet
+ * draws only these two, not the header, the view switch and every task row behind it. Only people who can assign get the
+ * sheet (it starts the manager-only requests, such as the team workload, that others are refused).
+ */
+function AssignTaskLauncher() {
+  const viewer = useViewer();
+  const params = useSearchParams();
+  const router = useRouter();
+  // The task the person was writing: kept on this computer, so a slip never costs it (see lib/drafts.ts).
+  const empId = viewer?.employee.empId ?? null;
+  const draftKey = empId ? taskDraftKey(empId) : null;
+  const draft = useDraft<unknown>(draftKey);
+  // The sheet was open when the person left this screen (another screen, a reload): it opens again with the draft in it.
+  const [manualOpen, setManualOpen] = React.useState(() => !!draftKey && readLeftOpen(draftKey) && !!readDraft(draftKey));
+  // ?assign=1 (from the command palette, or "Assign task" on a person's profile with ?to=) opens the sheet; closing it clears both.
+  const fromUrl = params.get("assign") === "1";
+  const assignOpen = manualOpen || fromUrl;
+  // Remember whether the sheet is open. Leaving the screen does not change it, which is what lets the sheet come back.
+  React.useEffect(() => {
+    if (draftKey) writeLeftOpen(draftKey, assignOpen);
+  }, [draftKey, assignOpen]);
+  const setAssignOpen = (open: boolean) => {
+    setManualOpen(open);
+    if (!open && fromUrl) {
+      const p = new URLSearchParams(params.toString());
+      p.delete("assign");
+      p.delete("to");
+      router.replace(`/tasks${p.size ? `?${p}` : ""}`, { scroll: false });
+    }
+  };
+  return (
+    <>
+      <Button onClick={() => setAssignOpen(true)}>
+        <Plus /> Assign task
+        {draft && <span className="ml-1 rounded-full bg-primary-foreground/20 px-1.5 py-px text-[11px] font-medium">Draft</span>}
+      </Button>
+      <AssignTaskSheet open={assignOpen} onOpenChange={setAssignOpen} presetAssignee={params.get("to") ?? undefined} />
+    </>
+  );
+}
 
 export function TasksScreen() {
   const viewer = useViewer();
   const isManager = !!viewer?.can("task.view_team");
   const [view, setView] = useUrlState<View>("view", "mine");
   const [scope, setScope] = useUrlState<"mine" | "team">("scope", isManager ? "team" : "mine");
-  const params = useSearchParams();
-  const router = useRouter();
-  const [manualOpen, setManualOpen] = React.useState(false);
-  // ?assign=1 (from the command palette) opens the sheet; closing it clears the flag.
-  const fromUrl = params.get("assign") === "1";
-  const assignOpen = manualOpen || fromUrl;
-  const setAssignOpen = (open: boolean) => {
-    setManualOpen(open);
-    if (!open && fromUrl) {
-      const p = new URLSearchParams(params.toString());
-      p.delete("assign");
-      router.replace(`/tasks${p.size ? `?${p}` : ""}`, { scroll: false });
-    }
-  };
-
   const effectiveScope = isManager ? scope : "mine";
 
   return (
@@ -51,9 +81,7 @@ export function TasksScreen() {
         seal="internal"
         actions={
           <Can permission="task.assign">
-            <Button onClick={() => setAssignOpen(true)}>
-              <Plus /> Assign task
-            </Button>
+            <AssignTaskLauncher />
           </Can>
         }
       />
@@ -90,11 +118,6 @@ export function TasksScreen() {
       {view === "board" && <TaskBoardView scope={effectiveScope} />}
       {view === "calendar" && <TaskCalendarView scope={effectiveScope} />}
       {view === "workload" && isManager && <WorkloadView />}
-
-      {/* Only people who can assign get the sheet: it starts the manager-only requests (the team workload) that others are refused. */}
-      <Can permission="task.assign">
-        <AssignTaskSheet open={assignOpen} onOpenChange={setAssignOpen} />
-      </Can>
     </>
   );
 }
