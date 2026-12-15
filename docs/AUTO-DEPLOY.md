@@ -60,3 +60,5 @@ changing.
   answer. Otherwise the previous version comes back on its own.
 - The script tested on a throw-away Ubuntu server: `deploy/live/rehearse.sh`, run by pushing the branch
   `deploy/rehearsal`.
+
+Checked live on 15 December 2026: two versions (7c43487 at 12:48 AM and 32b2a88 at 8:24 PM, Pakistan time) went live by themselves; asking the site every few seconds during both switches, no request failed and the longest wait was 6.2 seconds.
