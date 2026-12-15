@@ -56,6 +56,8 @@ changing.
   before it are kept.
 - systemd holds ports 4000 and 3100 (`aceva-api.socket`, `aceva-web.socket`). While a service restarts, a visitor's
   request waits a few seconds instead of getting "502 Bad Gateway".
+- The build runs at the lowest priority and may use only one of the server's two processors, so the sites stay quick
+  while it works (the build takes longer for that). `BUILD_CPU_QUOTA=200%` in `/etc/aceva/deploy.conf` would give it both.
 - A new version is used only if it builds, its website starts on a trial port, and after the switch both services
   answer. Otherwise the previous version comes back on its own.
 - The script tested on a throw-away Ubuntu server: `deploy/live/rehearse.sh`, run by pushing the branch

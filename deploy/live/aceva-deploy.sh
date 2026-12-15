@@ -29,6 +29,7 @@ SPARE_PORT=3199
 HEALTH_SECONDS=90
 MIN_DISK_KB=4194304
 MIN_MEMORY_KB=1572864
+BUILD_CPU_QUOTA=100% # the build may use this much of ONE processor: 100% leaves the other of the server's two to the sites
 CONFIG="${ACEVA_DEPLOY_CONFIG:-/etc/aceva/deploy.conf}" # only the rehearsal writes one
 # shellcheck disable=SC1090
 [ ! -f "$CONFIG" ] || . "$CONFIG"
@@ -115,12 +116,24 @@ missing_updates() {
     "$NODE" "$LIB/check-migrations.mjs" "$1" "$RELEASES/current"
 }
 
+# The build runs in a unit of its own with the lowest priority for processor and disk, at most BUILD_CPU_QUOTA of one
+# processor and a time limit, so the sites keep answering quickly while a new version is built. It does not matter how
+# this program was started.
+as_build_limited() { # command
+  systemctl stop aceva-build.service 2>/dev/null || true
+  systemd-run --quiet --wait --pipe --collect --unit=aceva-build \
+    -p "User=$BUILD_USER" -p "Group=$BUILD_USER" -p UMask=0022 \
+    -p "CPUQuota=$BUILD_CPU_QUOTA" -p CPUWeight=10 -p Nice=19 -p IOSchedulingClass=idle -p IOWeight=10 \
+    -p RuntimeMaxSec=2700 -p "Environment=PATH=$(dirname "$NODE"):/usr/local/bin:/usr/bin:/bin" \
+    bash -c "$1" 9>&-
+}
+
 build() { # folder sha
   local dir="$1" sha="$2"
   install -o "$BUILD_USER" -g "$BUILD_USER" -m 644 "$RELEASES/current/frontend/.env.production" "$dir/frontend/.env.production" || return 1
   # "db:generate" only writes code. The address is a dummy: nothing connects to it.
-  as_build "cd '$dir' && umask 022 && unset NODE_ENV && npm ci --no-audit --no-fund && npm run build:contracts &&
-    DATABASE_URL=postgresql://build:build@127.0.0.1:1/build npm run db:generate -w backend && nice -n 10 npm run build" || return 1
+  as_build_limited "cd '$dir' && unset NODE_ENV && npm ci --no-audit --no-fund && npm run build:contracts &&
+    DATABASE_URL=postgresql://build:build@127.0.0.1:1/build npm run db:generate -w backend && npm run build" || return 1
   # https://<site>/version.txt says which version is live.
   as_build "umask 022 && mkdir -p '$dir/frontend/public' && echo ${sha:0:7} >'$dir/frontend/public/version.txt'"
 }

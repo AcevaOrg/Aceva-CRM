@@ -117,9 +117,11 @@ undo_ports() {
 }
 
 systemctl daemon-reload
+SWITCHED=no
 if systemctl is-active --quiet aceva-api.socket && systemctl is-active --quiet aceva-web.socket; then
   echo "already in place"
 else
+  SWITCHED=yes
   echo "Restarting once (the site is away for some seconds)."
   systemctl stop aceva-web aceva-api
   if ! { systemctl enable -q --now aceva-api.socket aceva-web.socket && /usr/local/sbin/aceva-deploy restart; }; then
@@ -166,8 +168,13 @@ ask_during_restart() { # service address
   echo "$1: $(grep -c . "$out") requests during a restart, $(grep -vc '^200$' "$out" || true) failed"
   rm -f "$out"
 }
-ask_during_restart aceva-web "http://127.0.0.1:$WEB_PORT/login"
-ask_during_restart aceva-api "http://127.0.0.1:$API_PORT/api/v1/health"
+# Only the first time: a repeat run does not restart a site that works.
+if [ "$SWITCHED" = yes ]; then
+  ask_during_restart aceva-web "http://127.0.0.1:$WEB_PORT/login"
+  ask_during_restart aceva-api "http://127.0.0.1:$API_PORT/api/v1/health"
+else
+  echo "skipped: the ports were already in place"
+fi
 healthy
 
 step "result"
