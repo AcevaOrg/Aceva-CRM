@@ -164,7 +164,7 @@ const mockCommsApi = {
         at: new Date().toISOString(),
         parentId: input.parentId,
         reactions: [],
-        mentions: parseMentions(input.body, employeesTable().filter((e) => c.memberEmpIds.includes(e.empId))),
+        mentions: parseMentions(input.body, employeesTable().filter((e) => c.memberEmpIds.includes(e.empId)), author),
         attachments: (input.attachments ?? []).map((a) => ({ ...a, id: uid("att"), uploadedAt: new Date().toISOString(), uploadedBy: author, scan: "clean" as const })),
       };
       msgs().push(m);

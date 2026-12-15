@@ -21,6 +21,7 @@ import {
   editMessageSchema,
   markSeqSchema,
   mentionedEmpIds,
+  mentionsAll,
   MESSAGE_MAX_LENGTH,
   messageHistoryQuerySchema,
   messageSearchQuerySchema,
@@ -259,10 +260,21 @@ describe('Module 13 billing contracts', () => {
     expect(billingSettingsSchema.safeParse({ ...BILLING_SETTINGS_DEFAULTS, defaultIncomeAccountCode: null }).success).toBe(true);
   });
 
-  it('an actual subscription cost needs a bill or the provider invoice reference', () => {
+  it('a subscription cost is estimated or actual; the bill and the provider invoice reference are optional', () => {
     expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR', estimated: true }).success).toBe(true);
-    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR', estimated: false }).success).toBe(false);
+    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR', estimated: false }).success).toBe(true);
     expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR', estimated: false, reference: 'INV-77' }).success).toBe(true);
+    expect(subscriptionCostSchema.safeParse({ amount: '10.00', currency: 'PKR' }).success).toBe(false); // estimated or not must be said
+  });
+
+  it('"@all" mentions everyone; an e-mail address or a longer word does not', () => {
+    expect(mentionsAll('@all standup now')).toBe(true);
+    expect(mentionsAll('Hi @All, please read')).toBe(true);
+    expect(mentionsAll('(@all)')).toBe(true);
+    expect(mentionsAll('ops@all.example')).toBe(false);
+    expect(mentionsAll('@allison hi')).toBe(false);
+    expect(mentionsAll('@all-hands')).toBe(false);
+    expect(mentionedEmpIds('@all and @ACV-0006')).toEqual(['ACV-0006']);
   });
 
   it('subscriptions and their costs are kept in PKR only: a missing currency means PKR, USD is refused with a plain message', () => {

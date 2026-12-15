@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useEditMessage, useReact, useTogglePin, useToggleSave } from "../hooks";
 import { liveCommsApi } from "../live-api";
-import { QUICK_REACTIONS, splitMentions } from "../logic";
+import { QUICK_REACTIONS, isMentionAllPart, splitMentions } from "../logic";
 import type { ConversationKind, Message } from "../types";
 
 export interface MessageActions {
@@ -102,11 +102,14 @@ function HiddenLink({ messageId }: { messageId: string }) {
 
 export function MessageBody({ body }: { body: string }) {
   const lookup = useLookup();
-  const firstNames = new Set(lookup.employees.map((e) => e.name.split(" ")[0].toLowerCase()));
+  const fullNames = lookup.employees.map((e) => e.name);
+  // A mention is "@all", a full name ("@Mariam Khan") or, in older messages, a first name ("@Mariam").
+  const known = new Set([...fullNames.map((n) => n.toLowerCase()), ...fullNames.map((n) => n.split(" ")[0].toLowerCase())]);
+  const parts = splitMentions(body, fullNames);
   return (
     <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">
-      {splitMentions(body).map((part, i) =>
-        part.startsWith("@") && firstNames.has(part.slice(1).toLowerCase()) ? (
+      {parts.map((part, i) =>
+        part.startsWith("@") && (isMentionAllPart(parts, i) || known.has(part.slice(1).toLowerCase())) ? (
           <span key={i} className="rounded bg-primary/12 px-1 font-medium text-primary">
             {part}
           </span>
@@ -160,7 +163,7 @@ export function MessageItem({
 
   if (m.deleted) {
     return (
-      <div className={cn("flex gap-3 px-4 py-1.5", !compact && "mt-2")}>
+      <div className={cn("flex gap-3 px-4 py-0.5", !compact && "mt-1.5")}>
         <span className="w-9 shrink-0" />
         <p className="text-[13px] italic text-muted-foreground">
           {m.removedByModerator ? "Removed by a moderator" : "Message deleted"} · <span className="not-italic">kept in the audit log</span>
@@ -170,7 +173,7 @@ export function MessageItem({
   }
 
   return (
-    <div className={cn("group relative flex gap-3 px-4 py-1 transition-colors hover:bg-muted/50", !compact && "mt-2 pt-2", pinned && "bg-signal/[0.07]")}>
+    <div className={cn("group relative flex gap-3 px-4 py-0.5 transition-colors hover:bg-muted/50", !compact && "mt-1.5 pt-1.5", pinned && "bg-signal/[0.07]")}>
       <div className="w-9 shrink-0">
         {compact ? (
           <span className="invisible block pt-1 text-right text-[10.5px] text-muted-foreground tabular group-hover:visible">{formatTime(m.at)}</span>
@@ -259,7 +262,7 @@ export function MessageItem({
         )}
 
         {(m.reactions.length > 0 || (!inThread && m.replyCount > 0) || (mine && kind !== "channel")) && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {m.reactions.map((r) => {
               const mineR = r.empIds.includes(viewer?.employee.empId ?? "");
               const names = r.empIds.map((p) => lookup.employee(p)?.name.split(" ")[0] ?? p).join(", ");

@@ -184,6 +184,7 @@ const ACTION_LABEL: Partial<Record<Permission, string>> = {
   "sales.commission_approve": "Approve commission",
   "sales.commission_approve_director": "Approve the Director's commission",
   "sales.commission_hold": "Hold or reject commission",
+  "subscriptions.cost": "Record a subscription's monthly cost",
   "approval.approve": "Approve requests (and be a stand-in)",
   "duty.assign": "Give or end extra duties",
   "auth.set_temporary_password": "Set a temporary password",

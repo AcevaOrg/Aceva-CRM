@@ -587,7 +587,7 @@ describe('M13 subscriptions, renewals, usage and costs', () => {
     await expect(prisma.subscriptionRenewalEvent.deleteMany({ where: { subscriptionId: sub } })).rejects.toThrow();
   });
 
-  it('usage readings are typed in; near the limit the responsible person is told once; costs are Estimated unless backed', async () => {
+  it('usage readings are typed in; near the limit the responsible person is told once; costs are Estimated or actual, the invoice optional', async () => {
     await t.as(DIRECTOR).post(`${API}/billing/subscriptions/${sub}/usage`).send({ readingDate: addDays(today, -2), used: '300' }).expect(201);
     const near = (await t.as(DIRECTOR).post(`${API}/billing/subscriptions/${sub}/usage`).send({ readingDate: today, used: '850', estimatedCost: '12.50' }).expect(201)).body;
     expect(near.usageFlag).toBe('near_limit');
@@ -598,13 +598,17 @@ describe('M13 subscriptions, renewals, usage and costs', () => {
     const month = today.slice(0, 7);
     const est = (await put(DIRECTOR, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '149.00', currency: 'PKR', estimated: true }).expect(200)).body;
     expect(est.costs[0]).toMatchObject({ month, amount: '149.00', estimated: true });
-    await put(DIRECTOR, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '151.20', currency: 'PKR', estimated: false }).expect(400); // actual needs a bill or reference
+    // An actual cost without an invoice: the bill and the provider's invoice reference are optional.
+    const noInvoice = (await put(DIRECTOR, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '150.00', currency: 'PKR', estimated: false }).expect(200)).body;
+    expect(noInvoice.costs[0]).toMatchObject({ month, amount: '150.00', estimated: false, reference: null, billId: null });
     await put(DIRECTOR, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '151.20', currency: 'USD', estimated: false, reference: 'APOLLO-INV-991' }).expect(400); // costs are kept in PKR
-    const actual = (await put(DIRECTOR, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '151.20', estimated: false, reference: 'APOLLO-INV-991' }).expect(200)).body; // no currency named: PKR
+    // The Finance duty person records costs (with or without the invoice) but does not record usage or change subscriptions.
+    const actual = (await put(FINANCE, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '151.20', estimated: false, reference: 'APOLLO-INV-991' }).expect(200)).body; // no currency named: PKR
     expect(actual.costs).toHaveLength(1);
-    expect(actual.costs[0]).toMatchObject({ amount: '151.20', currency: 'PKR', estimated: false, reference: 'APOLLO-INV-991' });
-    expect(await prisma.auditLog.count({ where: { action: 'billing.subscription.cost_recorded' } })).toBe(2);
-    await expect(prisma.subscriptionCost.update({ where: { subscriptionId_month: { subscriptionId: sub, month } }, data: { estimated: false, reference: null } })).rejects.toThrow();
+    expect(actual.costs[0]).toMatchObject({ amount: '151.20', currency: 'PKR', estimated: false, reference: 'APOLLO-INV-991', enteredByEmpId: FINANCE });
+    await fin().post(`${API}/billing/subscriptions/${sub}/usage`).send({ readingDate: today, used: '900' }).expect(404);
+    await t.as(DEV).put(`${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '1.00', estimated: true }).expect(404);
+    expect(await prisma.auditLog.count({ where: { action: 'billing.subscription.cost_recorded' } })).toBe(3);
   });
 
   it('a cancelled subscription gets no more alerts', async () => {

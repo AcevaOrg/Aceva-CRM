@@ -4,6 +4,7 @@ import {
   MESSAGE_EDIT_WINDOW_MS,
   MESSAGE_RATE_LIMIT_PER_MINUTE,
   mentionedEmpIds,
+  mentionsAll,
   type CursorPage,
   type MessageHistoryQuery,
   type MessagePage,
@@ -88,7 +89,7 @@ export class MessageService {
         throw new BadRequestException({ statusCode: 400, code: 'invalid_reply_target', message: 'You can reply only to a message at the top of this conversation' });
       }
     }
-    const mentioned = await this.validateMentions(c, input.body);
+    const mentioned = await this.validateMentions(c, input.body, actor.empId);
     await this.files.checkAttachable(actor, c.id, attachmentIds);
     const now = this.clock.now();
 
@@ -157,16 +158,24 @@ export class MessageService {
     }
   }
 
-  /** Mentions are "@ACV-0006" tokens; each must be a current member of the conversation. */
-  private async validateMentions(c: ConversationRow, body: string): Promise<Array<{ id: string; empId: string }>> {
+  /**
+   * Mentions are "@ACV-0006" tokens; each must be a current member of the conversation. "@all" mentions every current
+   * member except the author.
+   */
+  private async validateMentions(c: ConversationRow, body: string, authorEmpId: string): Promise<Array<{ id: string; empId: string }>> {
     const empIds = mentionedEmpIds(body);
-    if (!empIds.length) return [];
+    const all = mentionsAll(body);
+    if (!empIds.length && !all) return [];
     const members = new Map((await this.access.effectiveMembers(c)).filter((m) => m.active).map((m) => [m.empId, m.employeeId]));
     const missing = empIds.filter((e) => !members.has(e));
     if (missing.length) {
       throw new BadRequestException({ statusCode: 400, code: 'mention_not_member', message: 'You can mention only members of this conversation', empIds: missing });
     }
-    return empIds.map((empId) => ({ id: members.get(empId)!, empId }));
+    const named = empIds.map((empId) => ({ id: members.get(empId)!, empId }));
+    if (!all) return named;
+    const seen = new Set(empIds);
+    for (const [empId, id] of members) if (empId !== authorEmpId && !seen.has(empId)) named.push({ id, empId });
+    return named;
   }
 
   private async emitMentions(tx: Tx, actor: Actor, conversationId: string, messageId: string, people: Array<{ empId: string }>): Promise<void> {
@@ -318,7 +327,7 @@ export class MessageService {
       throw new ConflictException({ statusCode: 409, code: 'edit_window_closed', message: 'A message can be edited for 24 hours after it was sent' });
     }
     if (current.body === body) return this.view(actor.id, message.id, c);
-    const mentioned = await this.validateMentions(c, body);
+    const mentioned = await this.validateMentions(c, body, actor.empId);
     const eventId = await commsDb(() =>
       this.prisma.$transaction(async (tx) => {
         const locked = await this.lock(tx, message.id);

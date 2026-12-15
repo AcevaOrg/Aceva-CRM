@@ -67,7 +67,14 @@ function SubscriptionsBody() {
         }
       />
 
-      <Can permission="subscriptions.manage" fallback={<ViewOnlyNote className="mb-4">View only. The Director adds subscriptions, records usage and decides renewals.</ViewOnlyNote>}>
+      <Can
+        permission="subscriptions.manage"
+        fallback={
+          <Can permission="subscriptions.cost" fallback={<ViewOnlyNote className="mb-4">View only. The Director adds subscriptions, records usage and decides renewals.</ViewOnlyNote>}>
+            <ViewOnlyNote className="mb-4">The Director adds subscriptions, records usage and decides renewals. You can record what a service cost each month.</ViewOnlyNote>
+          </Can>
+        }
+      >
         {null}
       </Can>
       {q.isPending ? (
@@ -122,7 +129,8 @@ function SubscriptionsBody() {
 
 function RowMenu({ s, actions }: { s: Subscription; actions: { edit: (s: Subscription) => void; decide: (s: Subscription) => void; reading: (s: Subscription) => void; cost: (s: Subscription) => void } }) {
   const canManage = useCan("subscriptions.manage");
-  if (!canManage) return null;
+  const canCost = useCan("subscriptions.cost");
+  if (!canManage && !canCost) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -131,22 +139,26 @@ function RowMenu({ s, actions }: { s: Subscription; actions: { edit: (s: Subscri
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={() => actions.edit(s)}>
-          <Pencil /> Edit
-        </DropdownMenuItem>
-        {s.status !== "cancelled" && (
+        {canManage && (
+          <DropdownMenuItem onSelect={() => actions.edit(s)}>
+            <Pencil /> Edit
+          </DropdownMenuItem>
+        )}
+        {canManage && s.status !== "cancelled" && (
           <DropdownMenuItem onSelect={() => actions.decide(s)}>
             <History /> Record renewal decision
           </DropdownMenuItem>
         )}
-        {s.usage?.source === "manual" && (
+        {canManage && s.usage?.source === "manual" && (
           <DropdownMenuItem onSelect={() => actions.reading(s)}>
             <Gauge /> Add usage reading
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onSelect={() => actions.cost(s)}>
-          <Receipt /> Record a month&apos;s cost
-        </DropdownMenuItem>
+        {canCost && (
+          <DropdownMenuItem onSelect={() => actions.cost(s)}>
+            <Receipt /> Record a month&apos;s cost
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -390,23 +402,23 @@ function UsageTab({ subs, loading, onReading }: { subs: Subscription[]; loading:
   );
 }
 
-/** Monthly cost records: Estimated unless backed by the provider's invoice reference or a bill. */
+/** Monthly cost records: Estimated or Actual; the provider's invoice reference is optional. */
 function CostsTab({ subs, loading, onCost }: { subs: Subscription[]; loading: boolean; onCost: (s: Subscription) => void }) {
-  const canManage = useCan("subscriptions.manage");
+  const canCost = useCan("subscriptions.cost");
   const rows = subs.flatMap((s) => (s.costs ?? []).map((c) => ({ ...c, sub: s })));
   const columns: Column<(typeof rows)[number]>[] = [
     { key: "month", header: "Month", sortValue: (r) => r.month, cell: (r) => <span className="tabular">{r.month}</span> },
     { key: "service", header: "Service", sortValue: (r) => r.sub.vendor, cell: (r) => <span className="font-medium">{r.sub.vendor}</span> },
     { key: "amount", header: "Cost", align: "right", sortValue: (r) => Number(r.amount.amount), cell: (r) => <Money value={r.amount} exact /> },
-    { key: "kind", header: "Basis", cell: (r) => (r.estimated ? <Badge tone="warning">Estimated</Badge> : <Badge tone="success">Actual · {r.reference ?? "bill"}</Badge>) },
+    { key: "kind", header: "Basis", cell: (r) => (r.estimated ? <Badge tone="warning">Estimated</Badge> : <Badge tone="success">{r.reference ? `Actual · ${r.reference}` : r.billId ? "Actual · bill" : "Actual"}</Badge>) },
     { key: "note", header: "Note", hideOnMobile: true, cell: (r) => <span className="text-[12.5px] text-muted-foreground">{r.note ?? ""}</span> },
   ];
   return (
     <div className="grid gap-4">
       <p className="text-[12.5px] text-muted-foreground">
-        Costs are typed in: no provider is connected. A cost is “Estimated” unless it comes from the provider&apos;s own invoice. Paying a provider is a bill in the finance ledger.
+        Costs are typed in: no provider is connected. Mark a cost “Estimated” when the provider gives no exact figure; the invoice reference is optional. Paying a provider is a bill in the finance ledger.
       </p>
-      {canManage && subs.some((s) => s.status !== "cancelled") && (
+      {canCost && subs.some((s) => s.status !== "cancelled") && (
         <div className="flex flex-wrap gap-2">
           {subs
             .filter((s) => s.status !== "cancelled")

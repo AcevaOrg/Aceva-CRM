@@ -984,7 +984,7 @@ applies. Invoices and payments are Module 9's (one system); full table of routes
 | `POST /billing/subscriptions`, `PATCH /billing/subscriptions/:id` | `subscriptions.manage` | PATCH: details only (plan, cost, period and renewal date change by a decision). Costs are kept in PKR: `currency` may be left out (PKR); any other currency is a 400 |
 | `POST /billing/subscriptions/:id/renewal-decision {decision, note?, nextRenewalDate?, newPlan?, newCost?, newPeriod?}` | `subscriptions.manage` | renewed, changed or cancelled (a note is required) |
 | `POST /billing/subscriptions/:id/usage {readingDate, used, limit?, estimatedCost?}` | `subscriptions.manage` | Typed in; a cost on it is an estimate |
-| `PUT /billing/subscriptions/:id/costs/:month {amount, currency?, estimated, billId?, reference?}` | `subscriptions.manage` | Actual only with a bill or provider reference. PKR only (`currency` may be left out; USD is a 400) |
+| `PUT /billing/subscriptions/:id/costs/:month {amount, currency?, estimated, billId?, reference?}` | `subscriptions.cost` (the Director and the Finance duty) | Estimated or actual; the bill and the provider reference are optional. PKR only (`currency` may be left out; USD is a 400) |
 | `GET/PUT /settings/modules/billing` | view `billing.view`, change `settings.manage` (step-up) | Company details, customer emails, reminder days, default terms and income account |
 
 ## Module 14, part 1: conversations and messages

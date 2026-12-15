@@ -372,7 +372,7 @@ export const usageReadingSchema = z
   })
   .strict();
 
-/** PUT /billing/subscriptions/:id/costs/:month. Estimated unless backed by a Module 9 bill or the provider's invoice reference. */
+/** PUT /billing/subscriptions/:id/costs/:month. Estimated or actual; the bill and the provider's invoice reference are optional. */
 export const subscriptionCostSchema = z
   .object({
     amount: moneySchema,
@@ -382,8 +382,7 @@ export const subscriptionCostSchema = z
     reference: optionalText(120),
     note: optionalText(500),
   })
-  .strict()
-  .refine((v) => v.estimated || !!v.billId || !!v.reference, { message: 'An actual cost needs the bill or the provider invoice reference; otherwise mark it estimated', path: ['estimated'] });
+  .strict();
 
 export const costMonthParamSchema = z.object({ month: monthSchema });
 

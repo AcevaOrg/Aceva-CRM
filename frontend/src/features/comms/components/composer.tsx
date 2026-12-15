@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { toast } from "sonner";
-import { Loader2, Paperclip, SendHorizontal, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { Loader2, Paperclip, SendHorizontal, ShieldAlert, ShieldCheck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, Kbd } from "@/components/ui/misc";
 import { Tip } from "@/components/ui/overlays";
@@ -61,10 +61,14 @@ export function Composer({
   const ref = React.useRef<HTMLTextAreaElement>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
-  const candidates = React.useMemo(() => {
+  // People in the conversation whose name matches, and "@all" (everyone but me) when there are more than two members.
+  const candidates = React.useMemo((): Array<{ empId: string | null; name: string; avatarHue?: number }> => {
     if (!mention) return [];
     const q = mention.query.toLowerCase();
-    return lookup.employees.filter((e) => memberEmpIds.includes(e.empId) && e.status !== "left" && e.name.toLowerCase().split(" ").some((p) => p.startsWith(q))).slice(0, 6);
+    const people = lookup.employees.filter((e) => memberEmpIds.includes(e.empId) && e.status !== "left" && e.name.toLowerCase().split(" ").some((p) => p.startsWith(q))).slice(0, 6);
+    const all = memberEmpIds.length > 2 && "all".startsWith(q) ? [{ empId: null, name: "all" }] : [];
+    // Everyone comes last, so Enter after "@al" still picks a person, not the whole conversation.
+    return [...people.map((e) => ({ empId: e.empId, name: e.name, avatarHue: e.avatarHue })), ...all];
   }, [mention, lookup.employees, memberEmpIds]);
 
   // Auto-grow the textarea up to 8 lines.
@@ -83,7 +87,7 @@ export function Composer({
   const pick = (name: string) => {
     const el = ref.current;
     const caret = el?.selectionStart ?? text.length;
-    const before = text.slice(0, caret).replace(/@([A-Za-z]*)$/, `@${name.split(" ")[0]} `);
+    const before = text.slice(0, caret).replace(/@([A-Za-z]*)$/, () => `@${name} `);
     const next = before + text.slice(caret);
     setText(next);
     setMention(null);
@@ -203,7 +207,7 @@ export function Composer({
       {mention && candidates.length > 0 && (
         <ul role="listbox" aria-label="Mention someone" className="absolute bottom-full left-3 z-20 mb-2 w-64 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-float">
           {candidates.map((e, i) => (
-            <li key={e.empId}>
+            <li key={e.empId ?? "all"}>
               <button
                 type="button"
                 role="option"
@@ -214,9 +218,21 @@ export function Composer({
                 }}
                 className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px]", i === mention.index && "bg-muted")}
               >
-                <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={22} />
-                <span className="flex-1 truncate">{e.name}</span>
-                <span className="font-mono text-[11px] text-muted-foreground">{e.empId}</span>
+                {e.empId ? (
+                  <>
+                    <Avatar name={e.name} empId={e.empId} hue={e.avatarHue} size={22} />
+                    <span className="flex-1 truncate">{e.name}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground">{e.empId}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="grid size-[22px] shrink-0 place-content-center rounded-full bg-primary/12 text-primary">
+                      <Users className="size-3.5" />
+                    </span>
+                    <span className="flex-1 truncate">Everyone</span>
+                    <span className="font-mono text-[11px] text-muted-foreground">@all</span>
+                  </>
+                )}
               </button>
             </li>
           ))}

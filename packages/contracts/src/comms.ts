@@ -41,6 +41,14 @@ export function mentionedEmpIds(body: string): string[] {
   return [...seen];
 }
 
+/** "@all" (any case, as a word of its own) mentions every member of the conversation except the author. */
+export const MENTION_ALL_PATTERN = /(^|[^\w@.-])@all(?![\w-])/i;
+
+/** Whether a message text mentions everyone ("@all"). An e-mail address such as "x@all.com" does not count. */
+export function mentionsAll(body: string): boolean {
+  return MENTION_ALL_PATTERN.test(body);
+}
+
 // Control characters other than tab and new line are refused (they have no place in plain text).
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;

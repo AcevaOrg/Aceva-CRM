@@ -39,6 +39,7 @@ function requireView(p: Permission, what = "Page") {
 const MANAGE_MESSAGE: Partial<Record<Permission, string>> = {
   "billing.manage": "Only the finance person creates invoices and records payments.",
   "subscriptions.manage": "Only the Director changes subscriptions and renewal decisions.",
+  "subscriptions.cost": "Only the Director and the finance person record subscription costs.",
 };
 function requireManage(p: Permission) {
   if (!getViewer().can(p)) throw new ApiError("forbidden", MANAGE_MESSAGE[p] ?? "You can view this, but not change it.", 403);
@@ -332,7 +333,7 @@ const mockBillingApi = {
   /** PUT /billing/subscriptions/:id/costs/:month */
   setSubscriptionCost: (id: string, input: SubscriptionCostInput) =>
     mock(() => {
-      requireManage("subscriptions.manage");
+      requireManage("subscriptions.cost");
       const s = subscriptionsTable().find((x) => x.id === id);
       if (!s) notFound("Subscription");
       const rest = (s.costs ?? []).filter((c) => c.month !== input.month);

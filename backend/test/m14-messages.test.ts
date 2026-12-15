@@ -377,6 +377,17 @@ describe('8. replies, reactions, mentions, pins and saved messages enforce membe
     await as(DEV2).get(conv(group)).expect(404);
     expect((await prisma.outboxEvent.findMany({ where: { type: 'comms.member.removed' } })).map((e) => e.payload)).toContainEqual({ conversationId: group, empId: DEV2, byEmpId: DEV2, reason: 'left' });
   });
+
+  it('"@all" mentions every current member except the author, once each; an e-mail address does not count', async () => {
+    nextMinute();
+    const g = (await create(DEV1, { kind: 'group', name: 'All hands', memberEmpIds: [DEV2, DEV3] })).id;
+    const m = await send(DEV1, g, '@all the build is green');
+    expect(m.mentions).toEqual([DEV2, DEV3]);
+    const events = (await prisma.outboxEvent.findMany({ where: { type: 'comms.mention' } })).filter((e) => (e.payload as { messageId: string }).messageId === m.id);
+    expect(events.map((e) => (e.payload as { mentionedEmpId: string }).mentionedEmpId).sort()).toEqual([DEV2, DEV3]);
+    expect((await send(DEV1, g, 'Write to ops@all.example')).mentions).toEqual([]);
+    expect((await send(DEV2, g, `@All and @${DEV3} again`)).mentions).toEqual([DEV1, DEV3]);
+  });
 });
 
 describe('9. editing is limited to the author and to 24 hours', () => {

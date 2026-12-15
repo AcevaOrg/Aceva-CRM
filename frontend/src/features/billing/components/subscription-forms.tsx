@@ -291,14 +291,14 @@ export function UsageReadingDialog({ sub, onClose }: { sub: Subscription; onClos
   );
 }
 
-/** What a service cost in one month. "Estimated" unless the amount comes from the provider's own invoice (plan section 18). */
+/** What a service cost in one month, "Estimated" or actual. The provider's invoice reference is optional. */
 export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose: () => void }) {
   const save = useSetSubscriptionCost();
   const [month, setMonth] = React.useState(pkCalendarDay().slice(0, 7)); // a billing month is a calendar month
   const [amount, setAmount] = React.useState(Number(sub.cost.amount).toFixed(2));
   const [estimated, setEstimated] = React.useState(true);
   const [reference, setReference] = React.useState("");
-  const ok = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && /^\d+(\.\d{1,2})?$/.test(amount) && (estimated || reference.trim().length > 0);
+  const ok = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && /^\d+(\.\d{1,2})?$/.test(amount);
   const run = async () => {
     try {
       await save.mutateAsync({ id: sub.id, input: { month, amount, currency: sub.cost.currency, estimated, reference: reference.trim() || undefined } });
@@ -327,11 +327,9 @@ export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose:
           <label className="flex items-center gap-2.5 text-[13px]">
             <Checkbox checked={estimated} onCheckedChange={(c) => setEstimated(!!c)} /> Estimated (the provider gives no exact figure)
           </label>
-          {!estimated && (
-            <Field label="Provider invoice reference" htmlFor="cr-ref" required hint="An actual cost needs the provider's invoice number.">
-              <Input id="cr-ref" placeholder="For example: INV-20481" value={reference} onChange={(e) => setReference(e.target.value)} />
-            </Field>
-          )}
+          <Field label="Provider invoice reference (optional)" htmlFor="cr-ref" hint="The provider's invoice number, if you have it.">
+            <Input id="cr-ref" placeholder="For example: INV-20481" value={reference} onChange={(e) => setReference(e.target.value)} />
+          </Field>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

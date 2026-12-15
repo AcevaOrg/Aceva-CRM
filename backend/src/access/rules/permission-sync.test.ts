@@ -129,6 +129,9 @@ const HELD_BY: Record<string, Persona[]> = {
   'settings.view': ['owner', 'director', 'cto'],
   'settings.manage': ['director'],
   'performance.weights': ['director'],
+  // Subscriptions: only the Director adds and changes them; the Director and the Finance duty record a month's cost.
+  'subscriptions.manage': ['director'],
+  'subscriptions.cost': ['director', 'finance'],
 };
 
 describe.each([
