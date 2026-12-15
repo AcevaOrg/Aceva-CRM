@@ -8,7 +8,7 @@ import { useUi } from "@/lib/ui-store";
 import { CheckInPill, NotificationsPopover, SessionRing, UserMenu } from "./topbar-widgets";
 import { ZONE_COLOR } from "./page-header";
 
-export function Topbar({ session }: { session: { secondsLeft: number; limitMin: number; isIdle: boolean } }) {
+export function Topbar({ secondsLeft, limitMin, isIdle }: { secondsLeft: number; limitMin: number; isIdle: boolean }) {
   const pathname = usePathname();
   const nav = matchNav(pathname);
   const setPalette = useUi((s) => s.setPalette);
@@ -47,7 +47,7 @@ export function Topbar({ session }: { session: { secondsLeft: number; limitMin: 
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <CheckInPill />
-        <SessionRing {...session} />
+        <SessionRing secondsLeft={secondsLeft} limitMin={limitMin} isIdle={isIdle} />
         <NotificationsPopover />
         <UserMenu />
       </div>

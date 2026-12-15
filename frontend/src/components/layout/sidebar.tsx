@@ -1,4 +1,5 @@
 "use client";
+import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PanelLeft } from "lucide-react";
@@ -23,7 +24,8 @@ function isActive(pathname: string, href: string) {
   return matchNav(pathname)?.href === href;
 }
 
-function NavLink({ item, full, badge, onNavigate }: { item: NavItem; full: boolean; badge?: number; onNavigate?: () => void }) {
+/** Drawn again only when the address changes (the active link) or its own number changes, not each time the side bar is. */
+const NavLink = React.memo(function NavLink({ item, full, badge, onNavigate }: { item: NavItem; full: boolean; badge?: number; onNavigate?: () => void }) {
   const pathname = usePathname();
   const active = isActive(pathname, item.href);
   const Icon = item.icon;
@@ -54,7 +56,7 @@ function NavLink({ item, full, badge, onNavigate }: { item: NavItem; full: boole
     </Link>
   );
   return full ? link : <Tip content={item.label} side="right">{link}</Tip>;
-}
+});
 
 function SidebarBody({ full, onNavigate }: { full: boolean; onNavigate?: () => void }) {
   const viewer = useViewer();

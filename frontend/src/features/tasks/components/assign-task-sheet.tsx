@@ -15,14 +15,17 @@ import { WorkloadBar } from "@/components/shared/metrics";
 import { EmployeeSelect } from "@/components/shared/pickers";
 import { ListSkeleton } from "@/components/shared/states";
 import { useLookup } from "@/hooks/use-directory";
+import { useAutoSaveDraft, useDraft } from "@/hooks/use-form-draft";
 import { ApiError } from "@/lib/api/mock";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
-import { companyTodayDate, formatWeekdayLong } from "@/lib/dates";
+import { companyTodayDate, formatDateTime, formatTime, formatWeekdayLong, isSameCompanyDay } from "@/lib/dates";
+import { readDraft } from "@/lib/drafts";
 import { cn } from "@/lib/utils";
 import { confirmationWarnings } from "../api";
 import { useCreateTask, useHolidays, useProjects, useSizeRules, useSizeRulesState, useWorkload } from "../hooks";
 import { deadlineHints, sizeRule, suggestedDeadline, TASK_DATE_INPUT_MAX, TASK_DATE_INPUT_MIN, TASK_DATETIME_INPUT_MAX, TASK_DATETIME_INPUT_MIN, type Hint } from "../logic";
+import { restoreTaskDraft, TASK_DRAFT_CONTENT, taskDraftKey } from "../draft";
 import type { Priority, TaskSize } from "../types";
 import { ConfirmWarningsDialog, SizePicker } from "./task-bits";
 
@@ -32,18 +35,20 @@ export const toLocalInput = (d: Date) => `${toDateInput(d)}T${pad(d.getHours())}
 
 const schema = z.object({
   title: z.string().trim().min(4, "Give the task a clear title (4+ characters)."),
-  description: z.string().trim().optional(),
+  description: z.string().trim(),
   assignee: z.string().min(1, "Choose who will do this."),
-  projectId: z.string().optional(),
+  projectId: z.string(),
   priority: z.enum(["low", "medium", "high", "urgent"]),
   size: z.enum(["XS", "S", "M", "L", "XL"]),
   estimatedHours: z.number({ error: "Enter the estimated hours." }).min(0.5, "At least 0.5 h").max(200),
   startDate: z.string().min(1, "Choose a start date."),
   deadline: z.string().min(1, "A deadline is required."),
-  checklist: z.string().optional(),
+  /** The person picked the deadline themselves, so choosing another size or start date does not move it. */
+  deadlineTouched: z.boolean(),
+  checklist: z.string(),
   repeat: z.enum(["none", "week", "month"]),
   repeatOn: z.number().min(1).max(28),
-  repeatUntil: z.string().optional(),
+  repeatUntil: z.string(),
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -90,6 +95,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
       estimatedHours: sizeRule("M", rules).hours,
       startDate: toDateInput(start),
       deadline: toLocalInput(suggestedDeadline(start, "M", holidayDates, rules)),
+      deadlineTouched: false,
       checklist: "",
       repeat: "none",
       repeatOn: 1,
@@ -97,13 +103,48 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
     };
   }, [presetAssignee, holidayDates, rules]);
 
+  // The empty form, as it would start today.
   const [initialValues] = React.useState(defaults);
-  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: initialValues });
+  // An unfinished task of this person from earlier: the screen was left, the sheet closed by a slip, the page reloaded.
+  const empId = viewer?.employee.empId ?? null;
+  const draftKey = empId ? taskDraftKey(empId) : null;
+  const [restored] = React.useState(() => {
+    const saved = draftKey ? readDraft<Partial<FormValues>>(draftKey) : null;
+    if (!saved) return null;
+    const start = companyTodayDate();
+    const values = restoreTaskDraft(initialValues, saved.values, {
+      below,
+      today: toDateInput(start),
+      nowLocal: toLocalInput(new Date()),
+      suggest: (s) => (sizeRule(s as TaskSize, rules).days !== null ? toLocalInput(suggestedDeadline(start, s as TaskSize, holidayDates, rules)) : null),
+    });
+    // Coming from a person's profile ("Assign task" there): that person, whatever the draft had.
+    if (presetAssignee) values.assignee = presetAssignee;
+    return { values, savedLabel: isSameCompanyDay(saved.savedAt, Date.now()) ? formatTime(saved.savedAt) : formatDateTime(saved.savedAt) };
+  });
+  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: restored?.values ?? initialValues });
   const { register, control, handleSubmit, setValue, formState } = form;
 
+  const autosave = useAutoSaveDraft({
+    draftKey,
+    form,
+    baseline: initialValues,
+    contentKeys: TASK_DRAFT_CONTENT,
+    onKept: () => toast("Draft saved", { description: "Open Assign task to carry on where you stopped." }),
+  });
+  const draft = useDraft<FormValues>(draftKey);
+  const [bannerOpen, setBannerOpen] = React.useState(!!restored);
+  const startOver = () => {
+    autosave.discard();
+    form.reset(initialValues);
+    setBannerOpen(false);
+  };
 
-  const [size, startDate, deadline, assignee, estimatedHours, repeat] = useWatch({ control, name: ["size", "startDate", "deadline", "assignee", "estimatedHours", "repeat"] });
-  const [deadlineTouched, setDeadlineTouched] = React.useState(false);
+  const [size, startDate, deadline, assignee, estimatedHours, repeat, deadlineTouched] = useWatch({
+    control,
+    name: ["size", "startDate", "deadline", "assignee", "estimatedHours", "repeat", "deadlineTouched"],
+  });
+  const setDeadlineTouched = (v: boolean) => setValue("deadlineTouched", v);
 
   // Size → hours and suggested deadline (unless the manager edited the deadline).
   const applySize = (s: TaskSize) => {
@@ -126,7 +167,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
     try {
       await create.mutateAsync({
         title: v.title,
-        description: v.description ?? "",
+        description: v.description,
         assignee: v.assignee,
         projectId: v.projectId || undefined,
         priority: v.priority as Priority,
@@ -134,7 +175,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
         estimatedHours: v.estimatedHours,
         startDate: new Date(v.startDate).toISOString(),
         deadline: new Date(v.deadline).toISOString(),
-        checklist: (v.checklist ?? "").split("\n").map((s) => s.trim()).filter(Boolean),
+        checklist: v.checklist.split("\n").map((s) => s.trim()).filter(Boolean),
         repeat: v.repeat === "none" ? undefined : { every: v.repeat, on: v.repeatOn, ...(v.repeatUntil ? { until: v.repeatUntil } : {}) },
         confirmWarnings: confirmWarnings || undefined,
       });
@@ -144,6 +185,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
       else toast.error(err instanceof ApiError ? err.message : "Couldn't assign the task.");
       return;
     }
+    autosave.finish();
     setConfirm(null);
     toast.success("Task assigned", { description: `${lookup.employee(v.assignee)?.name} will be notified.` });
     onClose();
@@ -162,11 +204,21 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
         </SheetHeader>
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
           <SheetBody className="grid content-start gap-5">
+            {restored && bannerOpen && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[12.5px]">
+                <p className="flex items-center gap-1.5">
+                  <Info className="size-3.5 shrink-0 text-info" /> Carrying on with the task you were writing (saved {restored.savedLabel}).
+                </p>
+                <button type="button" className="font-medium text-primary hover:underline" onClick={startOver}>
+                  Start over
+                </button>
+              </div>
+            )}
             <Field label="Title" htmlFor="t-title" required error={formState.errors.title?.message}>
               <Input id="t-title" autoFocus placeholder="What must be done" {...register("title")} aria-invalid={!!formState.errors.title} />
             </Field>
-            <Field label="Description" htmlFor="t-desc">
-              <Textarea id="t-desc" rows={3} placeholder="Details, links, what 'done' looks like" {...register("description")} />
+            <Field label="Task work" htmlFor="t-desc" hint="What has to be done, with any links, and what “done” looks like.">
+              <Textarea id="t-desc" rows={3} placeholder="Describe the work: the steps, the links, what 'done' looks like" {...register("description")} />
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -323,8 +375,16 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
             )}
           </SheetBody>
           <SheetFooter>
+            {draft && (
+              <p className="mr-auto text-[12px] text-muted-foreground">
+                Draft saved on this computer ·{" "}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={startOver}>
+                  Discard
+                </button>
+              </p>
+            )}
             <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
+              Close
             </Button>
             <Button type="submit" loading={create.isPending && !confirm} disabled={blocking}>
               Assign task

@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { setCsrf } from "@/lib/api/csrf";
 import { isoDay } from "@/lib/dates";
+import { clearAllDrafts } from "@/lib/drafts";
 
 export type SessionStage = "signed_out" | "needs_2fa" | "needs_2fa_setup" | "needs_first_login" | "signed_in";
 
@@ -135,6 +136,8 @@ export const useSession = create<SessionState>()(
       },
       signOut: () => {
         endServerSession({});
+        // Pressing Sign out leaves nothing of theirs on this computer. (A timed-out session keeps an unfinished form.)
+        clearAllDrafts();
         set({ empId: null, liveMe: null, stage: "signed_out", signedInAt: null });
       },
       signOutIdle: (financeScreen) => {

@@ -41,6 +41,17 @@ const SHORTCUTS: [string[], string][] = [
   [["Esc"], "Close any dialog or sheet"],
 ];
 
+/**
+ * The frame does not depend on the page. AppShell is drawn again whenever the page's address changes (a view switch, a
+ * filter) or the idle countdown moves; without memo every link of both side bars (about 100) was drawn again each time.
+ */
+const FrameSidebar = React.memo(Sidebar);
+const FrameMobileSidebar = React.memo(MobileSidebar);
+const FrameTopbar = React.memo(Topbar);
+const FrameCompanionPrompt = React.memo(CompanionPrompt);
+const FrameCommandPalette = React.memo(CommandPalette);
+const FrameNotificationPopups = React.memo(NotificationPopups);
+
 function ShortcutsDialog() {
   const open = useUi((s) => s.shortcutsOpen);
   const setOpen = useUi((s) => s.setShortcuts);
@@ -184,18 +195,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-card focus:px-3 focus:py-2 focus:shadow-float">
         Skip to content
       </a>
-      <Sidebar />
-      <MobileSidebar />
+      <FrameSidebar />
+      <FrameMobileSidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar session={timers} />
-        <CompanionPrompt />
+        <FrameTopbar secondsLeft={timers.secondsLeft} limitMin={timers.limitMin} isIdle={timers.isIdle} />
+        <FrameCompanionPrompt />
         <main id="main" className="flex-1 px-4 pb-16 sm:px-6 lg:px-8">
           <React.Suspense fallback={null}>{children}</React.Suspense>
         </main>
       </div>
-      <CommandPalette />
+      <FrameCommandPalette />
       <DialogsHost />
-      <NotificationPopups />
+      <FrameNotificationPopups />
       <ShortcutsDialog />
       {timers.warn && <IdleDialog secondsLeft={timers.secondsLeft} onStay={timers.stay} />}
     </div>
