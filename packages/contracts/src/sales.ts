@@ -47,9 +47,14 @@ export function websiteDomain(website: string): string | null {
 
 // ------------------------------------------------------------------------------------------------------------ values
 
-export const SALES_LEAD_SOURCES = ['apollo', 'fiverr', 'linkedin', 'referral', 'website', 'field', 'walk_in'] as const;
+/** hubspot: brought in by the HubSpot sync (Module 16) only. A person cannot add, import or change a lead to it. */
+export const SALES_LEAD_SOURCES = ['apollo', 'fiverr', 'linkedin', 'referral', 'website', 'field', 'walk_in', 'hubspot'] as const;
 export const salesLeadSourceSchema = z.enum(SALES_LEAD_SOURCES);
 export type SalesLeadSource = z.infer<typeof salesLeadSourceSchema>;
+/** The sources a person can give a lead (adding, changing or importing): every source except the HubSpot sync's own. */
+export const SALES_LEAD_PICKABLE_SOURCES = ['apollo', 'fiverr', 'linkedin', 'referral', 'website', 'field', 'walk_in'] as const satisfies readonly SalesLeadSource[];
+export const salesLeadPickableSourceSchema = z.enum(SALES_LEAD_PICKABLE_SOURCES);
+export type SalesLeadPickableSource = z.infer<typeof salesLeadPickableSourceSchema>;
 
 /**
  * A lead's MillionVerifier result, kept as the tool gave it. MillionVerifier's own grouping: valid is "good"; invalid and
@@ -153,13 +158,27 @@ const leadFields = {
 export const createSalesLeadSchema = z
   .object({
     ...leadFields,
-    source: salesLeadSourceSchema,
+    source: salesLeadPickableSourceSchema,
     companyId: z.uuid().optional(),
     company: salesCompanyInputSchema.optional(),
     ownerEmpId: empIdSchema.optional(),
   })
   .refine((v) => !(v.companyId && v.company), { message: 'Choose an existing company or describe a new one, not both', path: ['company'] });
 export type CreateSalesLeadRequest = z.input<typeof createSalesLeadSchema>;
+/**
+ * Module 16 only, never accepted from a request: a lead a tool sync brings in (Apollo or HubSpot). The same rules as
+ * createSalesLeadSchema, with the tool's own source.
+ */
+export const toolSalesLeadSchema = z
+  .object({
+    ...leadFields,
+    source: z.enum(['apollo', 'hubspot']),
+    companyId: z.uuid().optional(),
+    company: salesCompanyInputSchema.optional(),
+    ownerEmpId: empIdSchema.optional(),
+  })
+  .refine((v) => !(v.companyId && v.company), { message: 'Choose an existing company or describe a new one, not both', path: ['company'] });
+export type ToolSalesLeadData = z.output<typeof toolSalesLeadSchema>;
 /** The request after validation (what the server works with). */
 export type CreateSalesLeadData = z.output<typeof createSalesLeadSchema>;
 
@@ -174,7 +193,7 @@ export const updateSalesLeadSchema = z
     country: leadFields.country,
     industry: leadFields.industry,
     notes: leadFields.notes,
-    source: salesLeadSourceSchema.optional(),
+    source: salesLeadPickableSourceSchema.optional(),
     /** null removes the company from the lead. */
     companyId: z.uuid().nullable().optional(),
     company: salesCompanyInputSchema.optional(),
@@ -544,7 +563,7 @@ export const SALES_ACTIVITY_KINDS = [...SALES_MANUAL_ACTIVITY_KINDS, 'follow_up'
 export type SalesActivityKind = (typeof SALES_ACTIVITY_KINDS)[number];
 
 /** Where an activity came from: typed in by hand, or (Module 16, later) a connected tool. Shown on every entry. */
-export const SALES_ACTIVITY_SOURCES = ['manual', 'apollo', 'millionverifier', 'mailbox'] as const;
+export const SALES_ACTIVITY_SOURCES = ['manual', 'apollo', 'millionverifier', 'mailbox', 'hubspot'] as const;
 export type SalesActivitySource = (typeof SALES_ACTIVITY_SOURCES)[number];
 
 /** A logged contact moves an open deal FORWARD to this stage (plan section 20, "The deal moves here when"). */
@@ -735,7 +754,7 @@ export const SALES_IMPORT_PREVIEW_MINUTES = 30;
 /** POST /sales/leads/import/preview: multipart, the CSV `file` plus these fields. */
 export const salesImportPreviewSchema = z.object({
   /** The source of the whole file; a valid `source` on a row overrides it. */
-  source: salesLeadSourceSchema,
+  source: salesLeadPickableSourceSchema,
   /** Only the sales manager may import leads for someone in their team; everyone else owns what they import. */
   ownerEmpId: empIdSchema.optional(),
 });
