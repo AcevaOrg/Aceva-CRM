@@ -32,6 +32,14 @@ export function usesFinanceIdleLimit(pathname: string, home: { financeCardsLive:
 
 const IDLE_AFTER_MS = 5 * 60_000;
 
+/**
+ * The countdown as the screen needs it: to the whole minute while more than 2 minutes are left (the ring and its tip show
+ * minutes), to the second in the last 2 minutes (the ring turns red, then the "Still there?" box counts down).
+ */
+export function coarseSeconds(secondsLeft: number): number {
+  return secondsLeft > 120 ? Math.ceil(secondsLeft / 60) * 60 : secondsLeft;
+}
+
 export function useSessionTimers() {
   const pathname = usePathname();
   const empId = useSession((s) => s.empId);
@@ -45,7 +53,10 @@ export function useSessionTimers() {
 
   const compute = useCallback(() => {
     const idleMs = Date.now() - lastInput.current;
-    setState({ secondsLeft: Math.max(0, Math.round((limitMin * 60_000 - idleMs) / 1000)), isIdle: idleMs > IDLE_AFTER_MS });
+    const secondsLeft = coarseSeconds(Math.max(0, Math.round((limitMin * 60_000 - idleMs) / 1000)));
+    const isIdle = idleMs > IDLE_AFTER_MS;
+    // Nothing on screen changes between two readings of the same minute: keep the old state so the whole frame is not drawn again.
+    setState((prev) => (prev.secondsLeft === secondsLeft && prev.isIdle === isIdle ? prev : { secondsLeft, isIdle }));
   }, [limitMin]);
 
   // Input listeners.

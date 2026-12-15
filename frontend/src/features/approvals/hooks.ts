@@ -33,7 +33,8 @@ export function useApprovalsCount() {
     const timer = setTimeout(() => setReady(true), BADGE_DELAY_MS);
     return () => clearTimeout(timer);
   }, []);
-  const query = useQuery({ queryKey: approvalKeys.list(empId), queryFn: approvalsApi.list, enabled: !!empId && ready });
+  // Only the number matters here: a refetch that finds the same list must not draw the whole side bar again.
+  const query = useQuery({ queryKey: approvalKeys.list(empId), queryFn: approvalsApi.list, enabled: !!empId && ready, notifyOnChangeProps: ["data"] });
   return query.data?.items.length ?? 0;
 }
 
