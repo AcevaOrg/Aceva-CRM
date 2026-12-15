@@ -13,7 +13,7 @@ import { NotificationService } from '../notifications/notification.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SALES_MANAGE, SalesAccessService } from './sales-access.service';
 import { lockSalesDay, logCounts } from './sales-daily-log.service';
-import { SalesMetricsService } from './sales-metrics.service';
+import { SALES_REPORT_READERS_SHOWN, SalesMetricsService } from './sales-metrics.service';
 import { SalesTargetsService } from './sales-targets.service';
 import { person } from './sales-views';
 
@@ -63,8 +63,9 @@ export class SalesDailyReportService implements OnModuleInit {
   ) {
     this.jobs.register(SALES_DAILY_REPORT_JOB, async (payload) => {
       const day = String(payload.day);
-      await this.runNight(day);
+      // The next night is armed first, so a night that fails (and is retried, or given up) never stops the nights after it.
       await this.scheduleFor(addDays(day, 1));
+      await this.runNight(day);
     });
   }
 
@@ -102,7 +103,7 @@ export class SalesDailyReportService implements OnModuleInit {
 
   /** Builds the missing reports of one day. Returns how many were built now. */
   async buildDay(day: string, job: string): Promise<number> {
-    const people = await this.metrics.salespeople();
+    const people = await this.metrics.reportStaff();
     let made = 0;
     for (const p of people) {
       const created = await this.prisma.$transaction((tx) => this.buildOne(tx, p.id, day, job)).catch((error) => {
@@ -150,7 +151,7 @@ export class SalesDailyReportService implements OnModuleInit {
         OR EXISTS (SELECT 1 FROM employee_duties ed JOIN duty_permissions dp ON dp.duty_id = ed.duty_id JOIN permissions p ON p.id = dp.permission_id
                    WHERE ed.employee_id = e.id AND ed.ended_at IS NULL AND p.key = ${SALES_MANAGE}))`;
     for (const m of managers) {
-      const reports = await this.prisma.salesDailyReport.findMany({ where: { day: dbDate(day), employee: this.scope.employeeWhere(m.id, 'below') }, select: { met: true } });
+      const reports = await this.prisma.salesDailyReport.findMany({ where: { day: dbDate(day), employee: { AND: [this.scope.employeeWhere(m.id, 'below'), SALES_REPORT_READERS_SHOWN] } }, select: { met: true } });
       if (!reports.length) continue;
       const judged = reports.filter((r) => r.met !== null);
       const met = judged.filter((r) => r.met).length;
@@ -172,7 +173,7 @@ export class SalesDailyReportService implements OnModuleInit {
   /** GET /sales/reports/daily?day: the reports of a day for the people the caller sees (themselves for a salesperson). */
   async reports(actor: Actor, day: string): Promise<SalesDailyReportView[]> {
     const a = await this.access.of(actor);
-    const rows = await this.prisma.salesDailyReport.findMany({ where: { day: dbDate(day), employee: this.targets.peopleScope(a) }, include: reportInclude, orderBy: { employee: { empId: 'asc' } } });
+    const rows = await this.prisma.salesDailyReport.findMany({ where: { day: dbDate(day), employee: { AND: [this.targets.peopleScope(a), SALES_REPORT_READERS_SHOWN] } }, include: reportInclude, orderBy: { employee: { empId: 'asc' } } });
     const proofs = await this.prisma.salesProofRequest.findMany({ where: { day: dbDate(day), employeeId: { in: rows.map((r) => r.employeeId) } }, orderBy: { requestedAt: 'desc' }, select: { id: true, employeeId: true, status: true } });
     return rows.map((r) => reportView(r, proofs.find((p) => p.employeeId === r.employeeId) ?? null));
   }
@@ -180,7 +181,7 @@ export class SalesDailyReportService implements OnModuleInit {
   /** GET /sales/reports/daily/dates: the days that have reports the caller may see, newest first (up to 60). */
   async dates(actor: Actor): Promise<string[]> {
     const a = await this.access.of(actor);
-    const rows = await this.prisma.salesDailyReport.findMany({ where: { employee: this.targets.peopleScope(a) }, distinct: ['day'], orderBy: { day: 'desc' }, take: 60, select: { day: true } });
+    const rows = await this.prisma.salesDailyReport.findMany({ where: { employee: { AND: [this.targets.peopleScope(a), SALES_REPORT_READERS_SHOWN] } }, distinct: ['day'], orderBy: { day: 'desc' }, take: 60, select: { day: true } });
     return rows.map((r) => dayOf(r.day));
   }
 }

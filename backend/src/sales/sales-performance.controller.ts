@@ -59,6 +59,13 @@ export class SalesTargetsController {
     return this.targets.list(actor, q.month);
   }
 
+  @Get('people')
+  @RequirePermission(SALES_OWN)
+  @ApiOperation({ summary: "The salespeople whose sales day the caller may open: own, or the team's (sales manager); not the Owner or the Director" })
+  people(@CurrentActor() actor: Actor) {
+    return this.targets.people(actor);
+  }
+
   @Put('daily')
   @RequirePermission(SALES_OWN)
   @ApiOperation({ summary: "The sales manager sets a team member's daily targets from a day (today or later); null clears one" })

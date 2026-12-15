@@ -67,7 +67,7 @@ export class SalesDashboardService {
       const key = `${h.fromStage}>${h.toStage}`;
       moveCounts.set(key, (moveCounts.get(key) ?? 0) + 1);
     }
-    const people = await this.metrics.salespeople(this.prisma, this.targets.peopleScope(a));
+    const people = await this.metrics.reportStaff(this.prisma, this.targets.peopleScope(a));
     return {
       month: m,
       pipeline: SALES_OPEN_STAGES.map((stage) => {

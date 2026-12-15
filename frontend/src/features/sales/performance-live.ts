@@ -18,6 +18,7 @@ import type {
   SalesLogField,
   SalesMetricResult,
   SalesPersonProgressView,
+  SalesPersonRef,
   SalesProofRequestView,
   SalesProofStatus,
   SalesTargetsRowView,
@@ -29,6 +30,8 @@ import { http } from "@/lib/api/http";
 
 export const performanceApi = {
   targets: (month?: string) => http.get<SalesTargetsRowView[]>("/sales/targets", month ? { month } : undefined),
+  /** The salespeople whose sales day the viewer may open (never the Owner or the Director). */
+  people: () => http.get<SalesPersonRef[]>("/sales/targets/people"),
   setDaily: (body: SetSalesDailyTargetsRequest) => http.put<SalesTargetsRowView>("/sales/targets/daily", body),
   setMonthly: (body: SetSalesMonthlyTargetsRequest) => http.put<SalesTargetsRowView>("/sales/targets/monthly", body),
   log: async (day: string, empId?: string) => (await http.get<{ log: SalesDailyLogView | null }>(`/sales/daily-logs/${day}`, empId ? { empId } : undefined)).log,

@@ -214,7 +214,7 @@ export function LiveDailyReport({ canAskProof, myEmpId }: { canAskProof: boolean
 
   if (dates.isPending) return <Skeleton className="h-48 rounded-xl" />;
   if (dates.isError) return <ErrorState error={dates.error} onRetry={() => dates.refetch()} />;
-  if (!dates.data.length) return <EmptyState title="No daily report yet" description="Reports are built every night at 12:30 AM for each working day." />;
+  if (!dates.data.length) return <EmptyState title="No daily report yet" description="Reports are built every night at 2:30 AM for each working day." />;
   const proofOf = (r: SalesDailyReportView) => (r.proof ? proofs.data?.find((p) => p.id === r.proof!.id) : undefined);
 
   return (
@@ -227,7 +227,7 @@ export function LiveDailyReport({ canAskProof, myEmpId }: { canAskProof: boolean
             </option>
           ))}
         </NativeSelect>
-        <p className="text-[12.5px] text-muted-foreground">Built at 12:30 AM and kept as it was: later changes do not alter it. {NOT_MEASURED}: emails checked.</p>
+        <p className="text-[12.5px] text-muted-foreground">Built at 2:30 AM and kept as it was: later changes do not alter it. {NOT_MEASURED}: emails checked.</p>
       </div>
       {reports.isError ? (
         <ErrorState error={reports.error} onRetry={() => reports.refetch()} />

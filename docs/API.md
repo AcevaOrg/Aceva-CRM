@@ -1330,6 +1330,7 @@ Plan section 20 ("Daily targets", "Manual daily log", "Daily sales report", "Sal
 
 | Route | Who | What |
 |---|---|---|
+| `GET /sales/targets/people` | own; the team for `sales.team` / `sales.all` | The salespeople whose "My sales day" the caller may open (Sales department, never the Owner or the Director) |
 | `GET /sales/targets?month` | own; the team for `sales.team` / `sales.all` | Daily targets in force today (`daily`), a change set for a later day (`dailyNext`), the month's targets (`monthly`), `canEdit` |
 | `PUT /sales/targets/daily {empId, effectiveFrom, leadsAdded?, emailsChecked?, emailsSent?, followUpsDone?}` | the sales manager (`sales.targets`), for someone in their reporting line who holds `sales.own`, never themselves | A new version from `effectiveFrom` (today or later; 400 `target_in_past`). Whole numbers 0 to 10,000; null clears one; a field left out keeps its value. 403 `own_targets`, 400 `not_sales` |
 | `PUT /sales/targets/monthly {empId, month, meetingsBooked?, proposalsSent?, wonValue?: {amount, currency}}` | as above | A new version for a month (this month or later). The deals-won target is an amount in PKR (`currency` may be left out; USD is a 400) |

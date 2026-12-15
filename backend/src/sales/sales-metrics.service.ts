@@ -25,6 +25,20 @@ type MonthlyTargetRow = Prisma.SalesMonthlyTargetGetPayload<{ include: { setBy: 
  */
 export const SALES_DEPARTMENT = 'dep-sales';
 
+/**
+ * The salespeople of the daily sales report and the report dashboard: members of the Sales department, below the Owner
+ * and the Director (levels 1 and 2 oversee and manage sales; they are not salespeople). A sales manager outside the
+ * Sales department (the Director) counts as sales staff for targets and commission, but is not in the report.
+ * SALES_OVERSIGHT_MAX_LEVEL: levels 1 and 2, the Owner and the Director.
+ */
+export const SALES_OVERSIGHT_MAX_LEVEL = 2;
+export const SALES_REPORT_STAFF: Prisma.EmployeeWhereInput = { department: { code: SALES_DEPARTMENT, archivedAt: null }, level: { number: { gt: SALES_OVERSIGHT_MAX_LEVEL } } };
+/**
+ * Reading reports already built: only the Owner and the Director are hidden. A report is frozen, so someone who later
+ * leaves the Sales department keeps their past reports on screen.
+ */
+export const SALES_REPORT_READERS_SHOWN: Prisma.EmployeeWhereInput = { level: { number: { gt: SALES_OVERSIGHT_MAX_LEVEL } } };
+
 /** [start, end) of a Pakistan day, as instants. */
 /** A sales day is a company day: 2:00 AM to 2:00 AM Pakistan time (days before COMPANY_DAY_FROM: midnight to midnight). */
 export const dayRange = (day: string) => {
@@ -86,6 +100,11 @@ export class SalesMetricsService {
       select: { id: true, empId: true, fullName: true },
       orderBy: { empId: 'asc' },
     });
+  }
+
+  /** The salespeople of the daily report and its dashboard (SALES_REPORT_STAFF): sales staff without the Owner and the Director. */
+  async reportStaff(db: Db = this.prisma, among?: Prisma.EmployeeWhereInput): Promise<Array<{ id: string; empId: string; fullName: string }>> {
+    return this.salespeople(db, among ? { AND: [among, SALES_REPORT_STAFF] } : SALES_REPORT_STAFF);
   }
 
   async isSalesperson(employeeId: string, db: Db = this.prisma): Promise<boolean> {
