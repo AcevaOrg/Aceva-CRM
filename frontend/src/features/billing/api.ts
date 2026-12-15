@@ -2,7 +2,7 @@
  * Module 13 service functions. Mock data unless NEXT_PUBLIC_LIVE_MODULES contains m13 (then live-api.ts talks to the real
  * server with the same function names and shapes). Each JSDoc names the real endpoint (spec §7.3).
  * Billing (plan §18, spec §2.3): the finance person creates invoices and records payments (billing.manage);
- * the Director and the CEO / Founder / Owner view. Subscriptions: the Director manages; Finance and the CEO view.
+ * the Director and the CEO / Founder / Owner view. Subscriptions: the Director and the finance person manage; the CEO views.
  */
 import type { BillingSettings } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
@@ -38,7 +38,7 @@ function requireView(p: Permission, what = "Page") {
 }
 const MANAGE_MESSAGE: Partial<Record<Permission, string>> = {
   "billing.manage": "Only the finance person creates invoices and records payments.",
-  "subscriptions.manage": "Only the Director changes subscriptions and renewal decisions.",
+  "subscriptions.manage": "Only the Director and the finance person change subscriptions and renewal decisions.",
   "subscriptions.cost": "Only the Director and the finance person record subscription costs.",
 };
 function requireManage(p: Permission) {

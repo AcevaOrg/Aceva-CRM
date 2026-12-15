@@ -1,7 +1,7 @@
 /**
  * Seed: customers, invoices, payments, reminders, subscriptions (Module 13).
  * Invoices and payments are recorded by the finance person (ACV-0010); the Director and the CEO / Founder / Owner view them.
- * Renewal decisions and manual usage readings are the Director's (subscriptions.manage).
+ * Subscriptions, renewal decisions and manual usage readings are the Director's and the finance person's (subscriptions.manage).
  * The CTO is the responsible person for technical subscriptions (hosting, domains, AI, dev tools, APIs)
  * and gets their renewal reminders, but does not see the register or its costs (no subscriptions.view).
  */

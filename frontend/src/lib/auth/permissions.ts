@@ -135,7 +135,7 @@ export const DUTY_PERMISSIONS: Record<Duty, Permission[]> = {
   finance: [
     "finance.view", "finance.entry_create", "finance.close", "payroll.view", "payroll.prepare",
     "statements.view", "sheet.view", "sheet.import", "insights.view",
-    "billing.view", "billing.manage", "subscriptions.view", "subscriptions.cost", "sales.commission_view", "sales.commission_hold",
+    "billing.view", "billing.manage", "subscriptions.view", "subscriptions.manage", "subscriptions.cost", "sales.commission_view", "sales.commission_hold",
     "people.view_pay",
   ],
   hr: ["people.view_job", "people.view_personal", "people.manage", "auth.unlock_account", "auth.set_temporary_password", "auth.reset_two_factor"],

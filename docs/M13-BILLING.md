@@ -111,7 +111,7 @@ must be allowed to send as the chosen sending address.
 | Usage readings, typed in, insert-only | `usage_snapshots` |
 | Monthly cost records | `subscription_costs` (one per month) |
 
-- **Who:** the Director manages (`subscriptions.manage`). The Director and the Finance duty record a month's cost (`subscriptions.cost`; the invoice is optional). Finance, the CEO and the Owner view. Everyone else gets "not found".
+- **Who:** the Director and the Finance duty manage (`subscriptions.manage`: add, edit, renewal decisions, usage readings) and record a month's cost (`subscriptions.cost`; the invoice is optional). The CEO and the Owner view. Everyone else gets "not found".
 - **Renewal alerts:** the daily run alerts the responsible person once, inside the alert window (`renewal_due` notification and `billing.subscription.renewal_due` event).
 - **Decisions:** renewing moves the renewal date one period on, or to a chosen date. Changing records the old and new plan and cost. Cancelling needs a note.
 - **Readings:** typed in, because no provider is connected. A reading at 80 % or more of the limit, or an unusual rise (more than 1.5 times the earlier average), tells the responsible person once (`usage_alert`). A cost on a reading is always shown as **Estimated**.

@@ -230,7 +230,7 @@ export class BillingController {
   }
 }
 
-/** Aceva's subscriptions and services: the Director manages them (subscriptions.manage); Finance, the CEO and the Owner view. */
+/** Aceva's subscriptions and services: the Director and the Finance duty manage them (subscriptions.manage); the CEO and the Owner view. */
 @ApiTags('billing')
 @FinanceScreen()
 @Controller('billing/subscriptions')

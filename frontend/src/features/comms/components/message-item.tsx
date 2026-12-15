@@ -36,7 +36,7 @@ export interface MessageActions {
  * Per-message status for the author, in DMs and groups (never in channels): sent, delivered (it reached their screen)
  * and read, with who for a group. `deliveredTo` is known live; the demo only knows who read it.
  */
-function DeliveryStatus({ m, kind }: { m: Message; kind: ConversationKind }) {
+function DeliveryStatus({ m, kind, inline }: { m: Message; kind: ConversationKind; inline?: boolean }) {
   const lookup = useLookup();
   const nameOf = (id: string) => lookup.employee(id)?.name ?? id;
   const delivered = Array.from(new Set([...(m.deliveredTo ?? []), ...m.readBy]));
@@ -57,12 +57,14 @@ function DeliveryStatus({ m, kind }: { m: Message; kind: ConversationKind }) {
       {label}
     </span>
   );
-  if (kind !== "group" || !knowsDelivery) return <span className="ml-auto text-[11px] text-muted-foreground">{badge}</span>;
+  // Inline: right after the text, on the same line (a message is one line high, not two).
+  const place = inline ? "ml-1" : "ml-auto";
+  if (kind !== "group" || !knowsDelivery) return <span className={cn(place, "text-[11px] text-muted-foreground")}>{badge}</span>;
   const waiting = delivered.filter((id) => !m.readBy.includes(id));
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button className="ml-auto rounded px-1 text-[11px] text-muted-foreground hover:bg-muted" aria-label={`${label}. Show who`}>
+        <button className={cn(place, "rounded px-1 text-[11px] text-muted-foreground hover:bg-muted")} aria-label={`${label}. Show who`}>
           {badge}
         </button>
       </PopoverTrigger>
@@ -151,6 +153,9 @@ export function MessageItem({
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(m.body);
   const [pickerOpen, setPickerOpen] = React.useState(false);
+  const showStatus = mine && kind !== "channel";
+  // The sent/delivered/read status sits on the text's own line; it gets a line of its own only without text.
+  const statusInline = showStatus && !!m.body && !editing;
 
   const run = async (p: Promise<unknown>, ok?: string) => {
     try {
@@ -183,7 +188,8 @@ export function MessageItem({
           </Link>
         )}
       </div>
-      <div className="min-w-0 flex-1">
+      {/* The text keeps a readable width instead of running across the whole pane. */}
+      <div className="min-w-0 max-w-xl flex-1">
         {!compact && (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-[13.5px] font-semibold">{author?.name ?? m.author}</span>
@@ -243,6 +249,7 @@ export function MessageItem({
                   </span>
                 </Tip>
               )}
+              {statusInline && <DeliveryStatus m={m} kind={kind} inline />}
             </div>
           )
         )}
@@ -261,7 +268,7 @@ export function MessageItem({
           m.linkHidden && <HiddenLink messageId={m.id} />
         )}
 
-        {(m.reactions.length > 0 || (!inThread && m.replyCount > 0) || (mine && kind !== "channel")) && (
+        {(m.reactions.length > 0 || (!inThread && m.replyCount > 0) || (showStatus && !statusInline)) && (
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {m.reactions.map((r) => {
               const mineR = r.empIds.includes(viewer?.employee.empId ?? "");
@@ -290,7 +297,7 @@ export function MessageItem({
                 {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
               </button>
             )}
-            {mine && kind !== "channel" && <DeliveryStatus m={m} kind={kind} />}
+            {showStatus && !statusInline && <DeliveryStatus m={m} kind={kind} />}
           </div>
         )}
       </div>

@@ -551,9 +551,12 @@ describe('M13 connection point for Module 15: a confirmed Won deal (exact, uniqu
 describe('M13 subscriptions, renewals, usage and costs', () => {
   let sub = '';
 
-  it('the Director manages the register; Finance, the CEO and the Owner view; others get "not found"', async () => {
+  it('the Director and the Finance duty manage the register; the CEO and the Owner view; others get "not found"', async () => {
     const body = { vendor: 'Apollo', product: 'Apollo.io', category: 'sales_tools', ownerEmpId: DIRECTOR, plan: 'Basic, 2 seats', cost: '98.00', currency: 'PKR', period: 'monthly', renewalDate: addDays(today, 5), alertDaysBefore: 7, seats: 2, usageMetric: 'Export credits', usageUnit: 'credits', usageLimit: '1000' };
-    await fin().post(`${API}/billing/subscriptions`).send(body).expect(404);
+    // The Finance duty person adds a subscription too (renewing far away, so it raises no alert in the tests below).
+    const byFinance = (await fin().post(`${API}/billing/subscriptions`).send({ ...body, vendor: 'Namecheap', product: 'Domain', renewalDate: addDays(today, 200) }).expect(201)).body;
+    expect(byFinance).toMatchObject({ vendor: 'Namecheap', cost: '98.00', currency: 'PKR' });
+    await t.as(CEO).post(`${API}/billing/subscriptions`).send(body).expect(404);
     // Subscription costs are kept in PKR only: another currency is refused, and leaving it out means PKR.
     await t.as(DIRECTOR).post(`${API}/billing/subscriptions`).send({ ...body, currency: 'USD' }).expect(400);
     await t.as(DIRECTOR).post(`${API}/billing/subscriptions`).send({ ...body, currency: 'EUR' }).expect(400);
@@ -602,11 +605,10 @@ describe('M13 subscriptions, renewals, usage and costs', () => {
     const noInvoice = (await put(DIRECTOR, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '150.00', currency: 'PKR', estimated: false }).expect(200)).body;
     expect(noInvoice.costs[0]).toMatchObject({ month, amount: '150.00', estimated: false, reference: null, billId: null });
     await put(DIRECTOR, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '151.20', currency: 'USD', estimated: false, reference: 'APOLLO-INV-991' }).expect(400); // costs are kept in PKR
-    // The Finance duty person records costs (with or without the invoice) but does not record usage or change subscriptions.
+    // The Finance duty person records costs too, with or without the invoice.
     const actual = (await put(FINANCE, `${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '151.20', estimated: false, reference: 'APOLLO-INV-991' }).expect(200)).body; // no currency named: PKR
     expect(actual.costs).toHaveLength(1);
     expect(actual.costs[0]).toMatchObject({ amount: '151.20', currency: 'PKR', estimated: false, reference: 'APOLLO-INV-991', enteredByEmpId: FINANCE });
-    await fin().post(`${API}/billing/subscriptions/${sub}/usage`).send({ readingDate: today, used: '900' }).expect(404);
     await t.as(DEV).put(`${API}/billing/subscriptions/${sub}/costs/${month}`).send({ amount: '1.00', estimated: true }).expect(404);
     expect(await prisma.auditLog.count({ where: { action: 'billing.subscription.cost_recorded' } })).toBe(3);
   });

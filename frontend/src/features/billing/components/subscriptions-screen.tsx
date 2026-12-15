@@ -70,8 +70,8 @@ function SubscriptionsBody() {
       <Can
         permission="subscriptions.manage"
         fallback={
-          <Can permission="subscriptions.cost" fallback={<ViewOnlyNote className="mb-4">View only. The Director adds subscriptions, records usage and decides renewals.</ViewOnlyNote>}>
-            <ViewOnlyNote className="mb-4">The Director adds subscriptions, records usage and decides renewals. You can record what a service cost each month.</ViewOnlyNote>
+          <Can permission="subscriptions.cost" fallback={<ViewOnlyNote className="mb-4">View only. The Director and the finance person add subscriptions, record usage and decide renewals.</ViewOnlyNote>}>
+            <ViewOnlyNote className="mb-4">The Director and the finance person add subscriptions, record usage and decide renewals. You can record what a service cost each month.</ViewOnlyNote>
           </Can>
         }
       >
