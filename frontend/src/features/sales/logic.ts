@@ -5,7 +5,7 @@ import type { BadgeTone } from "@/components/ui/badge";
 import { companyMonthKey, companyTodayDate } from "@/lib/dates";
 import type { Money } from "@/types";
 import type {
-  ActivityKind, Company, DailySalesSummary, DailyTargets, Deal, DealService, DealStage, DuplicateResult, EmailCheck, Lead, LeadSource, LoggedActivity, PipelineSummary,
+  ActivityKind, Company, DailySalesSummary, DailyTargets, Deal, DealService, DealStage, DuplicateResult, EmailCheck, Lead, LeadSource, LoggedActivity, PickableLeadSource, PipelineSummary,
   SalesWeights, StageNotChangedReason,
 } from "./types";
 
@@ -45,7 +45,11 @@ export const SOURCE_LABEL: Record<LeadSource, string> = {
   website: "Website",
   field: "Field promotion",
   walk_in: "Walk-in",
+  hubspot: "HubSpot",
 };
+
+/** The sources a person can pick when adding or importing leads. HubSpot leads come only from the HubSpot sync. */
+export const PICKABLE_SOURCES = (Object.keys(SOURCE_LABEL) as LeadSource[]).filter((s): s is PickableLeadSource => s !== "hubspot");
 
 export const CHECK_META: Record<EmailCheck, { label: string; tone: BadgeTone }> = {
   valid: { label: "Valid", tone: "success" },

@@ -5,7 +5,10 @@
  */
 import type { Money } from "@/types";
 
-export type LeadSource = "apollo" | "fiverr" | "linkedin" | "referral" | "website" | "field" | "walk_in";
+/** hubspot: brought in by the HubSpot sync. It is not offered in the "Add lead" form. */
+export type LeadSource = "apollo" | "fiverr" | "linkedin" | "referral" | "website" | "field" | "walk_in" | "hubspot";
+/** What a person can pick: every source except the HubSpot sync's own. */
+export type PickableLeadSource = Exclude<LeadSource, "hubspot">;
 /** MillionVerifier's result, kept as given: disposable is its own result, and catch-all / unknown are "risky", never invalid. */
 export type EmailCheck = "valid" | "invalid" | "disposable" | "catch_all" | "unknown" | "unchecked";
 
@@ -104,7 +107,7 @@ export interface Deal {
 
 export type ActivityKind =
   | "email_sent" | "reply" | "bounce" | "call" | "meeting" | "linkedin" | "whatsapp" | "fiverr" | "proposal" | "note" | "email_check" | "follow_up";
-export type ActivitySource = "apollo" | "millionverifier" | "mailbox" | "manual";
+export type ActivitySource = "apollo" | "millionverifier" | "mailbox" | "hubspot" | "manual";
 
 export interface SalesActivity {
   id: string;
@@ -286,7 +289,7 @@ export interface NewLeadInput {
   linkedinUrl?: string;
   country?: string;
   industry?: string;
-  source: LeadSource;
+  source: PickableLeadSource;
   notes?: string;
 }
 

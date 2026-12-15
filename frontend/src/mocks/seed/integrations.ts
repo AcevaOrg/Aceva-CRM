@@ -7,6 +7,7 @@ export function seedConnections(): ToolConnection[] {
     { tool: "apollo", status: "working", keyLast4: "x7Qa", syncEveryMin: 15, lastSuccessAt: minutesAgo(8), itemsToday: 214, callsUsed: 112, callsLimit: 400, callsWindow: "this hour", connectedBy: "ACV-0004", connectedAt: daysFromNow(-6, "11:00") },
     { tool: "millionverifier", status: "working", keyLast4: "9mVk", syncEveryMin: 30, lastSuccessAt: minutesAgo(19), itemsToday: 66, creditsLeft: 1412, creditAlertAt: 1000, creditsUsedPerDay: 152, connectedBy: "ACV-0004", connectedAt: daysFromNow(-6, "11:20") },
     { tool: "mailboxes", status: "working", syncEveryMin: 30, lastSuccessAt: minutesAgo(26), itemsToday: 9, testedAt: daysFromNow(-5, "15:00"), connectedBy: "ACV-0004", connectedAt: daysFromNow(-5, "15:00") },
+    { tool: "hubspot", status: "not_connected", syncEveryMin: 15, itemsToday: 0 },
     { tool: "salesforce", status: "not_connected", syncEveryMin: 30, itemsToday: 0 },
   ];
 }

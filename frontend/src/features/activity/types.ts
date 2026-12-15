@@ -4,7 +4,7 @@
  * API contract for the module. Tracking tables are append-only: no edit, no delete.
  */
 
-export type ActivitySource = "aceva" | "apollo" | "millionverifier" | "mailbox";
+export type ActivitySource = "aceva" | "apollo" | "millionverifier" | "mailbox" | "hubspot";
 
 export type ActivityAction =
   | "login" | "logout" | "login_failed" | "screen_view"

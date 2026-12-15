@@ -6,7 +6,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import type { SalesToolStatusView, ToolActivityItemView } from "@aceva/contracts";
+import type { HubspotDealView, SalesToolStatusView, ToolActivityItemView } from "@aceva/contracts";
 import { Flag, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,8 @@ import { FreshnessStamp } from "@/components/shared/chips";
 import { useReason } from "@/components/shared/dialogs";
 import { ErrorState, ListSkeleton } from "@/components/shared/states";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatDateTime, formatTime } from "@/lib/dates";
-import { useFlagToolItem, useResolveToolFlag, useToolActivity, useToolFlags, useToolStatus } from "../hooks";
+import { formatDate, formatDateTime, formatTime } from "@/lib/dates";
+import { useFlagToolItem, useHubspotDeals, useResolveToolFlag, useToolActivity, useToolFlags, useToolStatus } from "../hooks";
 import { ACTIVITY_KIND_TEXT, toolFamily } from "../logic";
 
 const failed = (fallback: string) => (e: unknown) => toast.error(e instanceof Error ? e.message : fallback);
@@ -27,6 +27,7 @@ function Freshness({ status }: { status: SalesToolStatusView }) {
   const synced = [
     { name: "Apollo", s: status.apollo },
     { name: "Mailboxes", s: status.mailboxes },
+    ...(status.hubspot ? [{ name: "HubSpot", s: status.hubspot }] : []),
   ].filter((x) => x.s.connected);
   if (!synced.length && !status.millionverifier.connected) return <p className="text-[12.5px] text-muted-foreground">No sales tool is connected yet. What you log by hand still counts.</p>;
   return (
@@ -43,6 +44,62 @@ function Freshness({ status }: { status: SalesToolStatusView }) {
         </span>
       )}
     </div>
+  );
+}
+
+/** "12,500.00 USD": HubSpot's amount in HubSpot's currency, never converted. */
+function dealAmount(d: HubspotDealView): string {
+  if (d.amount === null) return "No amount";
+  const n = Number(d.amount);
+  const text = Number.isFinite(n) ? n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : d.amount;
+  return d.currencyCode ? `${text} ${d.currencyCode}` : text;
+}
+
+/** A salesperson's HubSpot deals, shown only: never part of the Pipeline or targets. Hidden while HubSpot is not connected. */
+export function HubspotDealsCard({ empId, isMe }: { empId: string; isMe: boolean }) {
+  const status = useToolStatus();
+  const connected = !!status.data?.hubspot?.connected;
+  const q = useHubspotDeals(isMe ? undefined : empId, connected);
+  const [all, setAll] = React.useState(false);
+  if (!connected) return null;
+  const deals = q.data?.deals ?? [];
+  return (
+    <Card>
+      <CardHeader>
+        <div className="grid gap-1">
+          <CardTitle>{isMe ? "Your HubSpot deals" : "Their HubSpot deals"}</CardTitle>
+          <p className="text-[12.5px] text-muted-foreground">Shown from HubSpot. Not part of your Pipeline or targets.</p>
+          {q.data && <FreshnessStamp source="HubSpot" at={q.data.lastSuccessAt ?? undefined} />}
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {q.isPending ? (
+          <ListSkeleton rows={3} />
+        ) : q.isError ? (
+          <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        ) : !deals.length ? (
+          <p className="text-[13px] text-muted-foreground">No HubSpot deals for {isMe ? "you" : "them"} yet.</p>
+        ) : (
+          <ul className="grid gap-1.5">
+            {(all ? deals : deals.slice(0, SHOWN)).map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted/50 px-3 py-2 text-[12.5px]">
+                <span className="min-w-0 flex-1 truncate font-medium">{d.name}</span>
+                {d.stage && <span className="text-muted-foreground">{d.pipeline ? `${d.pipeline}: ${d.stage}` : d.stage}</span>}
+                <span className="tabular">{dealAmount(d)}</span>
+                {d.closeDate && <span className="text-muted-foreground">Close {formatDate(d.closeDate)}</span>}
+                {d.won ? <Badge tone="success">Won</Badge> : d.closed ? <Badge tone="outline">Lost</Badge> : <Badge tone="signal">Open</Badge>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {q.data?.truncated && <p className="text-[12px] text-muted-foreground">Only the first {deals.length} deals are listed (open ones first).</p>}
+        {deals.length > SHOWN && (
+          <Button size="sm" variant="ghost" className="w-fit" onClick={() => setAll((v) => !v)}>
+            {all ? "Show fewer" : `Show all ${deals.length}`}
+          </Button>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -88,8 +145,11 @@ export function SyncedActivityCard({ empId, isMe }: { empId: string; isMe: boole
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : (
           <>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {(Object.keys(ACTIVITY_KIND_TEXT) as Array<keyof typeof ACTIVITY_KIND_TEXT>).map((k) => (
+            <dl className={`grid grid-cols-2 gap-2 ${q.data.status.hubspot?.connected || q.data.counts.meeting > 0 ? "sm:grid-cols-3 lg:grid-cols-6" : "sm:grid-cols-5"}`}>
+              {(Object.keys(ACTIVITY_KIND_TEXT) as Array<keyof typeof ACTIVITY_KIND_TEXT>)
+                // Meetings come only from HubSpot: shown once HubSpot is connected or a meeting is there.
+                .filter((k) => k !== "meeting" || !!q.data.status.hubspot?.connected || q.data.counts.meeting > 0)
+                .map((k) => (
                 <div key={k} className="rounded-lg border border-border p-2.5">
                   <dt className="text-[11.5px] text-muted-foreground">{ACTIVITY_KIND_TEXT[k]}</dt>
                   <dd className="text-xl font-semibold tabular">{q.data.counts[k]}</dd>

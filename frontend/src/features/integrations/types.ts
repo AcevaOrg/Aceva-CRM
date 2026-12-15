@@ -9,7 +9,7 @@
  * Option B: the first Apollo account is "apollo"; each added one (one per sales team) is "apollo-<label>", where the label
  * is 2 to 20 lower-case letters, digits and single hyphens. The server checks the name; screens use isApolloTool().
  */
-export type ToolId = "apollo" | `apollo-${string}` | "millionverifier" | "mailboxes" | "salesforce";
+export type ToolId = "apollo" | `apollo-${string}` | "millionverifier" | "mailboxes" | "hubspot" | "salesforce";
 /** off: saved but not turned on. paused: turned on, then paused. */
 export type ConnectionStatus = "not_connected" | "off" | "paused" | "working" | "failing";
 
@@ -56,6 +56,8 @@ export interface ToolUserLink {
   /** The tool no longer lists this user. */
   gone?: boolean;
   waitingItems?: number;
+  /** HubSpot only: a salesperson whose email matches this owner, offered as a one-click link. */
+  suggestedEmpId?: string;
 }
 
 export interface SyncRun {
@@ -113,7 +115,7 @@ export interface UnmatchedItem {
   externalUserId: string;
   userName: string;
   userEmail?: string;
-  kind: "email_sent" | "reply" | "bounce" | "call" | "email_check";
+  kind: "email_sent" | "reply" | "bounce" | "call" | "email_check" | "meeting";
   at: string;
   /** What kind of work is waiting. Nothing about the prospect. */
   summary: string;
@@ -131,6 +133,8 @@ export interface IntegrationAlert {
 export interface TestResult {
   ok: boolean;
   canRead: string[];
+  /** HubSpot: what this key cannot read (the sync still runs without it). */
+  cannotRead?: string[];
   error?: string;
 }
 

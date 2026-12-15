@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/misc";
 import { useImportCommit, useImportPreview } from "../hooks";
-import { SAMPLE_CSV, SOURCE_LABEL } from "../logic";
+import { PICKABLE_SOURCES, SAMPLE_CSV, SOURCE_LABEL } from "../logic";
 import type { ImportRow, LeadSource } from "../types";
 
 const STATUS: Record<ImportRow["status"], { label: string; tone: BadgeTone }> = {
@@ -66,7 +66,7 @@ export function ImportLeadsDialog({ open, onOpenChange }: { open: boolean; onOpe
             <label className="flex flex-wrap items-center gap-2 text-[13px]" htmlFor="import-source">
               Where these leads came from
               <NativeSelect id="import-source" value={source} onChange={(e) => setSource(e.target.value as LeadSource)} className="w-48">
-                {(Object.keys(SOURCE_LABEL) as LeadSource[]).map((s) => (
+                {PICKABLE_SOURCES.map((s) => (
                   <option key={s} value={s}>
                     {SOURCE_LABEL[s]}
                   </option>
