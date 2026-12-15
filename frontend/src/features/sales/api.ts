@@ -20,13 +20,13 @@ import { daysFromNow } from "@/mocks/time";
 import { apolloLastSyncAt, consumeMillionVerifierCredits, millionVerifierCredits } from "@/features/integrations/api";
 import {
   capScore, dataQuality, DEFAULT_SALES_WEIGHTS, DNC_BLOCKED_KINDS, domainOf, EMAIL_RE, emailsSentTotal, findDuplicate, isDueToday, isGenericDomain, isMissed, OPEN_STAGES,
-  parseCsv, pipelineSummary, RECONTACT_MONTHS, reportSentence, salesScore, SOURCE_LABEL, STAGE_META, targetsMet, toPkr,
+  parseCsv, PICKABLE_SOURCES, pipelineSummary, RECONTACT_MONTHS, reportSentence, salesScore, SOURCE_LABEL, STAGE_META, targetsMet, toPkr,
 } from "./logic";
 import { isLive } from "@/lib/api/http";
 import { type ActivitiesApi, type DealsApi, type DncApi, type LeadsApi, liveActivitiesApi, liveDealsApi, liveDncApi, liveLeadsApi } from "./live-api";
 import type {
   CommissionLine, CommissionRule, Company, DailySalesSummary, DailyTargets, Deal, DealDetail, DealStage, DncEntry, DuplicateResult, EmailCheck, FollowUp,
-  ImportPreview, ImportRow, Lead, LeadDetail, LeadSource, LeadStub, LogActivityInput, ManualDailyLog, MonthlyTargets, MySalesDay, NewDealInput, NewLeadInput,
+  ImportPreview, ImportRow, Lead, LeadDetail, LeadSource, LeadStub, LogActivityInput, ManualDailyLog, MonthlyTargets, MySalesDay, NewDealInput, NewLeadInput, PickableLeadSource,
   PipelineSummary, SalesActivity, SalesScorecard, SelfReported, VerifyPreview, VerifyResult,
 } from "./types";
 
@@ -343,7 +343,7 @@ const mockLeadsApi = {
           country: get(cols.country) || undefined,
           title: get(cols.title) || undefined,
           // The file's source, unless the row names a valid one; an unknown one makes the row invalid (approved decision 5).
-          source: !sourceRaw ? fileSource : sourceRaw in SOURCE_LABEL ? sourceRaw : undefined,
+          source: !sourceRaw ? fileSource : (PICKABLE_SOURCES as string[]).includes(sourceRaw) ? sourceRaw : undefined,
           status: "ok",
         };
         if (!row.source) return { ...row, status: "invalid", message: `Unknown source "${get(cols.source)}".` };
@@ -369,7 +369,8 @@ const mockLeadsApi = {
       for (const r of rows.filter((x) => x.status === "ok")) {
         if (findDuplicate({ email: r.email, website: r.website }, leadsTable(), companiesTable()).duplicate) continue;
         if (r.email && dncTable().some((d) => d.email === r.email)) continue;
-        const source = r.source ?? "apollo";
+        // Demo rows only ever hold a pickable source (checked against PICKABLE_SOURCES above).
+        const source = (r.source ?? "apollo") as PickableLeadSource;
         createLead({ name: r.name, email: r.email, companyName: r.companyName, website: r.website, country: r.country, title: r.title, source }, v.employee.empId, source !== "apollo");
         n++;
       }

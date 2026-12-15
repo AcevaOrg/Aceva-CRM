@@ -13,9 +13,9 @@ import { Input, Textarea } from "@/components/ui/input";
 import { SelectOrType } from "@/components/ui/select-or-type";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { EmpChip } from "@/components/shared/emp-chip";
-import { domainOf, EMAIL_RE, SOURCE_LABEL } from "../logic";
+import { domainOf, EMAIL_RE, PICKABLE_SOURCES, SOURCE_LABEL } from "../logic";
 import { useCreateLead, useDuplicateCheck } from "../hooks";
-import type { LeadSource } from "../types";
+import type { PickableLeadSource } from "../types";
 
 /** The countries on the list; any other country is typed in ("Other (type your own)" in the form). */
 export const COUNTRIES = ["United Kingdom", "United States", "United Arab Emirates", "Pakistan", "Canada", "Australia", "Saudi Arabia"];
@@ -62,7 +62,7 @@ export function AddLeadSheet({ open, onOpenChange }: { open: boolean; onOpenChan
 
   const onSubmit = (v: FormValues) =>
     create.mutate(
-      { ...v, source: v.source as LeadSource },
+      { ...v, source: v.source as PickableLeadSource },
       {
         onSuccess: (lead) => {
           toast.success(`${lead.name} added`, { description: lead.doNotContact ? "This email is on the do-not-contact list, so it is blocked from sequences." : "Owner: you. Verify the email before adding it to a sequence." });
@@ -101,7 +101,7 @@ export function AddLeadSheet({ open, onOpenChange }: { open: boolean; onOpenChan
               </Field>
               <Field label="Where the lead came from" htmlFor="ld-source" required>
                 <NativeSelect id="ld-source" {...register("source")}>
-                  {(Object.keys(SOURCE_LABEL) as LeadSource[]).map((s) => (
+                  {PICKABLE_SOURCES.map((s) => (
                     <option key={s} value={s}>
                       {SOURCE_LABEL[s]}
                     </option>

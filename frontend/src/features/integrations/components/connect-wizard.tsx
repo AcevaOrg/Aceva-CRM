@@ -41,10 +41,11 @@ const STEP_LABEL: Record<Step, string> = {
   schedule: "Schedule and turn on",
 };
 /** Salesforce is advice only: it is not connected (Module 15 already does this job). Every Apollo account has the same steps. */
-const STEPS: Record<"apollo" | "millionverifier" | "mailboxes" | "salesforce", Step[]> = {
+const STEPS: Record<"apollo" | "millionverifier" | "mailboxes" | "hubspot" | "salesforce", Step[]> = {
   apollo: ["about", "key", "test", "users", "schedule"],
   millionverifier: ["about", "key", "test", "schedule"],
   mailboxes: ["about", "mailboxes", "schedule"],
+  hubspot: ["about", "key", "test", "users", "schedule"],
   salesforce: ["about"],
 };
 const stepsFor = (tool: ToolId) => (isApolloTool(tool) ? STEPS.apollo : STEPS[tool as keyof typeof STEPS]);
@@ -326,6 +327,18 @@ function TestOutcome({ result }: { result: TestResult }) {
           </li>
         ))}
       </ul>
+      {!!result.cannotRead?.length && (
+        <>
+          <p className="mt-3 text-[13px] font-semibold">It cannot read:</p>
+          <ul className="mt-1 grid gap-1 pl-6 text-[13px] text-muted-foreground">
+            {result.cannotRead.map((r) => (
+              <li key={r} className="list-disc">
+                {r}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   ) : (
     <p className="flex items-center gap-2 rounded-xl border border-danger/35 bg-danger/8 p-4 text-[13.5px]">
@@ -363,6 +376,14 @@ function TestStep({ c, canManage, result, setResult, onNext }: { c: ToolConnecti
 function UsersStep({ tool, users, canManage, onNext }: { tool: ToolId; users: ToolUserLink[]; canManage: boolean; onNext: () => void }) {
   const link = useLinkUser();
   const unmatched = users.filter((u) => !u.empId && !u.gone).length;
+  const setLink = (u: ToolUserLink, empId: string) =>
+    link.mutate(
+      { tool, externalUserId: u.externalUserId, empId: empId || null },
+      {
+        onSuccess: () => toast.success(empId ? `${u.name} linked to ${empId}` : `${u.name} unlinked`, { description: empId ? "Waiting items are now counted for them." : "The history stays with the person who held the link." }),
+        onError: failed("Couldn't change the link."),
+      },
+    );
   return (
     <StepCard
       title="Link users to Emp-IDs"
@@ -398,20 +419,19 @@ function UsersStep({ tool, users, canManage, onNext }: { tool: ToolId; users: To
                   </TD>
                   <TD className="min-w-56">
                     {canManage ? (
-                      <EmployeeSelect
-                        value={u.empId ?? ""}
-                        placeholder="Not linked"
-                        filter={(e) => e.role === "sales" || e.empId === u.empId}
-                        onChange={(empId) =>
-                          link.mutate(
-                            { tool, externalUserId: u.externalUserId, empId: empId || null },
-                            {
-                              onSuccess: () => toast.success(empId ? `${u.name} linked to ${empId}` : `${u.name} unlinked`, { description: empId ? "Waiting items are now counted for them." : "The history stays with the person who held the link." }),
-                              onError: failed("Couldn't change the link."),
-                            },
-                          )
-                        }
-                      />
+                      <span className="grid gap-1">
+                        <EmployeeSelect
+                          value={u.empId ?? ""}
+                          placeholder="Not linked"
+                          filter={(e) => e.role === "sales" || e.empId === u.empId}
+                          onChange={(empId) => setLink(u, empId)}
+                        />
+                        {!u.empId && !u.gone && u.suggestedEmpId && (
+                          <Button size="sm" variant="outline" className="justify-self-start" disabled={link.isPending} onClick={() => u.suggestedEmpId && setLink(u, u.suggestedEmpId)}>
+                            Link to {u.suggestedEmpId} (same email)
+                          </Button>
+                        )}
+                      </span>
                     ) : (
                       <span className="font-mono text-[12.5px]">{u.empId ?? "Not linked"}</span>
                     )}

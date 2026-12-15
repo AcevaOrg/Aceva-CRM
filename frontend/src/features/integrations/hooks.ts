@@ -129,6 +129,12 @@ export function useToolActivity(empId: string | undefined) {
   return useQuery({ queryKey: ["integrations", "sales-activity", viewer, empId ?? null], queryFn: () => salesToolsApi.activity(empId), enabled: !!viewer && isLive("m16") });
 }
 
+/** HubSpot deals (shown only). Asked for only once HubSpot is connected. */
+export function useHubspotDeals(empId: string | undefined, connected: boolean) {
+  const viewer = useSession((s) => s.empId);
+  return useQuery({ queryKey: ["integrations", "hubspot-deals", viewer, empId ?? null], queryFn: () => salesToolsApi.hubspotDeals(empId), enabled: !!viewer && connected && isLive("m16") });
+}
+
 export function useToolFlags() {
   const viewer = useSession((s) => s.empId);
   return useQuery({ queryKey: ["integrations", "sales-flags", viewer], queryFn: salesToolsApi.flags, enabled: !!viewer && isLive("m16") });

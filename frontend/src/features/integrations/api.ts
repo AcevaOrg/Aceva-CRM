@@ -154,9 +154,10 @@ const mockIntegrationsApi: IntegrationsApi = {
       if (c.keyLast4.toLowerCase().includes("bad")) return { ok: false, canRead: [], error: "The tool rejected the key (401 Unauthorized)." };
       testedNow(c);
       const apollo = ["4 Apollo users", "Sequences and sent emails", "Replies and bounces", "Dialer calls", "New contacts"];
-      const canRead: Record<"millionverifier" | "mailboxes" | "salesforce", string[]> = {
+      const canRead: Record<"millionverifier" | "mailboxes" | "hubspot" | "salesforce", string[]> = {
         millionverifier: [`${(c.creditsLeft ?? 0).toLocaleString()} credits on the account`, "Single email checks"],
         mailboxes: ["4 mailboxes on 3 domains", "Sender, receiver, date and subject only"],
+        hubspot: ["2 HubSpot owners", "Calls", "Meetings", "New contacts", "Deals (shown only, never counted)"],
         salesforce: ["Leads", "Opportunities", "Activities"],
       };
       return { ok: true, canRead: isApolloTool(tool) ? apollo : canRead[tool as keyof typeof canRead] };

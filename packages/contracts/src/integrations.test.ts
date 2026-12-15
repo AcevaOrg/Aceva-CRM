@@ -17,9 +17,10 @@ describe('Module 16, Option B: Apollo account names (one rule everywhere)', () =
       expect(isApolloTool(tool)).toBe(true);
       expect(integrationToolSchema.safeParse(tool).success).toBe(true);
     }
-    for (const tool of ['millionverifier', 'mailboxes']) {
+    for (const tool of ['millionverifier', 'mailboxes', 'hubspot']) {
       expect(isApolloTool(tool)).toBe(false);
       expect(isIntegrationTool(tool)).toBe(true);
+      expect(integrationToolSchema.safeParse(tool).success).toBe(true);
     }
   });
 
@@ -43,6 +44,9 @@ describe('Module 16, Option B: Apollo account names (one rule everywhere)', () =
       'apollo_sara',
       ' apollo',
       'salesforce',
+      'HubSpot',
+      'hubspot-sara',
+      ' hubspot',
       '',
     ]) {
       expect(isApolloTool(tool), tool).toBe(false);
@@ -57,8 +61,8 @@ describe('Module 16, Option B: Apollo account names (one rule everywhere)', () =
     expect(['a', '', '-sara', 'sara-', 'sa--ra', 'Sara', 'a'.repeat(21)].map(isApolloLabel)).toEqual([false, false, false, false, false, false, false]);
   });
 
-  it('every Apollo account and the mailboxes have users to link; MillionVerifier has none', () => {
-    expect(['apollo', 'apollo-sara', 'mailboxes'].map(isLinkedTool)).toEqual([true, true, true]);
+  it('every Apollo account, the mailboxes and HubSpot have users to link; MillionVerifier has none', () => {
+    expect(['apollo', 'apollo-sara', 'mailboxes', 'hubspot'].map(isLinkedTool)).toEqual([true, true, true, true]);
     expect(isLinkedTool('millionverifier')).toBe(false);
   });
 

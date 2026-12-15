@@ -4,7 +4,7 @@
  * tool user may be linked to, and which changes need "confirm again". No key or password ever comes back.
  */
 import type {
-  CreateApolloAccountRequest, IntegrationConnectionView, IntegrationOverviewView, IntegrationRunView, IntegrationTestResultView, IntegrationToolDetailView,
+  CreateApolloAccountRequest, HubspotDealsView, IntegrationConnectionView, IntegrationOverviewView, IntegrationRunView, IntegrationTestResultView, IntegrationToolDetailView,
   MailboxesView, MailboxView, SalesToolStatusView, ToolActivityFlagView, ToolActivityView, ToolUserView, UnmatchedItemView,
 } from "@aceva/contracts";
 import { http } from "@/lib/api/http";
@@ -34,7 +34,8 @@ export function mapConnection(v: IntegrationConnectionView): ToolConnection {
     itemsToday: v.itemsToday,
     callsUsed: v.callsLimit === null ? undefined : (v.callsUsed ?? 0),
     callsLimit: opt(v.callsLimit),
-    callsWindow: v.callsLimit === null ? undefined : "this hour",
+    // HubSpot's limit is per day; Apollo's is per hour.
+    callsWindow: v.callsLimit === null ? undefined : v.tool === "hubspot" ? "today" : "this hour",
     creditsLeft: opt(v.creditsLeft),
     creditAlertAt: opt(v.creditsAlertBelow),
     creditsUsedPerDay: opt(v.creditsUsedPerDay),
@@ -69,6 +70,7 @@ export function mapToolUser(v: ToolUserView): ToolUserLink {
     closedAt: opt(v.closedAt),
     gone: v.gone,
     waitingItems: v.waitingItems,
+    suggestedEmpId: v.suggestedEmpId ?? undefined,
   };
 }
 
@@ -105,7 +107,7 @@ export function mapUnmatched(v: UnmatchedItemView): UnmatchedItem {
   };
 }
 
-const mapTest = (v: IntegrationTestResultView): TestResult => ({ ok: v.ok, canRead: v.canRead, error: opt(v.error) });
+const mapTest = (v: IntegrationTestResultView): TestResult => ({ ok: v.ok, canRead: v.canRead, cannotRead: v.cannotRead, error: opt(v.error) });
 
 /** Salesforce is not connectable on the server (plan §21): the screens only show the advice. */
 const SALESFORCE: ToolConnection = { tool: "salesforce", status: "not_connected", syncEveryMin: 30, itemsToday: 0 };
@@ -226,6 +228,7 @@ export const liveIntegrationsApi: IntegrationsApi = {
 export const salesToolsApi = {
   status: () => http.get<SalesToolStatusView>("/sales/tool-status"),
   activity: (empId?: string) => http.get<ToolActivityView>("/sales/tool-activity", { empId }),
+  hubspotDeals: (empId?: string) => http.get<HubspotDealsView>("/sales/hubspot-deals", { empId }),
   flags: () => http.get<ToolActivityFlagView[]>("/sales/tool-activity/flags", { status: "open" }),
   flag: (itemId: string, reason: string) => http.post<ToolActivityFlagView>(`/sales/tool-activity/${itemId}/flag`, { reason }),
   resolve: (flagId: string, resolution: "kept" | "excluded", note: string) => http.post<ToolActivityFlagView>(`/sales/tool-activity/flags/${flagId}/resolve`, { resolution, note }),

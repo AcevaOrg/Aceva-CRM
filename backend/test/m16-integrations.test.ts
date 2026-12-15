@@ -120,6 +120,7 @@ describe('M16 access', () => {
       ['apollo', 'not_connected'],
       ['millionverifier', 'not_connected'],
       ['mailboxes', 'not_connected'],
+      ['hubspot', 'not_connected'],
     ]);
     expect((await metrics(HIRA)).emailsChecked).toBeNull();
   });

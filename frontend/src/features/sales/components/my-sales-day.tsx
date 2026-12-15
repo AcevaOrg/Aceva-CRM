@@ -12,7 +12,7 @@ import { RequireAccess } from "@/components/shared/can";
 import { FreshnessStamp } from "@/components/shared/chips";
 import { ProgressRing } from "@/components/shared/metrics";
 import { EmptyState, ErrorState } from "@/components/shared/states";
-import { ApolloFreshness, SyncedActivityCard, ToolFlagsCard } from "@/features/integrations/components/synced-activity";
+import { ApolloFreshness, HubspotDealsCard, SyncedActivityCard, ToolFlagsCard } from "@/features/integrations/components/synced-activity";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useLookup } from "@/hooks/use-directory";
 import { useViewer } from "@/lib/auth/viewer";
@@ -86,6 +86,7 @@ function MySalesDayInner() {
       {isLive("m16") && (
         <div className="mt-5 grid gap-5">
           {day.data && <SyncedActivityCard empId={day.data.empId} isMe={isMe} />}
+          {day.data && <HubspotDealsCard empId={day.data.empId} isMe={isMe} />}
           <ToolFlagsCard />
         </div>
       )}

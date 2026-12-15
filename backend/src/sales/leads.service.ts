@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   type CreateSalesLeadData,
+  type ToolSalesLeadData,
   normalizeEmail,
   type Page,
   type ReassignSalesLeadRequest,
@@ -116,7 +117,8 @@ export class LeadsService {
   // ----------------------------------------------------------------------------------------------------------- writes
 
   /** POST /sales/leads */
-  async create(actor: Actor, dto: CreateSalesLeadData, client: RequestInfo): Promise<SalesLeadView> {
+  /** A person's request (CreateSalesLeadData), or a tool sync's lead on behalf of its owner (ToolSalesLeadData, Module 16). */
+  async create(actor: Actor, dto: CreateSalesLeadData | ToolSalesLeadData, client: RequestInfo): Promise<SalesLeadView> {
     const a = await this.access.of(actor);
     const owner = dto.ownerEmpId && dto.ownerEmpId !== actor.empId ? await this.access.assignableOwner(a, dto.ownerEmpId) : { id: actor.id, empId: actor.empId };
     const email = dto.email ?? null;

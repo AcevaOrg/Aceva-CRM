@@ -16,7 +16,7 @@ import { SALES_MANAGE } from '../sales/sales-access.service';
 import { ModuleSettingsService } from '../settings/module-settings.service';
 import { domainViews, mailboxCounts } from './mail-stats';
 import { bounceRatePct, overBounceLimit } from './rules/health-rules';
-import { keyRotationDueAt } from './rules/sync-rules';
+import { keyRotationDueAt, rotatesKey } from './rules/sync-rules';
 import { toolLabel } from './rules/tool-names';
 
 type Tx = Prisma.TransactionClient;
@@ -143,10 +143,11 @@ export class IntegrationAlertsService {
       } else if (!running || !c.failingSince) {
         await this.resolve(tool, 'failing');
       }
-      // Each Apollo account's master key has its own age.
-      if (isApolloTool(tool) && c.keySetAt && keyRotationDueAt(c.keySetAt).getTime() <= now.getTime()) {
-        await this.raise({ tool, kind: 'key_rotation', severity: 'warning', title: `The ${label} master key is due to be changed`, detail: 'It is changed every 3 months, and on the same day anyone who could see it leaves.', audience: 'cto' });
-      } else if (isApolloTool(tool)) {
+      // Each Apollo account's master key has its own age, and so does the HubSpot Service Key.
+      if (rotatesKey(tool) && c.keySetAt && keyRotationDueAt(c.keySetAt).getTime() <= now.getTime()) {
+        const what = tool === 'hubspot' ? 'Service Key' : 'master key';
+        await this.raise({ tool, kind: 'key_rotation', severity: 'warning', title: `The ${label} ${what} is due to be changed`, detail: 'It is changed every 3 months, and on the same day anyone who could see it leaves.', audience: 'cto' });
+      } else if (rotatesKey(tool)) {
         await this.resolve(tool, 'key_rotation');
       }
     }

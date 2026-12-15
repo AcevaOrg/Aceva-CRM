@@ -9,13 +9,13 @@ import {
   SALES_IMPORT_MAX_ROWS,
   SALES_IMPORT_PREVIEW_MINUTES,
   SALES_IMPORT_ROW_STATUSES,
-  SALES_LEAD_SOURCES,
+  SALES_LEAD_PICKABLE_SOURCES,
   type SalesImportColumn,
   type SalesImportPreviewView,
   type SalesImportResultView,
   type SalesImportRowStatus,
   type SalesImportRowView,
-  type SalesLeadSource,
+  type SalesLeadPickableSource,
   type SalesPersonRef,
   salesImportPreviewSchema,
 } from '@aceva/contracts';
@@ -224,7 +224,7 @@ export class LeadImportService {
   // ----------------------------------------------------------------------------------------------------------- rows
 
   /** The rows of the file, each checked on its own (the checks against other rows and the database come after). */
-  private rowsOf(text: string, fileSource: SalesLeadSource): StoredRow[] {
+  private rowsOf(text: string, fileSource: SalesLeadPickableSource): StoredRow[] {
     const table = parseCsv(text);
     if (!table.length) badRequest('empty_file', 'The file has no rows');
     const first = table[0].map((c) => c.trim().toLowerCase());
@@ -246,7 +246,7 @@ export class LeadImportService {
     return data.map((cells, i) => this.rowOf(cells, columns, i + (hasHeader ? 2 : 1), fileSource));
   }
 
-  private rowOf(cells: string[], columns: Array<SalesImportColumn | null>, line: number, fileSource: SalesLeadSource): StoredRow {
+  private rowOf(cells: string[], columns: Array<SalesImportColumn | null>, line: number, fileSource: SalesLeadPickableSource): StoredRow {
     const value: Partial<Record<SalesImportColumn, string>> = {};
     const problems: string[] = [];
     if (cells.length > columns.length && cells.slice(columns.length).some((c) => c.trim() !== '')) problems.push(`More than ${columns.length} columns`);
@@ -254,13 +254,13 @@ export class LeadImportService {
       if (col) value[col] = (cells[i] ?? '').trim();
     });
     // The row's own source overrides the file's; an unknown one is a problem (approved decision 5).
-    let source: SalesLeadSource | null = fileSource;
+    let source: SalesLeadPickableSource | null = fileSource;
     if (value.source) {
       const s = value.source.toLowerCase().replace(/[\s-]+/g, '_');
-      if ((SALES_LEAD_SOURCES as readonly string[]).includes(s)) source = s as SalesLeadSource;
+      if ((SALES_LEAD_PICKABLE_SOURCES as readonly string[]).includes(s)) source = s as SalesLeadPickableSource;
       else {
         source = null;
-        problems.push(`Unknown source "${value.source}". Use one of: ${SALES_LEAD_SOURCES.join(', ')}`);
+        problems.push(`Unknown source "${value.source}". Use one of: ${SALES_LEAD_PICKABLE_SOURCES.join(', ')}`);
       }
     }
     if (value.website && !value.company) problems.push('A website needs a company name');

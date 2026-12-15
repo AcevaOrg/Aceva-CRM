@@ -40,7 +40,7 @@ export const ACTION_META: Record<ActivityAction, { label: string; icon: React.El
   browser: { label: "Browser and programs", icon: AppWindow, color: "var(--zone-control)" },
 };
 
-const SOURCE_LABEL: Record<ActivitySource, string> = { aceva: "Aceva", apollo: "Apollo", millionverifier: "MillionVerifier", mailbox: "Mailbox" };
+const SOURCE_LABEL: Record<ActivitySource, string> = { aceva: "Aceva", apollo: "Apollo", millionverifier: "MillionVerifier", mailbox: "Mailbox", hubspot: "HubSpot" };
 
 /** Sales-tool events carry the tool's name (plan §8). */
 export function SourceChip({ source }: { source: ActivitySource }) {

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpException, Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { createSalesLeadSchema, INTEGRATION_RAW_DAYS, isApolloTool, type IntegrationRunTrigger, type IntegrationRunView, type IntegrationTool } from '@aceva/contracts';
+import { createSalesLeadSchema, INTEGRATION_RAW_DAYS, toolSalesLeadSchema, isApolloTool, type IntegrationRunTrigger, type IntegrationRunView, type IntegrationTool } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
@@ -18,6 +18,7 @@ import { SALES_OWN } from '../sales/sales-access.service';
 import { conflict } from '../sales/sales-errors';
 import { ConnectionsService, runView } from './connections.service';
 import { ApolloClient, type ApolloSession } from './connectors/apollo.client';
+import { HubspotClient, HubspotNotAllowed, type HubspotSession } from './connectors/hubspot.client';
 import { ImapReader, readMailbox, type MailboxSyncState } from './connectors/imap-reader';
 import { MailConnector } from './connectors/mail-connector';
 import { MillionVerifierClient } from './connectors/millionverifier.client';
@@ -25,9 +26,10 @@ import { safeMessage, ToolError } from './connectors/tool-error';
 import { type IncomingItem, type IngestCounts, IngestService } from './ingest.service';
 import { IntegrationAlertsService } from './integration-alerts.service';
 import { type ApolloContact, apolloCall, apolloContact, apolloMessage, apolloUser, type ToolItem } from './rules/apollo-rules';
+import { type HubspotActivity, hubspotCall, hubspotContact, hubspotContactEmail, hubspotDeal, hubspotMeeting, hubspotOwner, hubspotPipelineLabels } from './rules/hubspot-rules';
 import { holderAt } from './rules/item-rules';
 import { type MailHeader, readMailHeader } from './rules/mail-rules';
-import { redactRaw } from './rules/redact';
+import { HUBSPOT_KEPT, redactRaw } from './rules/redact';
 import { afterRun } from './rules/sync-rules';
 import { toolLabel } from './rules/tool-names';
 
@@ -37,6 +39,13 @@ export const SYNC_LOCK_MS = 10 * 60_000;
 export const LOOKBACK_DAYS = 14;
 const HOUSEKEEPING_EVERY_MS = 3_600_000;
 const RAW_PER_RUN = 40;
+/**
+ * HubSpot may attach a call's contact a little after the call is logged (Apollo's copy of a call, for one). A call newer
+ * than this with no contact email yet waits for a later sync (the window is read again each run), so it can still be
+ * matched to Apollo's copy and to the lead. Older ones are taken without an email and still count. (A meeting needs no
+ * email: it goes on no timeline and is never matched.)
+ */
+const HUBSPOT_CONTACT_GRACE_MS = 2 * 3_600_000;
 const CLIENT: RequestInfo = { ip: null, userAgent: 'sales-tool-sync' };
 
 interface SyncOutcome {
@@ -49,6 +58,16 @@ interface SyncOutcome {
 
 const none = (): IngestCounts => ({ items: 0, duplicates: 0, unmatched: 0 });
 const add = (a: IngestCounts, b: IngestCounts): IngestCounts => ({ items: a.items + b.items, duplicates: a.duplicates + b.duplicates, unmatched: a.unmatched + b.unmatched });
+
+/** An optional HubSpot list: null when the key is not allowed to read it (the sync still runs without it). */
+async function optionalRead<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof HubspotNotAllowed) return null;
+    throw error;
+  }
+}
 
 /**
  * The first Pakistan day a sync reads: two weeks back (further when the last good sync was longer ago, so the missing
@@ -82,6 +101,7 @@ export class SyncService {
     private readonly connections: ConnectionsService,
     private readonly apollo: ApolloClient,
     private readonly millionVerifier: MillionVerifierClient,
+    private readonly hubspot: HubspotClient,
     private readonly connector: MailConnector,
     private readonly ingest: IngestService,
     private readonly alerts: IntegrationAlertsService,
@@ -178,6 +198,7 @@ export class SyncService {
     try {
       if (isApolloTool(tool)) outcome = await this.syncApollo(c, run.id);
       else if (tool === 'millionverifier') outcome = await this.syncCredits(c, run.id);
+      else if (tool === 'hubspot') outcome = await this.syncHubspot(c, run.id);
       else outcome = await this.syncMailboxes(c);
     } catch (error) {
       if (!(error instanceof ToolError)) this.logger.error(`${tool} sync stopped: ${(error as Error).stack ?? (error as Error).message}`);
@@ -216,6 +237,209 @@ export class SyncService {
     }
     await this.alerts.evaluate();
     return view;
+  }
+
+  // --------------------------------------------------------------------------------------------------------- HubSpot
+
+  /**
+   * HubSpot (plan docs/PLAN-HUBSPOT.md): the owners are read every sync (a new one nobody is linked to is reported, one
+   * no longer listed or archived is marked gone), and HubSpot's daily call limit is kept.
+   */
+  private async syncHubspot(c: IntegrationConnection, runId: string): Promise<SyncOutcome> {
+    const tool = c.tool as IntegrationTool;
+    if (!c.secretEnc) throw new ToolError('bad_key', 'No HubSpot key is saved');
+    const raw: Array<{ endpoint: string; body: unknown }> = [];
+    const session = this.hubspot.session(this.crypto.decrypt(c.secretEnc), (endpoint, body) => {
+      if (raw.length < RAW_PER_RUN) raw.push({ endpoint, body });
+    });
+    try {
+      return await this.readHubspot(c, session);
+    } finally {
+      await this.saveRaw(tool, runId, raw);
+      await this.prisma.integrationConnection.update({ where: { tool }, data: { callsUsed: session.usage.used, callsLimit: session.usage.limit } });
+    }
+  }
+
+  private async readHubspot(c: IntegrationConnection, s: HubspotSession): Promise<SyncOutcome> {
+    const tool: IntegrationTool = 'hubspot';
+    const now = this.clock.now();
+    const since = companyDayRange(windowStart(c, companyDay(now))).start; // company days: 2:00 AM to 2:00 AM
+    const notes: string[] = [];
+
+    // Owners (required): a new one nobody is linked to is reported, one no longer listed or archived is marked gone.
+    const owners = (await this.hubspot.owners(s)).map(hubspotOwner).filter((o) => o !== null);
+    await this.connections.saveToolUsers(tool, owners.filter((o) => !o.archived));
+
+    // Calls and meetings (optional, like Apollo's calls). Searched by last change, so a call logged or finished late is seen.
+    const activities: HubspotActivity[] = [];
+    const reads = [
+      { object: 'calls' as const, label: 'Calls', parse: hubspotCall, properties: ['hs_timestamp', 'hs_createdate', 'hs_lastmodifieddate', 'hubspot_owner_id', 'hs_call_direction', 'hs_call_status'] },
+      { object: 'meetings' as const, label: 'Meetings', parse: hubspotMeeting, properties: ['hs_timestamp', 'hs_meeting_start_time', 'hs_createdate', 'hs_lastmodifieddate', 'hubspot_owner_id', 'hs_meeting_outcome'] },
+    ];
+    for (const r of reads) {
+      const rows = await optionalRead(() => this.hubspot.search(s, { object: r.object, timeProperty: 'hs_lastmodifieddate', since, properties: r.properties }));
+      if (rows === null) {
+        notes.push(`${r.label} could not be read with this key`);
+        continue;
+      }
+      for (const row of rows) {
+        const a = r.parse(row);
+        if (a && a.occurredAt >= since) activities.push(a);
+      }
+    }
+    // Only the ones not stored yet need their contacts read (each read spends HubSpot's daily allowance).
+    const stored = await this.storedItemIds(tool, activities.map((a) => `${a.kind}:${a.id}`));
+    const fresh = activities.filter((a) => !stored.has(`${a.kind}:${a.id}`));
+    const emails = await this.hubspotContactEmails(s, fresh);
+    if (emails === null) notes.push('The contacts of calls and meetings could not be read with this key');
+    const items: IncomingItem[] = [];
+    for (const a of fresh) {
+      const contactEmail = emails?.get(`${a.kind}:${a.id}`) ?? null;
+      if (a.kind === 'call' && !contactEmail && now.getTime() - a.occurredAt.getTime() < HUBSPOT_CONTACT_GRACE_MS) continue;
+      items.push({ externalId: `${a.kind}:${a.id}`, kind: a.kind, occurredAt: a.occurredAt, externalUserId: a.ownerId, contactEmail, mailboxAddress: null, ...(a.backdated ? { backdated: true } : {}) });
+    }
+    const counts = await this.ingest.ingest(tool, items);
+
+    // New contacts of the linked owners become leads (optional), under the same rules as Apollo's. An owner linked later
+    // gets their contacts of the window at the next sync.
+    const linked = (await this.prisma.integrationUserLink.findMany({ where: { tool, closedAt: null }, select: { externalUserId: true } })).map((l) => l.externalUserId);
+    const contacts: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < linked.length; i += 100) {
+      const ownerFilter = { propertyName: 'hubspot_owner_id', operator: 'IN', values: linked.slice(i, i + 100) };
+      const rows = await optionalRead(() =>
+        this.hubspot.search(s, { object: 'contacts', timeProperty: 'createdate', since, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'createdate', 'hubspot_owner_id', 'hs_email_optout'], filters: [ownerFilter] }),
+      );
+      if (rows === null) {
+        notes.push('New contacts could not be read with this key');
+        break;
+      }
+      contacts.push(...rows);
+    }
+    await this.importContacts(tool, 'hubspot', contacts.map(hubspotContact).filter((x) => x !== null), since);
+
+    // Deals, shown only (optional).
+    const deals = await this.syncHubspotDeals(c, s);
+    if (deals === 'not_allowed') notes.push('Deals could not be read with this key');
+    if (deals === 'no_labels') notes.push('Deal pipeline and stage names could not be read with this key');
+
+    return { counts, note: notes.length ? notes.join('. ') : null, failure: null };
+  }
+
+  /** The key can no longer read deals: the stored copy is dropped, so nobody keeps seeing deals that may have moved on. */
+  private async dropHubspotDeals(): Promise<'not_allowed'> {
+    await this.prisma.integrationHubspotDeal.deleteMany({});
+    return 'not_allowed';
+  }
+
+  private async storedItemIds(tool: IntegrationTool, externalIds: string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    for (let i = 0; i < externalIds.length; i += 1000) {
+      const rows = await this.prisma.integrationItem.findMany({ where: { tool, externalId: { in: externalIds.slice(i, i + 1000) } }, select: { externalId: true } });
+      for (const r of rows) out.add(r.externalId);
+    }
+    return out;
+  }
+
+  /**
+   * Each call's or meeting's contact's email (`call:<id>` -> email): the lowest contact id, since HubSpot does not promise an
+   * order. null: the key cannot read them.
+   */
+  private async hubspotContactEmails(s: HubspotSession, activities: HubspotActivity[]): Promise<Map<string, string> | null> {
+    const out = new Map<string, string>();
+    const first = new Map<string, string>();
+    for (const object of ['calls', 'meetings'] as const) {
+      const kind = object === 'calls' ? 'call' : 'meeting';
+      const ids = activities.filter((a) => a.kind === kind).map((a) => a.id);
+      if (!ids.length) continue;
+      const links = await optionalRead(() => this.hubspot.associations(s, object, 'contacts', ids));
+      if (links === null) return null;
+      for (const [id, contactIds] of links) {
+        const lowest = [...contactIds].sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))[0];
+        if (lowest) first.set(`${kind}:${id}`, lowest);
+      }
+    }
+    if (!first.size) return out;
+    const rows = await optionalRead(() => this.hubspot.batchRead(s, 'contacts', [...first.values()], ['email']));
+    if (rows === null) return null;
+    const emailOf = new Map(rows.map(hubspotContactEmail).filter((x) => x !== null).map((x) => [x.id, x.email]));
+    for (const [key, contactId] of first) {
+      const address = emailOf.get(contactId);
+      if (address) out.set(key, address);
+    }
+    return out;
+  }
+
+  /**
+   * HubSpot deals of the linked owners (open ones, and ones closed since the connection was turned on), kept as HubSpot
+   * last reported them. Nothing is written into the Pipeline (sales_deals) and nothing counts toward a target (plan Q1, Q2).
+   * A stored deal this read no longer returns (deleted in HubSpot, given to an owner nobody is linked to, closed before the
+   * start, or its owner's link closed or moved) is removed, so nobody keeps seeing a deal that is not theirs.
+   */
+  private async syncHubspotDeals(c: IntegrationConnection, s: HubspotSession): Promise<'ok' | 'not_allowed' | 'no_labels'> {
+    const links = await this.prisma.integrationUserLink.findMany({ where: { tool: 'hubspot', closedAt: null }, select: { externalUserId: true, employeeId: true } });
+    if (!links.length) {
+      await this.prisma.integrationHubspotDeal.deleteMany({});
+      return 'ok';
+    }
+    const holder = new Map(links.map((l) => [l.externalUserId, l.employeeId]));
+    const now = this.clock.now();
+    const fromDay = c.syncFrom ? c.syncFrom.toISOString().slice(0, 10) : companyDay(now);
+    const properties = ['dealname', 'pipeline', 'dealstage', 'amount', 'deal_currency_code', 'closedate', 'hs_is_closed', 'hs_is_closed_won', 'hubspot_owner_id', 'hs_lastmodifieddate'];
+    const owners = [...holder.keys()];
+    const found: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < owners.length; i += 100) {
+      const ownerFilter = { propertyName: 'hubspot_owner_id', operator: 'IN', values: owners.slice(i, i + 100) };
+      const open = await optionalRead(() =>
+        this.hubspot.search(s, { object: 'deals', timeProperty: 'hs_lastmodifieddate', since: new Date(0), properties, filters: [{ propertyName: 'hs_is_closed', operator: 'EQ', value: 'false' }, ownerFilter] }),
+      );
+      if (open === null) return this.dropHubspotDeals();
+      const closed = await optionalRead(() =>
+        this.hubspot.search(s, { object: 'deals', timeProperty: 'closedate', since: companyDayRange(fromDay).start, properties, filters: [{ propertyName: 'hs_is_closed', operator: 'EQ', value: 'true' }, ownerFilter] }),
+      );
+      if (closed === null) return this.dropHubspotDeals();
+      found.push(...open, ...closed);
+    }
+    const pipelines = await optionalRead(() => this.hubspot.pipelines(s));
+    const labels = hubspotPipelineLabels(pipelines ?? []);
+    const deals = found.map(hubspotDeal).filter((x) => x !== null);
+    const before = new Map<string, { employeeId: string | null; pipelineLabel: string | null; stageLabel: string | null; hubspotUpdatedAt: Date | null }>();
+    const dealIds = deals.map((d) => d.id);
+    for (let i = 0; i < dealIds.length; i += 1000) {
+      const rows = await this.prisma.integrationHubspotDeal.findMany({
+        where: { hubspotDealId: { in: dealIds.slice(i, i + 1000) } },
+        select: { hubspotDealId: true, employeeId: true, pipelineLabel: true, stageLabel: true, hubspotUpdatedAt: true },
+      });
+      for (const r of rows) before.set(r.hubspotDealId, r);
+    }
+    const kept = new Set<string>();
+    for (const deal of deals) {
+      const employeeId = deal.ownerId ? (holder.get(deal.ownerId) ?? null) : null;
+      if (!employeeId) continue;
+      kept.add(deal.id);
+      const data = {
+        ownerExternalId: deal.ownerId,
+        employeeId,
+        name: deal.name,
+        pipelineId: deal.pipelineId,
+        pipelineLabel: deal.pipelineId ? (labels.pipelines.get(deal.pipelineId) ?? null) : null,
+        stageId: deal.stageId,
+        stageLabel: deal.stageId ? (labels.stages.get(deal.stageId) ?? null) : null,
+        amount: deal.amount,
+        currencyCode: deal.currencyCode,
+        closeDate: deal.closeDate,
+        isClosed: deal.closed,
+        isWon: deal.won,
+        hubspotUpdatedAt: deal.updatedAt,
+        updatedAt: now,
+      };
+      // Unchanged in HubSpot and here: nothing to write.
+      const was = before.get(deal.id);
+      if (was && was.employeeId === employeeId && was.pipelineLabel === data.pipelineLabel && was.stageLabel === data.stageLabel && deal.updatedAt !== null && was.hubspotUpdatedAt?.getTime() === deal.updatedAt.getTime()) continue;
+      await this.prisma.integrationHubspotDeal.upsert({ where: { hubspotDealId: deal.id }, create: { hubspotDealId: deal.id, firstSeenAt: now, ...data }, update: data });
+    }
+    const stale = (await this.prisma.integrationHubspotDeal.findMany({ select: { id: true, hubspotDealId: true } })).filter((r) => !kept.has(r.hubspotDealId)).map((r) => r.id);
+    for (let i = 0; i < stale.length; i += 1000) await this.prisma.integrationHubspotDeal.deleteMany({ where: { id: { in: stale.slice(i, i + 1000) } } });
+    return pipelines === null ? 'no_labels' : 'ok';
   }
 
   // ---------------------------------------------------------------------------------------------------------- Apollo
@@ -283,7 +507,7 @@ export class SyncService {
 
     const contacts = await this.apollo.contacts(session, since);
     if (contacts === null) notes.push('New contacts could not be read with this key');
-    await this.importContacts(tool, (contacts ?? []).map(apolloContact).filter((x) => x !== null), since);
+    await this.importContacts(tool, 'apollo', (contacts ?? []).map(apolloContact).filter((x) => x !== null), since);
 
     return { counts, note: notes.length ? notes.join('. ') : null, failure: null };
   }
@@ -295,7 +519,7 @@ export class SyncService {
    * sync window; nothing about them is stored. The same person saved in two Apollo accounts becomes one lead: the first
    * import wins and the other is skipped as a duplicate (ownership never moves).
    */
-  private async importContacts(tool: IntegrationTool, contacts: ApolloContact[], since: Date): Promise<void> {
+  private async importContacts(tool: IntegrationTool, source: 'apollo' | 'hubspot', contacts: Array<ApolloContact & { optedOut?: boolean }>, since: Date): Promise<void> {
     for (const contact of contacts.filter((x) => x.createdAt >= since).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
       const externalId = `contact:${contact.id}`.slice(0, 300);
       if (await this.prisma.integrationItem.findUnique({ where: { tool_externalId: { tool, externalId } }, select: { id: true } })) continue;
@@ -303,18 +527,20 @@ export class SyncService {
       if (!holder) continue;
       const e = await this.prisma.employee.findUnique({ where: { id: holder }, include: { level: true, role: true } });
       if (!e || e.status !== 'active' || !(await this.permissions.can(e.id, SALES_OWN))) continue;
-      const dto = createSalesLeadSchema.safeParse({
-        source: 'apollo',
+      // HubSpot: someone who opted out of email there is never turned into a lead (plan Q8); it is still marked as seen.
+      const fields = {
         fullName: contact.name,
         email: contact.email,
         jobTitle: contact.title ?? undefined,
         company: contact.company ? { name: contact.company } : undefined,
-      });
-      if (dto.success) {
+      };
+      const dto = contact.optedOut ? null : source === 'apollo' ? createSalesLeadSchema.safeParse({ source: 'apollo', ...fields }) : toolSalesLeadSchema.safeParse({ source: 'hubspot', ...fields });
+      if (dto?.success) {
         try {
           const made = await this.leads.create({ id: e.id, empId: e.empId, fullName: e.fullName, levelNumber: e.level.number, roleKey: e.role.key }, dto.data, CLIENT);
           // Module 15 names the owner on its own entry. Who really did it is this sync, going by the tool's owner field.
-          await this.audit.record({ actorId: null, action: 'integrations.lead.imported', targetType: 'sales_lead', targetId: made.id, details: { source: 'apollo', apolloAccount: tool, onBehalfOf: e.empId, apolloContactId: contact.id }, ...CLIENT });
+          const details = source === 'apollo' ? { source: 'apollo', apolloAccount: tool, onBehalfOf: e.empId, apolloContactId: contact.id } : { source: 'hubspot', onBehalfOf: e.empId, hubspotContactId: contact.id };
+          await this.audit.record({ actorId: null, action: 'integrations.lead.imported', targetType: 'sales_lead', targetId: made.id, details, ...CLIENT });
         } catch (error) {
           // Already a lead, or on the do-not-contact list: that is the rule working. Anything else is tried again.
           const status = error instanceof HttpException ? error.getStatus() : null;
@@ -413,7 +639,7 @@ export class SyncService {
     if (!answers.length) return;
     const fetchedAt = this.clock.now();
     await this.prisma.integrationRawResponse.createMany({
-      data: answers.map((a) => ({ tool, runId, endpoint: a.endpoint, body: redactRaw(a.body) as Prisma.InputJsonValue, fetchedAt })),
+      data: answers.map((a) => ({ tool, runId, endpoint: a.endpoint, body: (tool === 'hubspot' ? redactRaw(a.body, 0, HUBSPOT_KEPT) : redactRaw(a.body)) as Prisma.InputJsonValue, fetchedAt })),
     });
   }
 }

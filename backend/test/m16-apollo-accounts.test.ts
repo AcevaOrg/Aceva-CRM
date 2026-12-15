@@ -95,6 +95,7 @@ describe('Option B: adding an Apollo account', () => {
       [SARA, 'not_connected', true],
       ['millionverifier', 'not_connected', false],
       ['mailboxes', 'not_connected', false],
+      ['hubspot', 'not_connected', false],
     ]);
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: 'integrations.account.created' } });
     expect(audit).toMatchObject({ targetId: SARA, actorId: ids[CTO] });
@@ -219,7 +220,7 @@ describe('Option B: removing an added account', () => {
     expect(await prisma.integrationUserLink.count({ where: { tool: SARA } })).toBe(1);
     expect(await prisma.integrationItem.count({ where: { tool: SARA } })).toBe(itemsBefore);
 
-    expect((await overview()).connections.map((c: { tool: string }) => c.tool)).toEqual(['apollo', 'millionverifier', 'mailboxes']);
+    expect((await overview()).connections.map((c: { tool: string }) => c.tool)).toEqual(['apollo', 'millionverifier', 'mailboxes', 'hubspot']);
     await as(CTO).get(`${API}/integrations/${SARA}`).expect(404);
     await as(CTO).post(`${API}/integrations/${SARA}/sync-now`).expect(404);
     expect((await as(CTO).post(`${API}/integrations/apollo-accounts`).send({ label: 'sara', displayName: 'Team Sara Again' }).expect(409)).body.code).toBe('name_taken');

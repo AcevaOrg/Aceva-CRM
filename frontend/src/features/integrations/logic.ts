@@ -18,7 +18,7 @@ export interface ToolMeta {
   advice?: string;
 }
 
-type BaseTool = "apollo" | "millionverifier" | "mailboxes" | "salesforce";
+type BaseTool = "apollo" | "millionverifier" | "mailboxes" | "hubspot" | "salesforce";
 
 const BASE_META: Record<BaseTool, ToolMeta> = {
   apollo: {
@@ -54,6 +54,17 @@ const BASE_META: Record<BaseTool, ToolMeta> = {
     keyLabel: "Mailbox password",
     linksUsers: true,
   },
+  hubspot: {
+    id: "hubspot",
+    name: "HubSpot",
+    short: "HS",
+    color: "oklch(0.68 0.18 40)",
+    reads: "The list of HubSpot owners (to link each one to an Emp-ID); calls and meetings; new contacts; deals (shown only, never counted toward a target). Emails are not read from HubSpot: they are counted from Apollo and the outreach mailboxes.",
+    how: "HubSpot's official API with a read-only Service Key, every 15 to 30 minutes. Aceva never writes to HubSpot.",
+    limits: "The Service Key is kept encrypted on the server only and changed every 3 months. HubSpot limits calls per day, so the system asks only for what changed since the last sync.",
+    keyLabel: "Service Key",
+    linksUsers: true,
+  },
   salesforce: {
     id: "salesforce",
     name: "Salesforce",
@@ -69,7 +80,7 @@ const BASE_META: Record<BaseTool, ToolMeta> = {
 };
 
 /** The fixed tools; every "apollo-<label>" account is an Apollo connection too (Option B). */
-export const BASE_TOOLS: ToolId[] = ["apollo", "millionverifier", "mailboxes", "salesforce"];
+export const BASE_TOOLS: ToolId[] = ["apollo", "millionverifier", "mailboxes", "hubspot", "salesforce"];
 
 /** A tool name the screens know: one of the fixed tools or an added Apollo account with a valid name. */
 export function isKnownTool(tool: string): tool is ToolId {
@@ -91,10 +102,10 @@ export function toolMeta(tool: ToolId, displayName?: string): ToolMeta {
   return { ...base, id: tool, name: team ? `${base.name} (${team})` : base.name };
 }
 
-const RANK: Record<BaseTool, number> = { apollo: 0, millionverifier: 2, mailboxes: 3, salesforce: 4 };
+const RANK: Record<BaseTool, number> = { apollo: 0, millionverifier: 2, mailboxes: 3, hubspot: 4, salesforce: 5 };
 const rankOf = (tool: ToolId) => (tool === "apollo" ? 0 : isApolloTool(tool) ? 1 : RANK[tool as BaseTool]);
 
-/** Card order: the first Apollo account, the added ones by name, then MillionVerifier, the mailboxes and Salesforce. */
+/** Card order: the first Apollo account, the added ones by name, then MillionVerifier, the mailboxes, HubSpot and Salesforce. */
 export function sortConnections<T extends { tool: ToolId }>(list: T[]): T[] {
   return [...list].sort((a, b) => rankOf(a.tool) - rankOf(b.tool) || a.tool.localeCompare(b.tool));
 }
@@ -106,6 +117,7 @@ export const ACTIVITY_KIND_TEXT: Record<UnmatchedItem["kind"], string> = {
   bounce: "Email bounced",
   call: "Call made",
   email_check: "Email checked",
+  meeting: "Meeting",
 };
 
 export const BOUNCE_LIMIT_PCT = 3;

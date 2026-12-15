@@ -8,7 +8,7 @@ import { ALERT_KINDS, ALERT_SEVERITIES, empIdSchema } from './events';
 // ---------------------------------------------------------------------------
 
 /** Where an activity event comes from: this system, or a connected sales tool (Module 16). */
-export const ACTIVITY_SOURCES = ['aceva', 'apollo', 'millionverifier', 'mailbox'] as const;
+export const ACTIVITY_SOURCES = ['aceva', 'apollo', 'millionverifier', 'mailbox', 'hubspot'] as const;
 export const activitySourceSchema = z.enum(ACTIVITY_SOURCES);
 export type ActivitySource = z.infer<typeof activitySourceSchema>;
 

@@ -788,7 +788,7 @@ describe('Module 15.1: leads and companies contracts', () => {
 
   it('a lead needs a name and a source from the plan list; email, website and LinkedIn must be real addresses', async () => {
     const { createSalesLeadSchema, SALES_LEAD_SOURCES } = await import('./sales');
-    expect([...SALES_LEAD_SOURCES]).toEqual(['apollo', 'fiverr', 'linkedin', 'referral', 'website', 'field', 'walk_in']);
+    expect([...SALES_LEAD_SOURCES]).toEqual(['apollo', 'fiverr', 'linkedin', 'referral', 'website', 'field', 'walk_in', 'hubspot']);
     const ok = createSalesLeadSchema.parse({ fullName: ' Ayesha Khan ', source: 'linkedin', email: 'ayesha@acme.com', company: { name: 'Acme', website: 'acme.com' } });
     expect(ok.fullName).toBe('Ayesha Khan');
     expect(createSalesLeadSchema.parse({ fullName: 'A', source: 'walk_in', email: '' }).email).toBeNull();
@@ -871,7 +871,7 @@ describe('Module 15.3: activities and follow-ups contracts', () => {
     const { SALES_MANUAL_ACTIVITY_KINDS, SALES_ACTIVITY_KINDS, SALES_ACTIVITY_SOURCES, SALES_ACTIVITY_STAGE } = await import('./sales');
     expect([...SALES_MANUAL_ACTIVITY_KINDS]).toEqual(['call', 'email_sent', 'reply', 'meeting', 'linkedin', 'whatsapp', 'fiverr', 'proposal', 'note']);
     expect(SALES_ACTIVITY_KINDS).toContain('follow_up');
-    expect([...SALES_ACTIVITY_SOURCES]).toEqual(['manual', 'apollo', 'millionverifier', 'mailbox']);
+    expect([...SALES_ACTIVITY_SOURCES]).toEqual(['manual', 'apollo', 'millionverifier', 'mailbox', 'hubspot']);
     expect(SALES_ACTIVITY_STAGE).toEqual({ call: 'contacted', email_sent: 'contacted', linkedin: 'contacted', whatsapp: 'contacted', fiverr: 'contacted', reply: 'replied' });
   });
 

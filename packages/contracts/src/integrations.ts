@@ -6,7 +6,8 @@ import { daySchema, decisionReasonSchema } from './shared';
 
 // ---------------------------------------------------------------------------
 // Module 16: sales tool integrations (plan section 21, spec section 9.16).
-// Apollo (read only), MillionVerifier (email checks) and the outreach mailboxes (read-only IMAP, headers only).
+// Apollo (read only), MillionVerifier (email checks), the outreach mailboxes (read-only IMAP, headers only) and HubSpot
+// (read only: owners, calls, meetings, contacts and deals; plan docs/PLAN-HUBSPOT.md).
 // A saved key or password is never sent back: only the last 4 characters of an API key, and nothing of a password.
 // ---------------------------------------------------------------------------
 
@@ -14,7 +15,7 @@ import { daySchema, decisionReasonSchema } from './shared';
  * The connections that always exist (one row each). Salesforce is listed on the screen but is not connectable (plan:
  * Module 15 does its job). More Apollo accounts can be added next to the first one (see APOLLO_TOOL_RULE).
  */
-export const INTEGRATION_TOOLS = ['apollo', 'millionverifier', 'mailboxes'] as const;
+export const INTEGRATION_TOOLS = ['apollo', 'millionverifier', 'mailboxes', 'hubspot'] as const;
 
 /**
  * Apollo accounts (Option B, one per sales team). The first account keeps the name "apollo", so its key and history need
@@ -32,7 +33,7 @@ export const APOLLO_LABEL_RULE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const APOLLO_ACCOUNTS_MAX = 20;
 
 export type ApolloTool = typeof APOLLO_TOOL | `${typeof APOLLO_TOOL_PREFIX}${string}`;
-export type IntegrationTool = ApolloTool | 'millionverifier' | 'mailboxes';
+export type IntegrationTool = ApolloTool | 'millionverifier' | 'mailboxes' | 'hubspot';
 
 /** True for a valid extra-account label (without the "apollo-" prefix). */
 export function isApolloLabel(label: string): boolean {
@@ -46,14 +47,14 @@ export function isApolloTool(tool: string): tool is ApolloTool {
 
 /** Any connection name the system accepts. */
 export function isIntegrationTool(tool: string): tool is IntegrationTool {
-  return tool === 'millionverifier' || tool === 'mailboxes' || isApolloTool(tool);
+  return tool === 'millionverifier' || tool === 'mailboxes' || tool === 'hubspot' || isApolloTool(tool);
 }
 
 export const integrationToolSchema = z.custom<IntegrationTool>((v) => typeof v === 'string' && isIntegrationTool(v), 'Unknown integration');
 
-/** Tools whose users are linked to an Emp-ID: every Apollo account, and the mailboxes. */
+/** Tools whose users are linked to an Emp-ID: every Apollo account, the mailboxes and HubSpot (its owners). */
 export function isLinkedTool(tool: string): boolean {
-  return tool === 'mailboxes' || isApolloTool(tool);
+  return tool === 'mailboxes' || tool === 'hubspot' || isApolloTool(tool);
 }
 
 /** The label typed for a new Apollo account. Upper case is not changed silently: the name must be typed as it is kept. */
@@ -98,8 +99,11 @@ export const INTEGRATION_KEY_ROTATION_DAYS = 90;
 /** "The tool's raw answers are kept for 30 days to help fix problems, then deleted." */
 export const INTEGRATION_RAW_DAYS = 30;
 
-/** What one tool item records (plan: "email sent, reply, bounce, call or email check"). */
-export const INTEGRATION_ITEM_KINDS = ['email_sent', 'reply', 'bounce', 'call', 'email_check'] as const;
+/**
+ * What one tool item records (plan: "email sent, reply, bounce, call or email check"). A meeting comes only from HubSpot:
+ * it is shown in synced activity and is not counted toward any target.
+ */
+export const INTEGRATION_ITEM_KINDS = ['email_sent', 'reply', 'bounce', 'call', 'email_check', 'meeting'] as const;
 export type IntegrationItemKind = (typeof INTEGRATION_ITEM_KINDS)[number];
 
 export const INTEGRATION_RUN_RESULTS = ['running', 'ok', 'retrying', 'failed'] as const;
@@ -214,6 +218,37 @@ export type VerifyLeadsRequest = z.infer<typeof verifyLeadsSchema>;
 export const toolActivityQuerySchema = z.object({ day: daySchema.optional(), empId: empIdSchema.optional() });
 export type ToolActivityQuery = z.infer<typeof toolActivityQuerySchema>;
 
+/** GET /sales/hubspot-deals: the caller's HubSpot deals, or (the sales manager) a team member's. */
+export const hubspotDealsQuerySchema = z.object({ empId: empIdSchema.optional() });
+export type HubspotDealsQuery = z.infer<typeof hubspotDealsQuerySchema>;
+
+/**
+ * A HubSpot deal as HubSpot last reported it. Shown only: it is not part of the Pipeline, is never counted toward a
+ * target, and the amount is in HubSpot's currency, never converted.
+ */
+export interface HubspotDealView {
+  id: string;
+  name: string;
+  pipeline: string | null;
+  stage: string | null;
+  /** The amount as HubSpot gives it (a decimal in text), with its currency code. */
+  amount: string | null;
+  currencyCode: string | null;
+  closeDate: string | null;
+  closed: boolean;
+  won: boolean;
+  updatedAt: string | null;
+}
+
+export interface HubspotDealsView {
+  person: SalesPersonRef;
+  deals: HubspotDealView[];
+  /** More deals than the list shows (the first 500, open ones first). */
+  truncated: boolean;
+  /** When HubSpot was last read successfully (null: never, or HubSpot is not connected). */
+  lastSuccessAt: string | null;
+}
+
 /** POST /sales/tool-activity/:id/flag: "this count is wrong". */
 export const flagToolActivitySchema = z.object({ reason: decisionReasonSchema }).strict();
 export type FlagToolActivityRequest = z.infer<typeof flagToolActivitySchema>;
@@ -296,6 +331,11 @@ export interface ToolUserView {
   /** The tool no longer lists this user. */
   gone: boolean;
   waitingItems: number;
+  /**
+   * HubSpot only: the active salesperson whose work email equals this owner's email, offered on the screen. Nothing is
+   * linked until the CTO or the Director clicks. null for every other tool.
+   */
+  suggestedEmpId: string | null;
 }
 
 export interface IntegrationRunView {
@@ -327,6 +367,8 @@ export interface IntegrationToolDetailView {
 export interface IntegrationTestResultView {
   ok: boolean;
   canRead: string[];
+  /** HubSpot: what this key cannot read, with the missing scope's name when HubSpot gave it. The sync still runs. */
+  cannotRead?: string[];
   error: string | null;
 }
 
@@ -393,6 +435,8 @@ export interface SalesToolStatusView {
   apollo: { connected: boolean; failing: boolean; lastSuccessAt: string | null };
   mailboxes: { connected: boolean; failing: boolean; lastSuccessAt: string | null };
   millionverifier: { connected: boolean; failing: boolean; creditsLeft: number | null };
+  /** HubSpot, when its connection exists. */
+  hubspot?: { connected: boolean; failing: boolean; lastSuccessAt: string | null };
 }
 
 export interface VerifyLeadsPreviewView {

@@ -1,4 +1,4 @@
-import { INTEGRATION_KEY_ROTATION_DAYS, INTEGRATION_RETRY_MINUTES, type IntegrationRunResult, type IntegrationStatus } from '@aceva/contracts';
+import { INTEGRATION_KEY_ROTATION_DAYS, INTEGRATION_RETRY_MINUTES, isApolloTool, type IntegrationRunResult, type IntegrationStatus } from '@aceva/contracts';
 
 /** Module 16: when to sync again, and what a connection looks like. Pure: no database, no network. */
 
@@ -40,6 +40,11 @@ export function statusOf(c: ConnectionState): IntegrationStatus {
   if (!c.enabled) return 'off';
   if (c.paused) return 'paused';
   return c.failingSince ? 'failing' : 'working';
+}
+
+/** The keys that are changed every 3 months: every Apollo account's master key, and the HubSpot Service Key. */
+export function rotatesKey(tool: string): boolean {
+  return tool === 'hubspot' || isApolloTool(tool);
 }
 
 /** The Apollo master key "is changed every 3 months". */
