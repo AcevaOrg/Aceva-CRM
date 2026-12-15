@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
+  type HubspotDealsQuery,
+  type HubspotDealsView,
   INTEGRATION_ITEM_KINDS,
   type IntegrationItemKind,
   type IntegrationTool,
@@ -59,11 +61,13 @@ export class ToolActivityService {
   /** GET /sales/tool-status */
   async status(): Promise<SalesToolStatusView> {
     const connected = (s: string) => s === 'working' || s === 'failing';
-    const apolloTools = (await this.connections.tools()).filter((t) => isApolloTool(t));
-    const [apollos, mailboxes, millionVerifier] = await Promise.all([
+    const tools = await this.connections.tools();
+    const apolloTools = tools.filter((t) => isApolloTool(t));
+    const [apollos, mailboxes, millionVerifier, hubspot] = await Promise.all([
       Promise.all(apolloTools.map((t) => this.connections.view(t))),
       this.connections.view('mailboxes'),
       this.connections.view('millionverifier'),
+      tools.includes('hubspot') ? this.connections.view('hubspot') : null,
     ]);
     // One combined Apollo status: on when any account is on, failing when any account that is on fails, and only as
     // fresh as the stalest account that is on.
@@ -75,6 +79,42 @@ export class ToolActivityService {
       apollo: { connected: on.length > 0, failing: on.some((a) => a.status === 'failing'), lastSuccessAt: stalest },
       mailboxes: { connected: connected(mailboxes.status), failing: mailboxes.status === 'failing', lastSuccessAt: mailboxes.lastSuccessAt },
       millionverifier: { connected: connected(millionVerifier.status), failing: millionVerifier.status === 'failing', creditsLeft: millionVerifier.creditsLeft },
+      // Only once HubSpot has a key, so the answer is exactly what it was for a company that does not use HubSpot.
+      ...(hubspot && hubspot.status !== 'not_connected'
+        ? { hubspot: { connected: connected(hubspot.status), failing: hubspot.status === 'failing', lastSuccessAt: hubspot.lastSuccessAt } }
+        : {}),
+    };
+  }
+
+  /**
+   * GET /sales/hubspot-deals: one person's HubSpot deals, shown read-only (plan Q11: the person, their sales manager, and
+   * the CEO/Owner, Director and CTO, by the same rules as synced activity). Never part of the Pipeline or any target.
+   */
+  async hubspotDeals(actor: Actor, query: HubspotDealsQuery): Promise<HubspotDealsView> {
+    const a = await this.access.of(actor);
+    const who = query.empId && query.empId !== actor.empId ? await this.teamMember(a, query.empId) : { id: actor.id, empId: actor.empId, fullName: actor.fullName };
+    const [rows, connection] = await Promise.all([
+      this.prisma.integrationHubspotDeal.findMany({ where: { employeeId: who.id }, orderBy: [{ isClosed: 'asc' }, { closeDate: 'asc' }, { name: 'asc' }], take: LIST_LIMIT + 1 }),
+      this.prisma.integrationConnection.findUnique({ where: { tool: 'hubspot' }, select: { lastSuccessAt: true, enabled: true } }),
+    ]);
+    // Shown only while HubSpot is on (the screen hides the card too).
+    if (!connection?.enabled) rows.length = 0;
+    return {
+      person: person(who),
+      lastSuccessAt: connection?.lastSuccessAt?.toISOString() ?? null,
+      truncated: rows.length > LIST_LIMIT,
+      deals: rows.slice(0, LIST_LIMIT).map((d) => ({
+        id: d.id,
+        name: d.name,
+        pipeline: d.pipelineLabel,
+        stage: d.stageLabel,
+        amount: d.amount === null ? null : d.amount.toFixed(2),
+        currencyCode: d.currencyCode,
+        closeDate: d.closeDate?.toISOString() ?? null,
+        closed: d.isClosed,
+        won: d.isWon,
+        updatedAt: d.hubspotUpdatedAt?.toISOString() ?? null,
+      })),
     };
   }
 

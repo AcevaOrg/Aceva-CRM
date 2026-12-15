@@ -9,7 +9,7 @@ import { ActivitiesService } from '../sales/activities.service';
 import { DncService } from '../sales/dnc.service';
 import { SalesAccessService } from '../sales/sales-access.service';
 import { ToolError } from './connectors/tool-error';
-import { holderAt, pickSameEmail, SAME_EMAIL_WINDOW_MS, type LinkPeriod } from './rules/item-rules';
+import { callPartners, holderAt, pickSameCall, pickSameEmail, SAME_CALL_WINDOW_MS, SAME_EMAIL_WINDOW_MS, type LinkPeriod } from './rules/item-rules';
 import { APOLLO_TOOLS_WHERE, sourceOf, toolName } from './rules/tool-names';
 
 type Tx = Prisma.TransactionClient;
@@ -24,6 +24,8 @@ export interface IncomingItem {
   mailboxAddress: string | null;
   /** Keep it only when the other side is one of Aceva's leads (an inbound email that does not say it is a reply). */
   onlyIfLead?: boolean;
+  /** Logged in the tool long after it happened (HubSpot, plan Q6): recorded for the person, left out of the counts. */
+  backdated?: boolean;
 }
 
 export interface IngestCounts {
@@ -41,6 +43,7 @@ const KIND_TEXT: Record<IntegrationItemKind, string> = {
   bounce: 'Email bounced',
   call: 'Call made',
   email_check: 'Email address checked',
+  meeting: 'Meeting',
 };
 const KIND_DONE: Record<IntegrationItemKind, string> = {
   email_sent: 'Sent an email',
@@ -48,6 +51,7 @@ const KIND_DONE: Record<IntegrationItemKind, string> = {
   bounce: 'Had an email bounce',
   call: 'Made a call',
   email_check: 'Checked an email address',
+  meeting: 'Had a meeting',
 };
 
 /** As for a contact logged by hand: nothing may be dated more than a little ahead of the server's clock. */
@@ -63,6 +67,7 @@ interface StoredItem {
   kind: string;
   occurredAt: Date;
   contactEmail: string | null;
+  excludedAt?: Date | null;
 }
 
 /**
@@ -98,10 +103,12 @@ export class IngestService {
     // a lead from ever being archived.
     const latest = this.clock.now().getTime() + FUTURE_SLACK_MS;
     const ordered = incoming.filter((i) => i.occurredAt.getTime() <= latest).sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+    // Apollo's calls are compared with HubSpot's only once HubSpot has sent a call (without HubSpot, Apollo works as before).
+    const checkCalls = callPartners(tool) !== 'hubspot' || !!(await this.prisma.integrationItem.findFirst({ where: { tool: 'hubspot', kind: 'call' }, select: { id: true } }));
     for (const item of ordered) {
       if (seen.has(item.externalId)) continue;
       seen.add(item.externalId);
-      const outcome = await this.prisma.$transaction((tx) => this.ingestOne(tx, tool, item));
+      const outcome = await this.prisma.$transaction((tx) => this.ingestOne(tx, tool, item, checkCalls));
       if (outcome === 'skipped') continue;
       counts.items++;
       if (outcome === 'duplicate') counts.duplicates++;
@@ -156,13 +163,13 @@ export class IngestService {
     return db.integrationUserLink.findMany({ where: { tool, externalUserId }, select: { employeeId: true, linkedAt: true, closedAt: true } });
   }
 
-  private async ingestOne(tx: Tx, tool: IntegrationTool, item: IncomingItem): Promise<'assigned' | 'duplicate' | 'unmatched' | 'skipped'> {
+  private async ingestOne(tx: Tx, tool: IntegrationTool, item: IncomingItem, checkCalls: boolean): Promise<'assigned' | 'duplicate' | 'unmatched' | 'skipped'> {
     // Two syncs (an Apollo account and the mailboxes, or two Apollo accounts) must not decide about the same email at once.
     const lock = item.mailboxAddress ?? item.contactEmail ?? item.externalId;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`integration_mail:${lock}`}, 0))`;
     if (await tx.integrationItem.findUnique({ where: { tool_externalId: { tool, externalId: item.externalId } }, select: { id: true } })) return 'skipped';
     if (item.onlyIfLead && !(item.contactEmail && (await this.leadByEmail(tx, item.contactEmail)))) return 'skipped';
-    const sameId = await this.sameEmail(tx, tool, item);
+    const sameId = (await this.sameEmail(tx, tool, item)) ?? (checkCalls ? await this.sameCall(tx, tool, item) : null);
     const row = await tx.integrationItem.create({
       data: {
         tool,
@@ -173,6 +180,8 @@ export class IngestService {
         mailboxAddress: item.mailboxAddress,
         contactEmail: item.contactEmail,
         duplicateOfId: sameId,
+        // Kept, shown as left out, and never counted (the same as an item a flag excluded).
+        excludedAt: item.backdated ? this.clock.now() : null,
         createdAt: this.clock.now(),
       },
     });
@@ -186,6 +195,29 @@ export class IngestService {
     if (!holder) return 'unmatched';
     await this.assign(tx, row, holder);
     return 'assigned';
+  }
+
+  /** The same call already received from the partner tool (HubSpot and an Apollo account). */
+  private async sameCall(tx: Tx, tool: IntegrationTool, item: IncomingItem): Promise<string | null> {
+    const partner = callPartners(tool);
+    if (item.kind !== 'call' || !item.contactEmail || !partner) return null;
+    const candidates = await tx.integrationItem.findMany({
+      where: {
+        ...(partner === 'hubspot' ? { tool: 'hubspot' } : APOLLO_TOOLS_WHERE),
+        kind: 'call',
+        contactEmail: item.contactEmail,
+        duplicateOfId: null,
+        // A call left out (logged long after it happened) never hides the other tool's copy, which then counts.
+        excludedAt: null,
+        occurredAt: { gte: new Date(item.occurredAt.getTime() - SAME_CALL_WINDOW_MS), lte: new Date(item.occurredAt.getTime() + SAME_CALL_WINDOW_MS) },
+        duplicates: { none: { tool } },
+      },
+      select: { id: true, tool: true, kind: true, occurredAt: true, mailboxAddress: true, contactEmail: true },
+    });
+    return pickSameCall(
+      { tool, kind: item.kind, occurredAt: item.occurredAt, mailboxAddress: null, contactEmail: item.contactEmail },
+      candidates.map((c) => ({ ...c, tool: c.tool as IntegrationTool, kind: c.kind as IntegrationItemKind })),
+    );
   }
 
   private async sameEmail(tx: Tx, tool: IntegrationTool, item: IncomingItem): Promise<string | null> {
@@ -232,6 +264,13 @@ export class IngestService {
   private async assign(tx: Tx, item: StoredItem, employeeId: string, knownLeadId?: string): Promise<void> {
     const tool = item.tool as IntegrationTool;
     const kind = item.kind as IntegrationItemKind;
+    // A HubSpot meeting is shown in synced activity only: it goes on no lead's timeline and in no activity log, so it never
+    // counts toward "meetings booked" (plan docs/PLAN-HUBSPOT.md, Q5). An item logged long after it happened (plan Q6) is
+    // only given to the person, shown as left out.
+    if (kind === 'meeting' || (tool === 'hubspot' && item.excludedAt)) {
+      await tx.integrationItem.update({ where: { id: item.id }, data: { employeeId, assignedAt: this.clock.now(), leadId: null, activityId: null } });
+      return;
+    }
     const person = await tx.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { empId: true } });
     const leadId = knownLeadId ?? (item.contactEmail ? await this.workableLead(tx, employeeId, item.contactEmail) : undefined);
     const summary = `${KIND_TEXT[kind]} (${toolName(tool)})`;

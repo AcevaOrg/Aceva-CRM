@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { flagToolActivitySchema, resolveToolActivityFlagSchema, toolActivityFlagsQuerySchema, toolActivityQuerySchema, verifyLeadsSchema } from '@aceva/contracts';
+import { flagToolActivitySchema, hubspotDealsQuerySchema, resolveToolActivityFlagSchema, toolActivityFlagsQuerySchema, toolActivityQuerySchema, verifyLeadsSchema } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { ClientInfo, CurrentActor, RequirePermission, type RequestInfo } from '../access/decorators';
 import { createZodDto } from '../common/zod-validation.pipe';
@@ -13,6 +13,7 @@ class ActivityQueryDto extends createZodDto(toolActivityQuerySchema) {}
 class FlagDto extends createZodDto(flagToolActivitySchema) {}
 class FlagsQueryDto extends createZodDto(toolActivityFlagsQuerySchema) {}
 class ResolveFlagDto extends createZodDto(resolveToolActivityFlagSchema) {}
+class HubspotDealsQueryDto extends createZodDto(hubspotDealsQuerySchema) {}
 
 /**
  * Module 16, the sales team's side (under /sales, so Module 4 records it as "Sales"). Every route needs sales.own; what
@@ -47,6 +48,13 @@ export class SalesToolsController {
   @ApiOperation({ summary: 'M16: how fresh each tool is, so nobody reads old numbers as today\'s' })
   status() {
     return this.activity.status();
+  }
+
+  @Get('hubspot-deals')
+  @RequirePermission(SALES_OWN)
+  @ApiOperation({ summary: 'M16: HubSpot deals, shown read-only (never part of the Pipeline or any target)' })
+  hubspotDeals(@CurrentActor() actor: Actor, @Query() query: HubspotDealsQueryDto) {
+    return this.activity.hubspotDeals(actor, query);
   }
 
   @Get('tool-activity')

@@ -37,13 +37,15 @@ import { badRequest, conflict, notFound } from '../sales/sales-errors';
 import { person } from '../sales/sales-views';
 import { ModuleSettingsService } from '../settings/module-settings.service';
 import { ApolloClient } from './connectors/apollo.client';
+import { HubspotClient, type HubspotObject } from './connectors/hubspot.client';
 import { MillionVerifierClient } from './connectors/millionverifier.client';
 import { safeMessage, ToolError } from './connectors/tool-error';
 import { IngestService } from './ingest.service';
 import { IntegrationAlertsService } from './integration-alerts.service';
 import { apolloUser, type ToolAccount } from './rules/apollo-rules';
+import { hubspotOwner } from './rules/hubspot-rules';
 import { creditRunwayDays, creditsUsedPerDay, CREDIT_BURN_DAYS } from './rules/health-rules';
-import { keyRotationDueAt, statusOf } from './rules/sync-rules';
+import { keyRotationDueAt, rotatesKey, statusOf } from './rules/sync-rules';
 import { APOLLO_TOOLS_WHERE, toolLabel, toolOrder } from './rules/tool-names';
 
 type Tx = Prisma.TransactionClient;
@@ -51,6 +53,14 @@ type Tx = Prisma.TransactionClient;
 export const INTEGRATIONS_OFFBOARDING_CONSUMER = 'integrations-offboarding';
 const RUNS_SHOWN = 15;
 const UNMATCHED_SHOWN = 200;
+
+/** What a HubSpot key is checked for on "Test connection" (owners are required; these are optional, like Apollo's calls). */
+const HUBSPOT_LISTS: Array<{ object: HubspotObject; label: string }> = [
+  { object: 'calls', label: 'Calls' },
+  { object: 'meetings', label: 'Meetings' },
+  { object: 'contacts', label: 'New contacts' },
+  { object: 'deals', label: 'Deals (shown only, never counted)' },
+];
 
 /** A link never ends before it began, even when two servers' clocks differ a little. */
 const closingTime = (linkedAt: Date, now: Date): Date => (now.getTime() > linkedAt.getTime() ? now : linkedAt);
@@ -98,6 +108,7 @@ export class ConnectionsService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly apollo: ApolloClient,
     private readonly millionVerifier: MillionVerifierClient,
+    private readonly hubspot: HubspotClient,
     private readonly ingest: IngestService,
     private readonly alerts: IntegrationAlertsService,
     private readonly metrics: SalesMetricsService,
@@ -159,7 +170,7 @@ export class ConnectionsService implements OnModuleInit {
       status: statusOf({ configured, enabled: c.enabled, paused: c.paused, failingSince: c.failingSince }),
       keyLast4: c.keyLast4,
       keySetAt: c.keySetAt?.toISOString() ?? null,
-      keyRotationDueAt: isApolloTool(tool) && c.keySetAt ? keyRotationDueAt(c.keySetAt).toISOString() : null,
+      keyRotationDueAt: rotatesKey(tool) && c.keySetAt ? keyRotationDueAt(c.keySetAt).toISOString() : null,
       testedAt: c.testedAt?.toISOString() ?? null,
       syncEveryMin: c.syncEveryMin as IntegrationSyncMinutes,
       connectedAt: c.connectedAt?.toISOString() ?? null,
@@ -202,6 +213,7 @@ export class ConnectionsService implements OnModuleInit {
       this.prisma.integrationItem.groupBy({ by: ['externalUserId'], where: { tool, employeeId: null, duplicateOfId: null, kind: { not: 'new_contact' } }, _count: { _all: true } }),
     ]);
     const waitingBy = new Map(waiting.map((w) => [w.externalUserId, w._count._all]));
+    const suggested = tool === 'hubspot' ? await this.hubspotSuggestions(users) : new Map<string, string>();
     return users.map((u) => {
       const open = u.links.find((l) => !l.closedAt) ?? null;
       const lastClosed = u.links.filter((l) => l.closedAt).sort((a, b) => b.closedAt!.getTime() - a.closedAt!.getTime())[0] ?? null;
@@ -215,8 +227,25 @@ export class ConnectionsService implements OnModuleInit {
         closedAt: lastClosed?.closedAt?.toISOString() ?? null,
         gone: u.goneAt !== null,
         waitingItems: waitingBy.get(u.externalUserId) ?? 0,
+        suggestedEmpId: open ? null : (suggested.get(u.externalUserId) ?? null),
       };
     });
+  }
+
+  /**
+   * HubSpot only (plan Q9): for each owner nobody is linked to, the active salesperson whose work email is the owner's
+   * email, unless that person already holds a HubSpot seat. Only a suggestion: nothing is linked until someone clicks.
+   */
+  private async hubspotSuggestions(users: Array<{ externalUserId: string; email: string; goneAt: Date | null; links: Array<{ closedAt: Date | null }> }>): Promise<Map<string, string>> {
+    const open = users.filter((u) => !u.goneAt && !u.links.some((l) => !l.closedAt));
+    const emails = [...new Set(open.map((u) => u.email.toLowerCase()))];
+    if (!emails.length) return new Map();
+    const people = await this.metrics.salespeople(this.prisma, { officialEmail: { in: emails, mode: 'insensitive' } });
+    if (!people.length) return new Map();
+    const seated = new Set((await this.prisma.integrationUserLink.findMany({ where: { tool: 'hubspot', closedAt: null }, select: { employeeId: true } })).map((l) => l.employeeId));
+    const withEmail = await this.prisma.employee.findMany({ where: { id: { in: people.filter((p) => !seated.has(p.id)).map((p) => p.id) } }, select: { empId: true, officialEmail: true } });
+    const byEmail = new Map(withEmail.filter((e) => e.officialEmail).map((e) => [e.officialEmail!.toLowerCase(), e.empId]));
+    return new Map(open.flatMap((u) => (byEmail.has(u.email.toLowerCase()) ? [[u.externalUserId, byEmail.get(u.email.toLowerCase())!] as [string, string]] : [])));
   }
 
   /** GET /integrations/unmatched: what is waiting for a link. Nothing about the prospect is shown. */
@@ -323,6 +352,8 @@ export class ConnectionsService implements OnModuleInit {
       if (!account && !before.secretEnc) conflict('not_connected', `${label} has no key to remove`);
       const cleared = { secretEnc: null, keyLast4: null, keySetAt: null, keySetById: null, testedAt: null, enabled: false, paused: false, failingSince: null, lastError: null, attempt: 0, nextSyncAt: null, creditsLeft: null, callsUsed: null, callsLimit: null };
       let linksClosed = 0;
+      // HubSpot deals are only a copy shown while HubSpot is connected: nobody keeps seeing them after it is removed.
+      const dealsRemoved = tool === 'hubspot' ? (await tx.integrationHubspotDeal.deleteMany({})).count : 0;
       if (account) {
         const open = await tx.integrationUserLink.findMany({ where: { tool, closedAt: null }, select: { id: true, linkedAt: true } });
         for (const l of open) await tx.integrationUserLink.update({ where: { id: l.id }, data: { closedAt: closingTime(l.linkedAt, now), closedById: actor.id, closeReason: 'unlinked' } });
@@ -330,7 +361,7 @@ export class ConnectionsService implements OnModuleInit {
       }
       const row = await tx.integrationConnection.update({ where: { tool }, data: { ...cleared, ...(account ? { removedAt: now, removedById: actor.id } : {}) } });
       await this.audit.record(
-        { actorId: actor.id, action: account ? 'integrations.account.removed' : 'integrations.removed', targetType: 'integration', targetId: tool, details: { wasOn: before.enabled, hadKey: before.secretEnc !== null, ...(account ? { linksClosed } : {}) }, ...client },
+        { actorId: actor.id, action: account ? 'integrations.account.removed' : 'integrations.removed', targetType: 'integration', targetId: tool, details: { wasOn: before.enabled, hadKey: before.secretEnc !== null, ...(account ? { linksClosed } : {}), ...(tool === 'hubspot' ? { dealsRemoved } : {}) }, ...client },
         tx,
       );
       await this.alerts.resolve(tool, undefined, undefined, tx);
@@ -340,7 +371,7 @@ export class ConnectionsService implements OnModuleInit {
     return this.view(tool, after);
   }
 
-  /** POST /integrations/:tool/test (Apollo accounts and MillionVerifier; each mailbox has its own test). */
+  /** POST /integrations/:tool/test (Apollo accounts, MillionVerifier and HubSpot; each mailbox has its own test). */
   async test(actor: Actor, tool: IntegrationTool, client: RequestInfo): Promise<IntegrationTestResultView> {
     if (tool === 'mailboxes') badRequest('test_each_mailbox', 'Test each mailbox on its own');
     const c = await this.row(tool);
@@ -355,6 +386,8 @@ export class ConnectionsService implements OnModuleInit {
         // So they can be linked before the connection is turned on (plan: test, link users, then turn on).
         await this.saveToolUsers(tool, users.map(apolloUser).filter((u) => u !== null && !u.deleted) as ToolAccount[]);
         result = { ok: true, canRead: [`${users.length} Apollo user${users.length === 1 ? '' : 's'}`, 'Emails sent, bounced, unsubscribed and replied to', 'Dialer calls (when the key allows it)', 'New contacts (when the key allows it)'], error: null };
+      } else if (tool === 'hubspot') {
+        result = await this.testHubspot(key);
       } else {
         const left = await this.millionVerifier.credits(key);
         await this.prisma.integrationConnection.update({ where: { tool }, data: { creditsLeft: left } });
@@ -426,11 +459,33 @@ export class ConnectionsService implements OnModuleInit {
     return this.view(tool);
   }
 
+  /**
+   * HubSpot's "Test connection": the key must read owners (a sync cannot do without them). Calls, meetings, contacts and
+   * deals are each checked with a one-record search; one the key cannot read is listed with the missing scope, and the
+   * sync still runs without it. Emails are not read from HubSpot (plan, Appendix A).
+   */
+  private async testHubspot(key: string): Promise<IntegrationTestResultView> {
+    const session = this.hubspot.session(key);
+    await this.hubspot.health(session);
+    const owners = (await this.hubspot.owners(session)).map(hubspotOwner).filter((o) => o !== null && !o.archived) as ToolAccount[];
+    // So they can be linked before the connection is turned on (plan: test, link users, then turn on).
+    await this.saveToolUsers('hubspot', owners);
+    const canRead = [`${owners.length} HubSpot owner${owners.length === 1 ? '' : 's'}`];
+    const cannotRead: string[] = [];
+    for (const { object, label } of HUBSPOT_LISTS) {
+      const missing = await this.hubspot.missingScope(session, object);
+      if (missing === null) canRead.push(label);
+      else cannotRead.push(missing ? `${label}: the key needs the scope ${missing}` : `${label}: this key is not allowed to read them`);
+    }
+    cannotRead.push('Emails: not read from HubSpot. They are counted from Apollo and the outreach mailboxes');
+    return { ok: true, canRead, cannotRead, error: null };
+  }
+
   // ----------------------------------------------------------------------------------------------------------- links
 
-  /** One Apollo account's users, for linking. A new one nobody is linked to is reported to the CTO. */
+  /** One Apollo account's users, or HubSpot's owners, for linking. A new one nobody is linked to is reported to the CTO. */
   async saveToolUsers(tool: IntegrationTool, users: ToolAccount[]): Promise<void> {
-    if (!isApolloTool(tool)) throw new Error(`saveToolUsers is for Apollo accounts, not ${tool}`);
+    if (!isApolloTool(tool) && tool !== 'hubspot') throw new Error(`saveToolUsers is for Apollo accounts and HubSpot, not ${tool}`);
     const now = this.clock.now();
     const label = await this.alerts.label(tool);
     const known = new Set((await this.prisma.integrationToolUser.findMany({ where: { tool }, select: { externalUserId: true } })).map((u) => u.externalUserId));
@@ -495,10 +550,17 @@ export class ConnectionsService implements OnModuleInit {
           conflict('already_linked', `${empId} is already linked to ${where}. Close that link first`);
         }
       }
+      if (tool === 'hubspot') {
+        // One HubSpot seat per person (an Apollo seat as well is fine: different tools).
+        const seat = await tx.integrationUserLink.findFirst({ where: { tool, employeeId: e.id, closedAt: null, externalUserId: { not: externalUserId } }, select: { id: true } });
+        if (seat) conflict('already_linked', `${empId} is already linked to another HubSpot owner. Close that link first`);
+      }
       employeeId = e.id;
     }
     const now = this.clock.now();
     if (open) await tx.integrationUserLink.update({ where: { id: open.id }, data: { closedAt: closingTime(open.linkedAt, now), closedById: actor.id, closeReason: employeeId ? 'relinked' : 'unlinked' } });
+    // The owner's HubSpot deals stop showing for the person who held the link at once; the next sync stores them for the new one.
+    if (open && tool === 'hubspot') await tx.integrationHubspotDeal.deleteMany({ where: { ownerExternalId: externalUserId } });
     if (employeeId) await tx.integrationUserLink.create({ data: { tool, externalUserId, employeeId, linkedAt: now, linkedById: actor.id } });
     await this.audit.record(
       { actorId: actor.id, action: employeeId ? 'integrations.user.linked' : 'integrations.user.unlinked', targetType: 'integration', targetId: tool, details: { externalUserId, before: { empId: open?.employee.empId ?? null }, after: { empId } }, ...client },
@@ -516,6 +578,7 @@ export class ConnectionsService implements OnModuleInit {
     for (const l of links) {
       const tool = l.tool as IntegrationTool;
       await tx.integrationUserLink.update({ where: { id: l.id }, data: { closedAt: closingTime(l.linkedAt, now), closeReason: 'employee_left' } });
+      if (tool === 'hubspot') await tx.integrationHubspotDeal.deleteMany({ where: { ownerExternalId: l.externalUserId } });
       await this.audit.record({ actorId: null, action: 'integrations.user.unlinked', targetType: 'integration', targetId: l.tool, details: { externalUserId: l.externalUserId, empId: leaver.empId, reason: 'employee_left' } }, tx);
       await this.alerts.raise(
         {
