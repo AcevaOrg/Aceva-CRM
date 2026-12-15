@@ -50,10 +50,14 @@ hammer_stop() {
   TOTAL="$(wc -l </tmp/hammer.log)"
   FAILS="$(awk '$2 != 200' /tmp/hammer.log | wc -l)"
   SLOWEST="$(awk '$3 > max {max = $3} END {printf "%.1f", max}' /tmp/hammer.log)"
+  TYPICAL95="$(awk '{print $3}' /tmp/hammer.log | sort -n | awk '{t[NR] = $1} END {printf "%.2f", t[int(NR * 0.95) + 1]}')"
   FAILURES="$(awk '$2 != 200 {print $2}' /tmp/hammer.log | sort | uniq -c | tr '\n' ' ')"
 }
 
 say "a server like the live one"
+# The live server has two processors; the runner has more. Switch the extra ones off (best effort).
+for cpu in 2 3 4 5 6 7; do echo 0 >"/sys/devices/system/cpu/cpu$cpu/online" 2>/dev/null || true; done
+echo "processors online: $(nproc)"
 command -v nginx >/dev/null || { apt-get update -qq && apt-get install -y -qq nginx >/dev/null; }
 cp -a "$NODE_HOME" /opt/aceva-node24
 git config --system --add safe.directory '*'
@@ -123,7 +127,7 @@ flock /run/aceva-deploy.lock true
 sleep 1
 expect "the new version is live after installing" "$(live)" "$NEW"
 expect "version.txt" "$(curl -s -m 30 http://127.0.0.1:8080/version.txt)" "${NEW:0:7}"
-result "install" "$TOTAL requests while installing and building, $FAILS failed (the one-time change of the ports) $FAILURES; longest wait ${SLOWEST}s"
+result "install" "$(nproc) processors; $TOTAL requests while installing and building, $FAILS failed (the one-time change of the ports) $FAILURES; longest wait ${SLOWEST}s"
 result "the installer's own proof" "$(grep 'requests during a restart' "$LOG" | tr '\n' ' ')"
 
 say "an ordinary update, run the way the timer runs it"
@@ -133,11 +137,33 @@ as_aceva "echo one >>/home/aceva/dev/docs/rehearsal.txt"
 TWO="$(publish second)"
 passed "$TWO"
 hammer_start
+# While the build runs, read the limits it runs under.
+rm -f /tmp/build-limits.txt
+(for _ in $(seq 1 1200); do
+  if systemctl is-active --quiet aceva-build; then
+    sleep 3
+    {
+      systemctl show aceva-build -p CPUQuotaPerSecUSec -p CPUWeight -p Nice -p User
+      echo "cpu.max=$(cat /sys/fs/cgroup/system.slice/aceva-build.service/cpu.max 2>/dev/null)"
+    } >/tmp/build-limits.txt 2>&1
+    break
+  fi
+  sleep 0.5
+done) &
+LIMITS=$!
+STARTED=$SECONDS
 systemctl start aceva-deploy.service
+UPDATE_SECONDS=$((SECONDS - STARTED))
+wait "$LIMITS"
 hammer_stop
 expect "the second version is live" "$(live)" "$TWO"
 expect "failed requests during an ordinary update" "$FAILS" 0
-result "ordinary update" "$TOTAL requests during the update, $FAILS failed $FAILURES; longest wait ${SLOWEST}s"
+result "ordinary update" "$TOTAL requests during the update ($(nproc) processors, took ${UPDATE_SECONDS}s), $FAILS failed $FAILURES; longest wait ${SLOWEST}s, 95 percent of requests waited under ${TYPICAL95}s"
+LIMITS_TEXT="$(tr '\n' ' ' </tmp/build-limits.txt 2>/dev/null || true)"
+result "limits on the build" "$LIMITS_TEXT"
+expect "the build is limited to one processor" "$(echo "$LIMITS_TEXT" | grep -c 'CPUQuotaPerSecUSec=1s' || true)" 1
+expect "the build has the lowest priority" "$(echo "$LIMITS_TEXT" | grep -c 'Nice=19' || true)" 1
+expect "the build runs as the build user" "$(echo "$LIMITS_TEXT" | grep -c 'User=aceva ' || true)" 1
 old_file="$(grep '_buildManifest.js' "$RELEASES/previous/.aceva-own-static" | head -n 1)"
 expect "a script file of the previous version is still served" "$(code "/_next/static/${old_file#./}")" 200
 
@@ -180,6 +206,20 @@ hammer_stop
 expect "rollback returns to the version before" "$(live)" "$NEW"
 expect "failed requests during a rollback" "$FAILS" 0
 result "rollback" "$TOTAL requests, $FAILS failed $FAILURES; longest wait ${SLOWEST}s"
+say "the setup run a second time on a server that already has it"
+API_PID="$(systemctl show aceva-api -p MainPID --value)"
+WEB_PID="$(systemctl show aceva-web -p MainPID --value)"
+echo "# a marker, to see that the program file is replaced" >>/usr/local/sbin/aceva-deploy
+hammer_start
+bash /root/aceva-install.sh
+hammer_stop
+expect "the API was not restarted" "$(systemctl show aceva-api -p MainPID --value)" "$API_PID"
+expect "the website was not restarted" "$(systemctl show aceva-web -p MainPID --value)" "$WEB_PID"
+expect "the program file was replaced" "$(grep -c '^# a marker' /usr/local/sbin/aceva-deploy || true)" 0
+expect "failed requests while the setup ran again" "$FAILS" 0
+sleep 1
+expect "the restart test was skipped" "$(grep -c '^skipped: the ports were already in place$' "$LOG" || true)" 1
+result "setup run again" "$TOTAL requests, $FAILS failed $FAILURES; API and website kept running (same process numbers)"
 expect "the timer is switched on at boot" "$(systemctl is-enabled aceva-deploy.timer)" enabled
 /usr/local/sbin/aceva-deploy status
 
