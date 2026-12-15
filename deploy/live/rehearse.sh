@@ -161,9 +161,9 @@ expect "failed requests during an ordinary update" "$FAILS" 0
 result "ordinary update" "$TOTAL requests during the update ($(nproc) processors, took ${UPDATE_SECONDS}s), $FAILS failed $FAILURES; longest wait ${SLOWEST}s, 95 percent of requests waited under ${TYPICAL95}s"
 LIMITS_TEXT="$(tr '\n' ' ' </tmp/build-limits.txt 2>/dev/null || true)"
 result "limits on the build" "$LIMITS_TEXT"
-expect "the build is limited to one processor" "$(echo "$LIMITS_TEXT" | grep -c 'CPUQuotaPerSecUSec=1s')" 1
-expect "the build has the lowest priority" "$(echo "$LIMITS_TEXT" | grep -c 'Nice=19')" 1
-expect "the build runs as the build user" "$(echo "$LIMITS_TEXT" | grep -c 'User=aceva ')" 1
+expect "the build is limited to one processor" "$(echo "$LIMITS_TEXT" | grep -c 'CPUQuotaPerSecUSec=1s' || true)" 1
+expect "the build has the lowest priority" "$(echo "$LIMITS_TEXT" | grep -c 'Nice=19' || true)" 1
+expect "the build runs as the build user" "$(echo "$LIMITS_TEXT" | grep -c 'User=aceva ' || true)" 1
 old_file="$(grep '_buildManifest.js' "$RELEASES/previous/.aceva-own-static" | head -n 1)"
 expect "a script file of the previous version is still served" "$(code "/_next/static/${old_file#./}")" 200
 
@@ -215,10 +215,10 @@ bash /root/aceva-install.sh
 hammer_stop
 expect "the API was not restarted" "$(systemctl show aceva-api -p MainPID --value)" "$API_PID"
 expect "the website was not restarted" "$(systemctl show aceva-web -p MainPID --value)" "$WEB_PID"
-expect "the program file was replaced" "$(grep -c '^# a marker' /usr/local/sbin/aceva-deploy)" 0
+expect "the program file was replaced" "$(grep -c '^# a marker' /usr/local/sbin/aceva-deploy || true)" 0
 expect "failed requests while the setup ran again" "$FAILS" 0
 sleep 1
-expect "the restart test was skipped" "$(grep -c 'skipped: the ports were already in place' "$LOG")" 1
+expect "the restart test was skipped" "$(grep -c '^skipped: the ports were already in place$' "$LOG" || true)" 1
 result "setup run again" "$TOTAL requests, $FAILS failed $FAILURES; API and website kept running (same process numbers)"
 expect "the timer is switched on at boot" "$(systemctl is-enabled aceva-deploy.timer)" enabled
 /usr/local/sbin/aceva-deploy status
