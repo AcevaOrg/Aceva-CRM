@@ -50,6 +50,8 @@ const VIEW = 'billing.view';
 const MANAGE = 'billing.manage';
 const SUB_VIEW = 'subscriptions.view';
 const SUB_MANAGE = 'subscriptions.manage';
+/** Record a month's cost: the Director and the Finance duty (adding and changing subscriptions stays SUB_MANAGE). */
+const SUB_COST = 'subscriptions.cost';
 
 /**
  * Module 13 customer billing. Finance screens: people without access get "not found", and the 10-minute finance idle
@@ -228,7 +230,7 @@ export class BillingController {
   }
 }
 
-/** Aceva's subscriptions and services: the Director manages them (subscriptions.manage); Finance, the CEO and the Owner view. */
+/** Aceva's subscriptions and services: the Director and the Finance duty manage them (subscriptions.manage); the CEO and the Owner view. */
 @ApiTags('billing')
 @FinanceScreen()
 @Controller('billing/subscriptions')
@@ -283,8 +285,8 @@ export class SubscriptionsController {
   }
 
   @Put(':id/costs/:month')
-  @RequirePermission(SUB_VIEW, SUB_MANAGE)
-  @ApiOperation({ summary: 'The cost of a month: estimated, or actual when backed by a Module 9 bill or the provider invoice reference' })
+  @RequirePermission(SUB_VIEW, SUB_COST)
+  @ApiOperation({ summary: 'The cost of a month, estimated or actual; the Module 9 bill and the provider invoice reference are optional' })
   cost(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Param() p: CostMonthDto, @Body() body: SubscriptionCostDto, @ClientInfo() client: RequestInfo) {
     return this.subs.setCost(actor, id, p.month, body, client);
   }

@@ -45,6 +45,8 @@ export const PERMISSION_KEYS: string[] = [
   // M15.7 (approved scope): the Owner approves the Director's own commission and decides leaver-held commission;
   // the Director and the Finance duty hold or reject commission lines (for example after a refund or a reversal)
   'sales.commission_approve_director', 'sales.commission_hold',
+  // Record what a subscription cost in a month (the invoice is optional): the Director and the Finance duty.
+  'subscriptions.cost',
 ];
 
 export interface RoleSeed {
@@ -116,7 +118,7 @@ const DIRECTOR: string[] = [
   'payroll.approve', 'finance.entry_approve', 'finance.close_approve', 'finance.reopen', 'people.approve_hire',
   'payroll.export', 'finance.view', 'finance.export', 'statements.view', 'statements.export',
   'sheet.view', 'insights.view', 'audit.view', 'audit.export', 'settings.view', 'settings.manage', 'backup.view',
-  'backup.manage', 'billing.view', 'subscriptions.view', 'subscriptions.manage', 'sales.own', 'sales.team',
+  'backup.manage', 'billing.view', 'subscriptions.view', 'subscriptions.manage', 'subscriptions.cost', 'sales.own', 'sales.team',
   'sales.all', 'sales.targets', 'sales.commission_view', 'sales.commission_approve', 'sales.commission_hold', 'sales.export',
   'integrations.view', 'integrations.manage', 'approval.approve', 'duty.assign',
   'auth.set_temporary_password',
@@ -155,7 +157,8 @@ const EMPLOYEE: string[] = [
 const DUTY_FINANCE: string[] = [
   'finance.view', 'finance.entry_create', 'finance.close', 'payroll.view', 'payroll.prepare',
   'statements.view', 'sheet.view', 'sheet.import', 'insights.view', 'billing.view', 'billing.manage',
-  'subscriptions.view', 'sales.commission_view',
+  // Subscriptions: the finance person adds and changes them like the Director (renewals, usage) and records costs
+  'subscriptions.view', 'subscriptions.manage', 'subscriptions.cost', 'sales.commission_view',
   // M15.7 (approved): hold or reject a commission line (refunds and reversals are not signalled automatically)
   'sales.commission_hold',
   'people.view_pay',

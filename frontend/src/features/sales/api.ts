@@ -24,6 +24,7 @@ import {
 } from "./logic";
 import { isLive } from "@/lib/api/http";
 import { type ActivitiesApi, type DealsApi, type DncApi, type LeadsApi, liveActivitiesApi, liveDealsApi, liveDncApi, liveLeadsApi } from "./live-api";
+import { performanceApi } from "./performance-live";
 import type {
   CommissionLine, CommissionRule, Company, DailySalesSummary, DailyTargets, Deal, DealDetail, DealStage, DncEntry, DuplicateResult, EmailCheck, FollowUp,
   ImportPreview, ImportRow, Lead, LeadDetail, LeadSource, LeadStub, LogActivityInput, ManualDailyLog, MonthlyTargets, MySalesDay, NewDealInput, NewLeadInput, PickableLeadSource,
@@ -667,13 +668,52 @@ function followUpsFor(empIds: string[]): FollowUp[] {
     .sort((a, b) => Number(b.missed) - Number(a.missed) || a.nextStepDate.localeCompare(b.nextStepDate));
 }
 
+/** Live (m15): the salespeople whose day the viewer may open, from the server (never the Owner or the Director). */
+async function liveSalesPeople(): Promise<string[]> {
+  return (await performanceApi.people()).map((p) => p.empId);
+}
+
+/**
+ * Live (m15): whose day to show (the asked person, else the viewer, else the first of the team). On the live page only the
+ * person matters: its cards (targets, log, follow-ups, pipeline) load their own data from the server.
+ */
+async function liveMyDay(empId?: string): Promise<MySalesDay | null> {
+  const people = await liveSalesPeople();
+  const me = getViewer().employee.empId;
+  const target = empId && people.includes(empId) ? empId : people.includes(me) ? me : people[0];
+  if (!target) return null;
+  const date = today();
+  return {
+    empId: target,
+    date,
+    targets: { empId: target, leadsAdded: 0, emailsChecked: 0, emailsSent: 0, followUps: 0 },
+    summary: {
+      id: `ds_${target}_${date}`,
+      empId: target,
+      date,
+      leadsAdded: { auto: 0, manual: 0 },
+      emailsChecked: 0,
+      invalid: 0,
+      emailsSent: { apollo: 0, mailbox: 0 },
+      replies: 0,
+      bounces: 0,
+      meetings: 0,
+      followUps: { auto: 0, manual: 0 },
+      selfReported: { linkedin: 0, whatsapp: 0, fiverr: 0, calls: 0, fieldVisits: 0 },
+    },
+    followUpsDue: [],
+    newReplies: [],
+    pipeline: [],
+  };
+}
+
 export const salesDayApi = {
-  /** People whose day the viewer may open (self, or the team for managers). */
-  people: () => mock(() => salesScope(getViewer()), { delay: 60 }),
+  /** People whose day the viewer may open (self, or the team for managers). Live: the real salespeople, never the demo list. */
+  people: () => (isLive("m15") ? liveSalesPeople() : mock(() => salesScope(getViewer()), { delay: 60 })),
 
   /** GET /sales/my-day?empId= */
   myDay: (empId?: string) =>
-    mock<MySalesDay | null>(() => {
+    isLive("m15") ? liveMyDay(empId) : mock<MySalesDay | null>(() => {
       const v = getViewer();
       requireSales(v);
       const scope = salesScope(v);

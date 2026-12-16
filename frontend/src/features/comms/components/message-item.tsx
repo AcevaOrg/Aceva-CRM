@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useEditMessage, useReact, useTogglePin, useToggleSave } from "../hooks";
 import { liveCommsApi } from "../live-api";
-import { QUICK_REACTIONS, splitMentions } from "../logic";
+import { QUICK_REACTIONS, isMentionAllPart, splitMentions } from "../logic";
 import type { ConversationKind, Message } from "../types";
 
 export interface MessageActions {
@@ -36,7 +36,7 @@ export interface MessageActions {
  * Per-message status for the author, in DMs and groups (never in channels): sent, delivered (it reached their screen)
  * and read, with who for a group. `deliveredTo` is known live; the demo only knows who read it.
  */
-function DeliveryStatus({ m, kind }: { m: Message; kind: ConversationKind }) {
+function DeliveryStatus({ m, kind, inline }: { m: Message; kind: ConversationKind; inline?: boolean }) {
   const lookup = useLookup();
   const nameOf = (id: string) => lookup.employee(id)?.name ?? id;
   const delivered = Array.from(new Set([...(m.deliveredTo ?? []), ...m.readBy]));
@@ -57,12 +57,14 @@ function DeliveryStatus({ m, kind }: { m: Message; kind: ConversationKind }) {
       {label}
     </span>
   );
-  if (kind !== "group" || !knowsDelivery) return <span className="ml-auto text-[11px] text-muted-foreground">{badge}</span>;
+  // Inline: right after the text, on the same line (a message is one line high, not two).
+  const place = inline ? "ml-1" : "ml-auto";
+  if (kind !== "group" || !knowsDelivery) return <span className={cn(place, "text-[11px] text-muted-foreground")}>{badge}</span>;
   const waiting = delivered.filter((id) => !m.readBy.includes(id));
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button className="ml-auto rounded px-1 text-[11px] text-muted-foreground hover:bg-muted" aria-label={`${label}. Show who`}>
+        <button className={cn(place, "rounded px-1 text-[11px] text-muted-foreground hover:bg-muted")} aria-label={`${label}. Show who`}>
           {badge}
         </button>
       </PopoverTrigger>
@@ -102,11 +104,14 @@ function HiddenLink({ messageId }: { messageId: string }) {
 
 export function MessageBody({ body }: { body: string }) {
   const lookup = useLookup();
-  const firstNames = new Set(lookup.employees.map((e) => e.name.split(" ")[0].toLowerCase()));
+  const fullNames = lookup.employees.map((e) => e.name);
+  // A mention is "@all", a full name ("@Mariam Khan") or, in older messages, a first name ("@Mariam").
+  const known = new Set([...fullNames.map((n) => n.toLowerCase()), ...fullNames.map((n) => n.split(" ")[0].toLowerCase())]);
+  const parts = splitMentions(body, fullNames);
   return (
     <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">
-      {splitMentions(body).map((part, i) =>
-        part.startsWith("@") && firstNames.has(part.slice(1).toLowerCase()) ? (
+      {parts.map((part, i) =>
+        part.startsWith("@") && (isMentionAllPart(parts, i) || known.has(part.slice(1).toLowerCase())) ? (
           <span key={i} className="rounded bg-primary/12 px-1 font-medium text-primary">
             {part}
           </span>
@@ -148,6 +153,9 @@ export function MessageItem({
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(m.body);
   const [pickerOpen, setPickerOpen] = React.useState(false);
+  const showStatus = mine && kind !== "channel";
+  // The sent/delivered/read status sits on the text's own line; it gets a line of its own only without text.
+  const statusInline = showStatus && !!m.body && !editing;
 
   const run = async (p: Promise<unknown>, ok?: string) => {
     try {
@@ -160,7 +168,7 @@ export function MessageItem({
 
   if (m.deleted) {
     return (
-      <div className={cn("flex gap-3 px-4 py-1.5", !compact && "mt-2")}>
+      <div className={cn("flex gap-3 px-4 py-0.5", !compact && "mt-1.5")}>
         <span className="w-9 shrink-0" />
         <p className="text-[13px] italic text-muted-foreground">
           {m.removedByModerator ? "Removed by a moderator" : "Message deleted"} · <span className="not-italic">kept in the audit log</span>
@@ -170,7 +178,7 @@ export function MessageItem({
   }
 
   return (
-    <div className={cn("group relative flex gap-3 px-4 py-1 transition-colors hover:bg-muted/50", !compact && "mt-2 pt-2", pinned && "bg-signal/[0.07]")}>
+    <div className={cn("group relative flex gap-3 px-4 py-0.5 transition-colors hover:bg-muted/50", !compact && "mt-1.5 pt-1.5", pinned && "bg-signal/[0.07]")}>
       <div className="w-9 shrink-0">
         {compact ? (
           <span className="invisible block pt-1 text-right text-[10.5px] text-muted-foreground tabular group-hover:visible">{formatTime(m.at)}</span>
@@ -180,7 +188,8 @@ export function MessageItem({
           </Link>
         )}
       </div>
-      <div className="min-w-0 flex-1">
+      {/* The text keeps a readable width instead of running across the whole pane. */}
+      <div className="min-w-0 max-w-xl flex-1">
         {!compact && (
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-[13.5px] font-semibold">{author?.name ?? m.author}</span>
@@ -240,6 +249,7 @@ export function MessageItem({
                   </span>
                 </Tip>
               )}
+              {statusInline && <DeliveryStatus m={m} kind={kind} inline />}
             </div>
           )
         )}
@@ -258,8 +268,8 @@ export function MessageItem({
           m.linkHidden && <HiddenLink messageId={m.id} />
         )}
 
-        {(m.reactions.length > 0 || (!inThread && m.replyCount > 0) || (mine && kind !== "channel")) && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        {(m.reactions.length > 0 || (!inThread && m.replyCount > 0) || (showStatus && !statusInline)) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             {m.reactions.map((r) => {
               const mineR = r.empIds.includes(viewer?.employee.empId ?? "");
               const names = r.empIds.map((p) => lookup.employee(p)?.name.split(" ")[0] ?? p).join(", ");
@@ -287,7 +297,7 @@ export function MessageItem({
                 {m.replyCount} {m.replyCount === 1 ? "reply" : "replies"}
               </button>
             )}
-            {mine && kind !== "channel" && <DeliveryStatus m={m} kind={kind} />}
+            {showStatus && !statusInline && <DeliveryStatus m={m} kind={kind} />}
           </div>
         )}
       </div>

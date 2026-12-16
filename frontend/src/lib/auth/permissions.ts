@@ -28,6 +28,8 @@ export const PERMISSIONS = [
   "sales.won_decide_exception",
   // M15.7: the Owner approves the Director's own commission and decides leaver-held commission; hold or reject a line
   "sales.commission_approve_director", "sales.commission_hold",
+  // Record what a subscription cost in a month (the invoice is optional): the Director and the Finance duty
+  "subscriptions.cost",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -99,7 +101,7 @@ const DIRECTOR: Permission[] = [
   "finance.view", "finance.entry_approve", "finance.close_approve", "finance.reopen", "finance.authority_manage", "finance.export", "people.approve_hire",
   "statements.view", "statements.export", "sheet.view", "insights.view",
   "audit.view", "audit.export", "settings.view", "settings.manage", "backup.view", "backup.manage",
-  "billing.view", "subscriptions.view", "subscriptions.manage",
+  "billing.view", "subscriptions.view", "subscriptions.manage", "subscriptions.cost",
   "sales.own", "sales.team", "sales.all", "sales.targets", "sales.commission_view", "sales.commission_approve", "sales.commission_hold", "sales.export",
   "integrations.view", "integrations.manage",
 ];
@@ -133,7 +135,7 @@ export const DUTY_PERMISSIONS: Record<Duty, Permission[]> = {
   finance: [
     "finance.view", "finance.entry_create", "finance.close", "payroll.view", "payroll.prepare",
     "statements.view", "sheet.view", "sheet.import", "insights.view",
-    "billing.view", "billing.manage", "subscriptions.view", "sales.commission_view", "sales.commission_hold",
+    "billing.view", "billing.manage", "subscriptions.view", "subscriptions.manage", "subscriptions.cost", "sales.commission_view", "sales.commission_hold",
     "people.view_pay",
   ],
   hr: ["people.view_job", "people.view_personal", "people.manage", "auth.unlock_account", "auth.set_temporary_password", "auth.reset_two_factor"],

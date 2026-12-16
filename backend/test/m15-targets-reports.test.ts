@@ -1,10 +1,11 @@
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { PrismaClient } from '../src/generated/prisma/client';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Prisma, PrismaClient } from '../src/generated/prisma/client';
 import { addDays, companyDay, monthOf, pkInstant } from '../src/common/pakistan-time';
 import { SALES_NIGHTLY_JOB } from '../src/sales/lead-archive.service';
 import { SALES_DAILY_REPORT_JOB, SalesDailyReportService } from '../src/sales/sales-daily-report.service';
 import { WorkCalendarService } from '../src/attendance/work-calendar.service';
+import { JobRunner } from '../src/jobs/job-runner.service';
 import { createTestApp, type SignedIn, type TestApp } from './helpers/app';
 import { createEmployee } from './helpers/people';
 import { SalesMetricsService } from '../src/sales/sales-metrics.service';
@@ -36,6 +37,8 @@ const ids: Record<string, string> = {};
  * officer (default "sales" role, outside the Sales department), not Finance, not the CEO / Owner.
  */
 const staff = [DIRECTOR, HIRA, KAMRAN, SAAD];
+/** The people of the daily report and its dashboard: the salespeople only. The Director manages sales but is not a salesperson. */
+const reportStaff = [HIRA, KAMRAN, SAAD];
 
 const as = (who: string) => t.as(who);
 const put = (who: string, url: string) => request(t.app.getHttpServer()).put(url).set((t.as(who) as SignedIn).headers());
@@ -197,6 +200,19 @@ describe('M15.6 daily log', () => {
 // ================================================================================================= reports and proof
 
 describe('M15.6 nightly report', () => {
+  it('a night that fails has already armed the next night, so the reports never stop after one bad run', async () => {
+    const handler = (t.app.get(JobRunner) as unknown as { handlers: Map<string, (payload: Record<string, unknown>) => Promise<void>> }).handlers.get(SALES_DAILY_REPORT_JOB)!;
+    const failing = vi.spyOn(reports(), 'runNight').mockRejectedValueOnce(new Error('database briefly unavailable'));
+    try {
+      await expect(handler({ day: inDays(40) })).rejects.toThrow('database briefly unavailable');
+    } finally {
+      failing.mockRestore();
+    }
+    const next = await prisma.scheduledJob.findUniqueOrThrow({ where: { dedupeKey: `${SALES_DAILY_REPORT_JOB}:${inDays(41)}` } });
+    expect(next.runAt).toEqual(pkInstant(inDays(41), 2 * 60 + 30));
+    await prisma.scheduledJob.delete({ where: { id: next.id } }); // leave the job table as the tests below expect it
+  });
+
   it('runs at 02:30 Pakistan time, after the company day ends at 2:00 AM and apart from the 02:00 archive job', async () => {
     await reports().scheduleFor(inDays(1));
     const job = await prisma.scheduledJob.findUniqueOrThrow({ where: { dedupeKey: `${SALES_DAILY_REPORT_JOB}:${inDays(1)}` } });
@@ -208,8 +224,10 @@ describe('M15.6 nightly report', () => {
 
   it('builds one report per salesperson and working day, keeping the targets, measures, log version and result it used', async () => {
     const built = await reports().buildDay(today, `test:${today}`);
-    expect(built).toBe(staff.length); // the sales staff, the Director (sales manager) included
+    expect(built).toBe(reportStaff.length); // the salespeople; the Director (sales manager, not a salesperson) gets none
+    expect(await prisma.salesDailyReport.count({ where: { employeeId: ids[DIRECTOR] } })).toBe(0);
     const view = (await as(DIRECTOR).get(`${API}/sales/reports/daily?day=${today}`).expect(200)).body;
+    expect(view.map((r: { person: { empId: string } }) => r.person.empId)).toEqual(reportStaff);
     const hira = view.find((r: { person: { empId: string } }) => r.person.empId === HIRA);
     expect(hira).toMatchObject({ day: today, met: true, unmeasured: ['emailsChecked'], log: { version: 2 }, proof: null });
     expect(hira.metrics.emailsChecked).toEqual({ value: null, measured: false, target: 5, met: null });
@@ -217,6 +235,14 @@ describe('M15.6 nightly report', () => {
     // a salesperson sees only their own report
     expect((await as(HIRA).get(`${API}/sales/reports/daily?day=${today}`).expect(200)).body.map((r: { person: { empId: string } }) => r.person.empId)).toEqual([HIRA]);
     expect((await as(HIRA).get(`${API}/sales/reports/daily/dates`).expect(200)).body).toEqual([today]);
+  });
+
+  it('"My sales day" lists salespeople only: the team for the Director and the Owner, oneself for a salesperson', async () => {
+    const people = async (who: string) => (await as(who).get(`${API}/sales/targets/people`).expect(200)).body.map((p: { empId: string }) => p.empId);
+    expect(await people(DIRECTOR)).toEqual(reportStaff);
+    expect(await people(OWNER)).toEqual(reportStaff);
+    expect(await people(KAMRAN)).toEqual([KAMRAN]);
+    expect([403, 404]).toContain((await as(CTO).get(`${API}/sales/targets/people`)).status); // no sales access
   });
 
   it('a built report never changes: later work, a new target, another run or two runs at once change nothing', async () => {
@@ -227,7 +253,7 @@ describe('M15.6 nightly report', () => {
     expect(x + y).toBe(0);
     expect(await prisma.salesDailyReport.findFirstOrThrow({ where: { employeeId: ids[HIRA] } })).toEqual(before);
     await expect(prisma.salesDailyReport.update({ where: { id: before.id }, data: { met: false } })).rejects.toThrow(/insert-only/);
-    expect(await prisma.salesDailyReport.count()).toBe(staff.length);
+    expect(await prisma.salesDailyReport.count()).toBe(reportStaff.length);
   });
 
   it('once the report exists the log is locked (service and database)', async () => {
@@ -251,9 +277,26 @@ describe('M15.6 nightly report', () => {
     const calendar = t.app.get(WorkCalendarService);
     for (const [day, count] of Object.entries(res.built)) {
       expect(await calendar.isWorkingDay(day), day).toBe(true);
-      expect(count).toBe(staff.length);
+      expect(count).toBe(reportStaff.length);
     }
     expect(res.built[today]).toBeUndefined(); // already built
+  });
+
+  it('reports an older build made for the Owner or the Director stay off screen, on every date and for every reader', async () => {
+    // Before this change a night also built a report for the Director; those rows are insert-only, so they are hidden on read.
+    const sample = await prisma.salesDailyReport.findFirstOrThrow({ where: { employeeId: ids[HIRA] } });
+    const withHira = inDays(-30);
+    const directorOnly = inDays(-31);
+    const oldRow = (who: string, day: string) => ({ employeeId: ids[who], day: new Date(`${day}T00:00:00.000Z`), generatedAt: new Date(), job: 'older-build', metrics: sample.metrics as Prisma.InputJsonValue });
+    await prisma.salesDailyReport.createMany({ data: [oldRow(DIRECTOR, withHira), oldRow(HIRA, withHira), oldRow(OWNER, directorOnly), oldRow(DIRECTOR, directorOnly)] });
+    for (const reader of [DIRECTOR, OWNER]) {
+      const view = (await as(reader).get(`${API}/sales/reports/daily?day=${withHira}`).expect(200)).body;
+      expect(view.map((r: { person: { empId: string } }) => r.person.empId)).toEqual([HIRA]);
+      expect((await as(reader).get(`${API}/sales/reports/daily?day=${directorOnly}`).expect(200)).body).toEqual([]);
+      const dates = (await as(reader).get(`${API}/sales/reports/daily/dates`).expect(200)).body;
+      expect(dates).toContain(withHira);
+      expect(dates).not.toContain(directorOnly); // a date with only the Owner's and the Director's rows is not offered
+    }
   });
 });
 
@@ -333,7 +376,7 @@ describe('M15.6 dashboard', () => {
 
   it('the team for the sales manager and the CEO / Owner; a salesperson sees only their own; archived leads are left out', async () => {
     const team = (await as(OWNER).get(`${API}/sales/dashboard`).expect(200)).body;
-    expect(team.people.map((p: { person: { empId: string } }) => p.person.empId)).toEqual(staff);
+    expect(team.people.map((p: { person: { empId: string } }) => p.person.empId)).toEqual(reportStaff); // salespeople only, not the Director
     const own = (await as(KAMRAN).get(`${API}/sales/dashboard`).expect(200)).body;
     expect(own.people.map((p: { person: { empId: string } }) => p.person.empId)).toEqual([KAMRAN]);
     expect(own.won.count).toBe(0);

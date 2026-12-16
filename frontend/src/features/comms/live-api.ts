@@ -14,6 +14,7 @@ import { ApiError } from "@/lib/api/mock";
 import { http } from "@/lib/api/http";
 import { useSession } from "@/lib/auth/session";
 import { findEmployee } from "@/lib/directory";
+import { escapeRegExp } from "./logic";
 import { conversationIndex, knownSeq, membersOf, messageIndex, names, noteSeq, presenceStore, rememberMessage } from "./live-store";
 import type {
   AnnouncementWithStats, CommsAttachment, Conversation, Meeting, MeetingDetail, Message, MessageSearchResult, MessagesData, NewAnnouncementInput, NewConversationInput, NewMeetingInput,
@@ -31,17 +32,35 @@ function nameOf(empId: string): string {
 }
 const firstName = (empId: string) => nameOf(empId).split(" ")[0];
 
-// ---------------- mentions: the server uses "@ACV-0006", the screens show "@Mariam" ----------------
+// ---------------- mentions: the server uses "@ACV-0006", the screens show "@Mariam Khan" ----------------
 
-/** "@ACV-0006" → "@Mariam" for display. */
+/** "@ACV-0006" → "@Mariam Khan" (the full name) for display. "@all" stays as it is. */
 export function displayBody(body: string): string {
-  return body.replace(/@(ACV-\d{4,})(?!\d)/g, (token, empId: string) => (nameOf(empId) !== empId ? `@${firstName(empId)}` : token));
+  return body.replace(/@(ACV-\d{4,})(?!\d)/g, (token, empId: string) => (nameOf(empId) !== empId ? `@${nameOf(empId)}` : token));
 }
 
-/** "@Mariam" → "@ACV-0006" when exactly one member of the conversation has that first name. */
+/**
+ * "@Mariam Khan" (full name) or "@Mariam" (first name) → "@ACV-0006" when exactly one member of the conversation has
+ * that name. "@all" is sent as it is: the server mentions every member.
+ */
 export function wireBody(body: string, conversationId: string): string {
   const members = membersOf.get(conversationId) ?? [];
-  return body.replace(/@([A-Za-z]+)\b/g, (token, word: string) => {
+  const byFullName = new Map<string, string[]>();
+  for (const e of members) {
+    const full = nameOf(e).trim();
+    if (full === e || !full) continue;
+    byFullName.set(full.toLowerCase(), [...(byFullName.get(full.toLowerCase()) ?? []), e]);
+  }
+  let out = body;
+  const fullNames = [...byFullName.keys()].sort((a, b) => b.length - a.length);
+  if (fullNames.length) {
+    out = out.replace(new RegExp(`@(${fullNames.map(escapeRegExp).join("|")})(?![A-Za-z])`, "gi"), (token, name: string) => {
+      const ids = byFullName.get(name.toLowerCase()) ?? [];
+      return ids.length === 1 ? `@${ids[0]}` : token;
+    });
+  }
+  return out.replace(/@([A-Za-z]+)\b(?!-\d)/g, (token, word: string) => {
+    if (word.toLowerCase() === "all") return token;
     const matches = members.filter((e) => firstName(e).toLowerCase() === word.toLowerCase());
     return matches.length === 1 ? `@${matches[0]}` : token;
   });

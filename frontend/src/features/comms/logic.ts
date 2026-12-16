@@ -2,7 +2,7 @@
  * Pure communication rules (plan §19). Mirrored on the server; unit-test these.
  */
 import { formatDistanceStrict } from "date-fns";
-import { COMMS_FILE_MAX_BYTES } from "@aceva/contracts";
+import { COMMS_FILE_MAX_BYTES, mentionsAll } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
 import type { Employee } from "@/types";
 import { isTopLevelRole } from "@/types";
@@ -78,15 +78,36 @@ export function isContinuation(prev: Message | undefined, m: Message) {
   return !!prev && prev.author === m.author && !prev.deleted && new Date(m.at).getTime() - new Date(prev.at).getTime() < 5 * 60_000;
 }
 
-/** "@Mariam" → the employee whose first name matches (case-insensitive). */
-export function parseMentions(body: string, people: Pick<Employee, "empId" | "name">[]) {
+export const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * "@Mariam Khan" (full name) or "@Mariam" (first name) → that employee (case-insensitive). "@all" → every person given
+ * except the author.
+ */
+export function parseMentions(body: string, people: Pick<Employee, "empId" | "name">[], authorEmpId?: string) {
+  if (mentionsAll(body)) return people.filter((p) => p.empId !== authorEmpId).map((p) => p.empId);
+  const lower = body.toLowerCase();
   const names = Array.from(body.matchAll(/@([A-Za-z]+)/g)).map((m) => m[1].toLowerCase());
-  return people.filter((p) => names.includes(p.name.split(" ")[0].toLowerCase())).map((p) => p.empId);
+  return people
+    .filter((p) => new RegExp(`@${escapeRegExp(p.name.toLowerCase())}(?![A-Za-z])`).test(lower) || names.includes(p.name.split(" ")[0].toLowerCase()))
+    .map((p) => p.empId);
 }
 
-/** Split a body into text and mention parts for rendering. */
-export function splitMentions(body: string) {
-  return body.split(/(@[A-Za-z]+)/g).filter(Boolean);
+/**
+ * Split a body into text and mention parts for rendering. Full names given in `names` are kept in one part
+ * ("@Mariam Khan"), longest first; any other "@word" is a part of its own, as before.
+ */
+export function splitMentions(body: string, names: string[] = []) {
+  const full = Array.from(new Set(names.map((n) => n.trim()).filter((n) => n.includes(" "))))
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
+  if (!full.length) return body.split(/(@[A-Za-z]+)/g).filter(Boolean);
+  return body.split(new RegExp(`(@(?:${full.join("|")})(?![A-Za-z])|@[A-Za-z]+)`, "gi")).filter(Boolean);
+}
+
+/** Whether part `i` of splitMentions is an "@all" the server counts (not inside "ops@all.example" or "@all-hands"). */
+export function isMentionAllPart(parts: string[], i: number) {
+  return parts[i].toLowerCase() === "@all" && mentionsAll(`${(parts[i - 1] ?? "").slice(-1)}@all${(parts[i + 1] ?? "").slice(0, 1)}`);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   SALES_DAILY_METRICS,
+  type SalesPersonRef,
   type SalesTargetsRowView,
   type SetSalesDailyTargetsRequest,
   type SetSalesMonthlyTargetsRequest,
@@ -41,6 +42,12 @@ export class SalesTargetsService {
 
   private today(): string {
     return companyDay(this.clock.now()); // the company day: it changes at 2:00 AM Pakistan time
+  }
+
+  /** GET /sales/targets/people: the salespeople whose sales day the caller may open (own, or the team's); never the Owner or the Director. */
+  async people(actor: Actor): Promise<SalesPersonRef[]> {
+    const a = await this.access.of(actor);
+    return (await this.metrics.reportStaff(this.prisma, this.peopleScope(a))).map(person);
   }
 
   /** GET /sales/targets?month */
