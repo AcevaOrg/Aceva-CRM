@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useSession } from "@/lib/auth/session";
 import { useMarkRead, useNotifications } from "../hooks";
 import { newArrivals, popupPlan } from "../notification-popups";
+import { NotificationsSeen } from "./notifications-seen";
 
 export function NotificationPopups() {
   const router = useRouter();
@@ -52,5 +53,10 @@ export function NotificationPopups() {
     }
   }, [data, empId, markRead, router]);
 
-  return null;
+  // The same list also clears the side bar's numbers as the person opens the pages they point to.
+  return (
+    <React.Suspense fallback={null}>
+      <NotificationsSeen key={empId} list={data} />
+    </React.Suspense>
+  );
 }

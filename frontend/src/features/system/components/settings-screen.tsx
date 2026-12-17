@@ -13,6 +13,7 @@ import { isStoredSettingsSection } from "../live-map";
 import { canViewSection, SECTIONS, sectionMeta, type SectionMeta } from "../logic";
 import type { SettingsSectionKey } from "../types";
 import { BackupsSection } from "./settings-backups";
+import { AccountRolesSection } from "./settings-roles-live";
 import { ProtectedBadge, RecentChanges, useSectionAccess } from "./settings-kit";
 import {
   AlertRulesSection, ApprovalLimitsSection, ChartOfAccountsLink, CurrenciesSection, FinanceYearSection, RetentionSection,
@@ -37,6 +38,7 @@ const PANELS: Record<SettingsSectionKey, React.ComponentType> = {
   currencies: CurrenciesSection,
   "finance-year": FinanceYearSection,
   "chart-of-accounts": ChartOfAccountsLink,
+  "account-roles": AccountRolesSection,
   "tax-slabs": TaxSlabsSection,
   security: SecuritySection,
   "alert-rules": AlertRulesSection,

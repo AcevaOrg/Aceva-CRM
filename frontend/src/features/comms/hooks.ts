@@ -4,6 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { useSession } from "@/lib/auth/session";
+import { unreadMessages } from "@/features/system/nav-alerts";
 import { commsApi } from "./api";
 import type { CommsSettings } from "@aceva/contracts";
 import { liveCommsApi } from "./live-api";
@@ -33,6 +34,20 @@ const POLL = LIVE_API ? false : 4000;
 export function useConversations() {
   const empId = useSession((s) => s.empId);
   return useQuery({ queryKey: commsKeys.conversations(empId), queryFn: commsApi.conversations, enabled: !!empId, refetchInterval: POLL });
+}
+
+/** Unread messages in all of the person's conversations (the side bar's number on Messages). Live updates keep it current. */
+export function useUnreadMessages(allowed: boolean) {
+  const empId = useSession((s) => s.empId);
+  return useQuery({
+    queryKey: commsKeys.conversations(empId),
+    queryFn: commsApi.conversations,
+    enabled: !!empId && allowed,
+    refetchInterval: POLL,
+    staleTime: 30_000,
+    select: unreadMessages,
+    notifyOnChangeProps: ["data"],
+  }).data;
 }
 
 /** "Not found" and "no access" are answers, not failures: they are shown at once instead of being tried again. */

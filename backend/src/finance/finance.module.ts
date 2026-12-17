@@ -4,6 +4,7 @@ import type { Env } from '../config/env';
 import { OrgModule } from '../org/org.module';
 import { FILE_STORAGE } from '../storage/file-storage';
 import { LocalFileStorage } from '../storage/local-file-storage';
+import { scannerProvider } from '../storage/scanner.provider';
 import {
   AccountsController,
   BankAccountsController,
@@ -76,6 +77,7 @@ import { ReconciliationService } from './reconciliation.service';
     { provide: LedgerPostingPort, useClass: LedgerPostingService },
     // Private file storage for receipts (the same kind as employee documents: a private folder today, S3/R2 later).
     { provide: FILE_STORAGE, inject: [ENV], useFactory: (env: Env) => new LocalFileStorage(env.FILE_STORAGE_ROOT) },
+    scannerProvider, // ZIP and Excel files are checked for viruses before they are kept
   ],
   exports: [LedgerPostingPort, LedgerQueryService, InvoiceLifecycleService, FinanceDocumentsService, JournalService, MasterDataService, PeriodsService],
 })

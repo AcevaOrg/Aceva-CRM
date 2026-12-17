@@ -69,6 +69,7 @@ export const SECTIONS: SectionMeta[] = [
   { key: "currencies", label: "Currencies and exchange rates", group: "Finance", description: "PKR is the main currency. USD entries save the rate used.", viewPermission: "finance.view" },
   { key: "finance-year", label: "Finance year", group: "Finance", description: "When the finance year starts and ends.", viewPermission: "finance.view" },
   { key: "chart-of-accounts", label: "Chart of accounts", group: "Finance", description: "Accounts are managed in the ledger.", viewPermission: "finance.view" },
+  { key: "account-roles", label: "Account roles", group: "Finance", description: "Which account each automatic posting uses: bills, invoices, payroll, advances and exchange differences. The accountant adds the accounts; the Director chooses them here.", protected: true, viewPermission: "finance.view" },
   { key: "tax-slabs", label: "Tax slabs", group: "Finance", description: "Yearly salary income tax slabs used by payroll.", viewPermission: ["payroll.view", "finance.view"] },
   { key: "security", label: "Password and session rules", group: "Security and records", description: "Password length, account lock and automatic sign-out.", protected: true },
   { key: "alert-rules", label: "Alert rules", group: "Security and records", description: "When the system warns you about sign-ins and sensitive data. The CEO / Founder / Owner and the CTO are told about every change.", protected: true },

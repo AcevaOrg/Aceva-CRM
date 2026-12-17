@@ -18,6 +18,7 @@ import { shownStatus } from './finance-views';
 import { JournalService, type LineDraft } from './journal.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { ReconciliationService } from './reconciliation.service';
+import { missingRoleMessage } from './account-role-message';
 
 const LABELS: Record<CloseChecklistItemView['key'], string> = {
   entries_posted: 'All entries posted',
@@ -299,7 +300,7 @@ export class PeriodsService {
     const id = await withDbRules(() =>
       this.prisma.$transaction(async (tx) => {
         const fx = await tx.ledgerAccount.findUnique({ where: { systemRole: 'fx_gain_loss' }, select: { id: true } });
-        if (!fx) throw conflict('account_role_missing', 'No account has the role "fx_gain_loss". The accountant maps it in the chart of accounts.');
+        if (!fx) throw conflict('account_role_missing', missingRoleMessage('fx_gain_loss'));
         if (!net.isZero()) lines.push(net.gt(0) ? { accountId: fx.id, debit: ZERO, credit: net, description: 'Exchange gain' } : { accountId: fx.id, debit: net.abs(), credit: ZERO, description: 'Exchange loss' });
         // A rejected revaluation keeps its (source, ref, purpose); a new attempt gets the next purpose number.
         const rejected = await tx.journalEntry.count({ where: { source: 'revaluation', sourceRef: month } });

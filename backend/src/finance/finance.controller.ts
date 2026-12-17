@@ -322,7 +322,7 @@ export class BillsController {
   @RequirePermission(VIEW, CREATE)
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RECEIPT_BYTES + 1, files: 1 } }))
-  @ApiOperation({ summary: 'Upload the receipt (PDF, PNG or JPEG by content, 10 MB). Stored privately.' })
+  @ApiOperation({ summary: 'Upload the receipt (PDF, PNG, JPEG, Excel or ZIP by content, 10 MB). Stored privately.' })
   receipt(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: UploadedFileData | undefined, @ClientInfo() client: RequestInfo) {
     return this.docs.uploadReceipt(actor, { billId: id }, file, client);
   }
@@ -338,7 +338,7 @@ export class ReceiptsController {
   @RequirePermission(VIEW, CREATE)
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RECEIPT_BYTES + 1, files: 1 } }))
-  @ApiOperation({ summary: 'Attach a receipt to an entry (PDF, PNG or JPEG, 10 MB)' })
+  @ApiOperation({ summary: 'Attach a receipt to an entry (PDF, PNG, JPEG, Excel or ZIP, 10 MB)' })
   forEntry(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: UploadedFileData | undefined, @ClientInfo() client: RequestInfo) {
     return this.docs.uploadReceipt(actor, { entryId: id }, file, client);
   }
@@ -400,7 +400,7 @@ export class DailyExpensesController {
   @RequirePermission(VIEW, CREATE)
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RECEIPT_BYTES + 1, files: 1 } }))
-  @ApiOperation({ summary: 'Add or replace the invoice of a daily expense (PDF, PNG or JPEG by content, 10 MB). Stored privately.' })
+  @ApiOperation({ summary: 'Add or replace the invoice of a daily expense (PDF, PNG, JPEG, Excel or ZIP by content, 10 MB). Stored privately.' })
   invoice(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: UploadedFileData | undefined, @ClientInfo() client: RequestInfo) {
     return this.daily.uploadInvoice(actor, id, file, client);
   }

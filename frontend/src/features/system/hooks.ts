@@ -4,6 +4,7 @@ import { useSession } from "@/lib/auth/session";
 import { useCan } from "@/lib/auth/viewer";
 import { isLive } from "@/lib/api/http";
 import { auditApi, backupApi, notificationsApi, settingsApi } from "./api";
+import { unreadBySection } from "./nav-alerts";
 import { NOTIFICATION_POLL_MS } from "./notification-popups";
 import type { AuditFilters, NotificationPrefs, RestoreTestInput, SettingsSectionKey, SettingsValues, WeightsVersion } from "./types";
 
@@ -57,6 +58,19 @@ export function useNotifications({ enabled = true, poll = false }: { enabled?: b
     refetchInterval: poll && isLive("m12") ? NOTIFICATION_POLL_MS : false,
     refetchOnWindowFocus: true,
   });
+}
+
+/** Unread notifications per side bar entry, read from the same list as the pop-ups (no request of its own while that is fresh). */
+export function useUnreadBySection() {
+  const empId = useSession((s) => s.empId);
+  return useQuery({
+    queryKey: systemKeys.notifications(empId),
+    queryFn: () => notificationsApi.list(),
+    enabled: !!empId,
+    staleTime: NOTIFICATION_POLL_MS,
+    select: unreadBySection,
+    notifyOnChangeProps: ["data"],
+  }).data;
 }
 
 export function useMarkRead() {

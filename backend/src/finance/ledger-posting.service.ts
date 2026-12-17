@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { badRequest, conflict, isUuid } from './finance-errors';
 import { JournalService, type LineDraft } from './journal.service';
 import { LedgerPostingPort, type SystemEntryInput, type SystemEntryResult } from './ledger-posting.port';
+import { missingRoleMessage } from './account-role-message';
 
 /**
  * The M9 implementation of the posting port used by Module 8 (payroll and salary advances).
@@ -34,7 +35,7 @@ export class LedgerPostingService extends LedgerPostingPort {
       const roleAccounts = roles.length ? await tx.ledgerAccount.findMany({ where: { systemRole: { in: roles } }, select: { id: true, systemRole: true } }) : [];
       const byRole = new Map(roleAccounts.map((a) => [a.systemRole!, a.id]));
       for (const role of roles) {
-        if (!byRole.has(role)) throw conflict('account_role_missing', `No account has the role "${role}". The accountant maps it in the chart of accounts.`);
+        if (!byRole.has(role)) throw conflict('account_role_missing', missingRoleMessage(role));
       }
       const lines: LineDraft[] = input.lines.map((l, i) => {
         if (!!l.accountRole === !!l.accountId) throw badRequest('invalid_line', `Line ${i + 1}: give an account role or an account id`);

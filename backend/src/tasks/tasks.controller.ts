@@ -224,7 +224,7 @@ export class TasksController {
   @Authenticated()
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', fileOptions))
-  @ApiOperation({ summary: 'Attach a file to the task (PDF, PNG, JPEG or .docx, 10 MB). Stored privately.' })
+  @ApiOperation({ summary: 'Attach a file to the task (PDF, PNG, JPEG, .docx, Excel or ZIP, 10 MB). Stored privately.' })
   addAttachment(@CurrentActor() actor: Actor, @Param('id') id: string, @UploadedFile() file: TaskUploadedFile | undefined, @ClientInfo() client: RequestInfo) {
     return this.comments.addAttachment(actor, id, file, client);
   }

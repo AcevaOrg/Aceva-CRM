@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { useSendMessage } from "../hooks";
 import { isLive } from "@/lib/api/http";
 import { liveCommsApi } from "../live-api";
-import { ALLOWED_EXTENSIONS, FILE_LIMIT_BYTES, checkFile } from "../logic";
+import { ALLOWED_EXTENSIONS, FILE_LIMIT_BYTES, checkFile, FILES_PER_MESSAGE } from "../logic";
 
 /** Live: files are uploaded at once and checked by ClamAV on the server; the message carries their ids. */
 const LIVE = isLive("m14");
@@ -138,9 +138,11 @@ export function Composer({
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
+    let room = FILES_PER_MESSAGE - files.length;
     Array.from(list).forEach((f) => {
       const err = checkFile(f.name, f.size);
       if (err) return toast.error(`Can't attach ${f.name}`, { description: err });
+      if (room-- <= 0) return toast.error(`Can't attach ${f.name}`, { description: `A message can carry up to ${FILES_PER_MESSAGE} files. Send it in another message.` });
       const key = `${f.name}-${f.size}-${Math.random()}`;
       setFiles((p) => [...p, { key, fileName: f.name, sizeBytes: f.size, mimeType: f.type || "application/octet-stream", scan: LIVE ? "uploading" : "scanning" }]);
       if (LIVE) void uploadLive(key, f);
@@ -264,7 +266,7 @@ export function Composer({
 
       <div className="flex items-end gap-2 rounded-xl border border-input bg-background px-2 py-1.5 focus-within:border-ring focus-within:outline-2 focus-within:outline-ring/25">
         <input ref={fileRef} type="file" multiple hidden accept={ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(",")} onChange={(e) => addFiles(e.target.files)} />
-        <Tip content={`Attach files (up to ${Math.round(FILE_LIMIT_BYTES / 1024 / 1024)} MB: ${ALLOWED_EXTENSIONS.slice(0, 6).join(", ")}${ALLOWED_EXTENSIONS.length > 6 ? "…" : ""}). Every file is checked for viruses.`}>
+        <Tip content={`Attach files (up to ${Math.round(FILE_LIMIT_BYTES / 1024 / 1024)} MB: ${ALLOWED_EXTENSIONS.join(", ")}). Every file is checked for viruses.`}>
           <Button type="button" size="icon-sm" variant="ghost" onClick={() => fileRef.current?.click()} aria-label="Attach files">
             <Paperclip />
           </Button>

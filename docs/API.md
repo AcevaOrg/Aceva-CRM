@@ -99,7 +99,7 @@ Every change writes an audit record (who, what, before and after, and the reason
 | `GET /employees/unresolved-reports` | the Director, HR, the CEO / Founder / Owner (view only) | People who still report to someone who left. Nothing moves them automatically; the Director uses `PATCH /employees/:empId/job` with `reportsToEmpId` |
 | `POST /employees/:empId/resend-welcome` | `people.manage`, above the person | Sends the welcome email again with a new link (older links stop working), only until the person has chosen a password |
 | `GET /login-accounts` | `people.view_personal`: the Director and the CEO / Founder / Owner (view only), and HR duty | Every employee's login account (also people who left), in Emp-ID order: `{ empId, name, designation, departmentId, level, roleKey, officialEmail, employment, status: new\|active\|locked\|disabled, mustChangePassword, twoFactor: on\|off\|reset_required, lastSignInAt, lockedAt, createdAt, createdBy }`. `new` = created and nobody has signed in yet. **Never a password, a hash or a temporary password.** Accounts are created by the Director through `POST /employees` (above); the CEO / Founder / Owner sees them and creates none (403). Everyone else gets 403 |
-| `GET/POST /employees/:empId/documents`, `GET .../documents/:id/download`, `DELETE .../documents/:id` | self, HR, Director and above (employees add their own CV, CNIC copy, certificates; HR/Director add contracts) | Private storage. PDF, PNG, JPEG, .docx by real content, 10 MB. Download is permission-checked and logged; "delete" archives |
+| `GET/POST /employees/:empId/documents`, `GET .../documents/:id/download`, `DELETE .../documents/:id` | self, HR, Director and above (employees add their own CV, CNIC copy, certificates; HR/Director add contracts) | Private storage. PDF, PNG, JPEG, .docx, Excel (.xlsx, .xls, .csv) or ZIP by real content, 10 MB (see "Attachment types"). Download is permission-checked and logged; "delete" archives |
 | `POST/GET /employees/:empId/photo` | upload: self or Director/HR; view: everyone | JPEG or PNG, 2 MB |
 | `POST /employees/:empId/offboard` | Director or HR, for people of lower rank | Body `{ lastWorkingDay, reason }`. **The person keeps access through the whole last working day; access ends at 00:00 Pakistan time on the next day.** A last working day that is already over is processed at once; otherwise a scheduled job runs at that moment. Calling it again moves the date |
 | `DELETE /employees/:empId/offboard` | same | Body `{ reason }`. Cancels a leaving date that has not been processed |
@@ -185,7 +185,7 @@ alone. Wrong status for everybody is `409 invalid_state`; the right status with 
 | `PATCH /tasks/:id/checklist/:itemId` | the assignee | Ticks or unticks a step (`200`) |
 | `GET /tasks/:id/comments` | visible to me | Comments, oldest first |
 | `POST /tasks/:id/comments` | visible to me, except the Owner | JSON `{ body }`, or multipart with `body` and a `file` (the field is named `file`). `@Firstname`, `@Full Name` and `@ACV-0007` mention people who can see the task; the mentions are stored and mailed. Answers `201` |
-| `POST /tasks/:id/attachments` | the assignee, or the assigner (or the person acting as assigner) (multipart, field `file`) | PDF, PNG, JPEG or .docx by its real content, 10 MB. Stored privately through Module 3's file storage (`FILE_STORAGE_ROOT`). Answers `201` |
+| `POST /tasks/:id/attachments` | the assignee, or the assigner (or the person acting as assigner) (multipart, field `file`) | PDF, PNG, JPEG, .docx, Excel or ZIP by its real content, 10 MB (see "Attachment types"). Stored privately through Module 3's file storage (`FILE_STORAGE_ROOT`). Answers `201` |
 | `GET /tasks/:id/attachments/:attachmentId/download` | visible to me | The file, as an attachment. Permission is checked each time and every download is logged |
 | `DELETE /tasks/:id/attachments/:attachmentId` | the person who added the file, or the assigner (or the person acting as assigner) | Archives the file (kept, never deleted) |
 
@@ -467,7 +467,7 @@ Module 10's `/reports`.
 | `POST /bank-accounts/:id/reveal` | `finance.view` + "confirm again" | Shows the full number once; audited without the number |
 | `GET /parties`, `GET /parties/:id`, `POST /parties`, `PATCH /parties/:id`; `GET /finance-projects`, `POST /finance-projects`, `PATCH /finance-projects/:id`; `GET/POST /exchange-rates` | reads: view; changes: entry_create | Parties and projects are archived, never deleted. One USD rate per day (`409 rate_exists`) |
 | `GET /invoices`, `GET /invoices/:id`, `GET /invoices/:id/document`, `POST /invoices`; `GET /bills`, `GET /bills/:id`, `POST /bills` | reads: view; create: entry_create | Status is calculated from posted payments. The invoice document is printable HTML |
-| `POST /bills/:id/receipt`, `POST /receipts/journal-entries/:id`, `GET /receipts/:id` | attach: entry_create; download: view | A receipt is attached to a bill or to a journal entry. PDF, PNG or JPEG by real content, 10 MB, private storage; downloads audited |
+| `POST /bills/:id/receipt`, `POST /receipts/journal-entries/:id`, `GET /receipts/:id` | attach: entry_create; download: view | A receipt is attached to a bill or to a journal entry. PDF, PNG, JPEG, Excel or ZIP by real content, 10 MB (see "Attachment types"), private storage; downloads audited |
 | `GET /payments`, `GET /payments/:id`, `POST /payments`; `GET/POST /transfers` | reads: view; create: entry_create | No overpayment; the payment currency must match |
 | `GET/POST /bank-statements`, `POST /bank-statements/auto-match`, `POST /bank-statements/lines/:id/match`, `/unmatch`, `/create-entry` | view / entry_create | CSV import (a file is imported once), suggestions, matching |
 | `GET /periods`, `GET /periods/:month` | view | Live checklist: daily expenses recorded (only when the month has any), entries posted, bank reconciled, payroll posted, USD revalued, trial balance |
@@ -842,7 +842,8 @@ meetings, announcements, sales and sales tools are mailed at once. It needs both
 
 Three kinds of section: **stored** here (`company`, `alert-rules`, `retention`), **view** only (`security`: the password and
 session numbers the login code really uses) and **linked** to the module that owns them (`schedule`, `holidays`, `leave-types`,
-`task-sizes`, `score-weights`, `approval-limits`, `currencies`, `finance-year`, `chart-of-accounts`, `tax-slabs`, `backups`,
+`task-sizes`, `score-weights`, `approval-limits`, `currencies`, `finance-year`, `chart-of-accounts`, `account-roles`
+(the Director chooses the account each automatic posting uses, through `/settings/finance/account-roles`), `tax-slabs`, `backups`,
 `sales` -> `/settings/modules/sales` (Module 15) and `sales-tools` -> `/settings/modules/integrations` (Module 16)). A fourth kind,
 **deferred** (a module not built yet), is still in the code, but no section has it now. Finance sections need `finance.view` (tax
 slabs: `payroll.view` or `finance.view`), `sales` needs `sales.targets` or `sales.all`, `sales-tools` `integrations.view`,
@@ -929,7 +930,7 @@ again. A month that has daily expenses cannot be closed until they are recorded 
 |---|---|---|
 | `GET /daily-expenses?month=YYYY-MM` (default: this month) | `finance.view` | `{ month, state, total, items, entryId, entryNumber, rejectedReason, unrecordedMonths }`. `state`: `open` (running month, or nothing to record), `ready` (month over, not recorded), `waiting` (entry waiting for approval), `recorded` (entry posted). `unrecordedMonths` lists finished months that still need recording |
 | `POST /daily-expenses {date, title, amount}`, `PATCH /daily-expenses/:id`, `DELETE /daily-expenses/:id` | `finance.entry_create` | `title` up to 200 characters, a payment card number is refused; `amount` above zero; no future date (`400 date_in_future`). `PATCH` sends all three fields. `DELETE` marks the row removed and keeps it. A recorded month refuses changes (`409 month_recorded`) |
-| `POST /daily-expenses/:id/invoice` (multipart `file`), `GET /daily-expenses/:id/invoice` | upload: `finance.entry_create`; download: `finance.view` | Optional. PDF, PNG or JPEG by real content, 10 MB, private storage; uploading again replaces it; downloads audited |
+| `POST /daily-expenses/:id/invoice` (multipart `file`), `GET /daily-expenses/:id/invoice` | upload: `finance.entry_create`; download: `finance.view` | Optional. PDF, PNG, JPEG, Excel or ZIP by real content, 10 MB (see "Attachment types"), private storage; uploading again replaces it; downloads audited |
 | `POST /daily-expenses/months/:month/record {expenseAccountId, paidFromAccountId}` | `finance.entry_create` | Only a month that has ended (`409 month_not_over`) and has expenses (`409 nothing_to_record`). `paidFromAccountId` is a cash or bank account in PKR (`400 invalid_account`). Answers with the month, now `waiting` |
 
 ### Notes on finance records
@@ -1038,7 +1039,7 @@ published or uploaded never changes) are enforced by triggers whose errors name 
 | `PUT /comms/messages/:id/task {task}` | members who may post | Links the message to a Module 5 task (number or id) the caller may see (`404` otherwise); never a personal to-do (`400 personal_task`). Audited with the task number |
 | `DELETE /comms/messages/:id/task` | the person who linked it, the author, a moderator | |
 | `GET /comms/messages/:id/link` | member | `{ task }` as the caller may see it, `{ task: null }` for a task they may not see (never its number or title), or `null` |
-| `POST /comms/conversations/:id/files` (multipart `file`) | members who may post, not archived | PDF, PNG, JPEG or Word `.docx` by content (`400 file_type_not_allowed`), at most 10 MB (`413`). Scanned by ClamAV in memory **before** it is stored: `scan` is `clean`, `blocked` (never stored, audited `comms.file.blocked` with the signature) or `scanning` (scanner unavailable: kept, unopenable, re-checked by the `comms.file.scan` job: five attempts over about 2.6 hours, then re-armed by the file sweep at most every 6 hours until a check answers). At most 10 uploads a minute and 60 an hour per person (`429 rate_limited`, `retryAfterSec`). Not sent within 24 hours: discarded (record kept, bytes removed; `discarded: true`) |
+| `POST /comms/conversations/:id/files` (multipart `file`) | members who may post, not archived | PDF, PNG, JPEG, Word `.docx`, Excel (`.xlsx`, `.xls`, `.csv`) or ZIP by content (`400 file_type_not_allowed`; see "Attachment types"), at most 10 MB (`413`). Scanned by ClamAV in memory **before** it is stored: `scan` is `clean`, `blocked` (never stored, audited `comms.file.blocked` with the signature) or `scanning` (scanner unavailable: kept, unopenable, re-checked by the `comms.file.scan` job: five attempts over about 2.6 hours, then re-armed by the file sweep at most every 6 hours until a check answers). At most 10 uploads a minute and 60 an hour per person (`429 rate_limited`, `retryAfterSec`). Not sent within 24 hours: discarded (record kept, bytes removed; `discarded: true`) |
 | `POST /comms/meetings/:id/files` | the organizer, not cancelled | Same limits and scanning |
 | `GET /comms/files/:id` | whoever may see what it belongs to | Unsent files: their uploader only. Message files: current members whose history includes the message, not deleted. Meeting files: the organizer and invitees. Everyone else `404` |
 | `GET /comms/files/:id/download` | same | `409 file_scanning`, `410 file_blocked`, `410 file_discarded`; `Content-Disposition: attachment`, `nosniff`, `private, no-store`; audited `comms.file.downloaded` |
@@ -1471,3 +1472,12 @@ Settings: `GET|PUT /settings/modules/integrations` (view: `integrations.view`; c
 Events for other modules are written to the `outbox_events` table in the same transaction as the change, and delivered by
 the outbox dispatcher to the modules that consume them. The full contract (what, when, how to consume) is in
 `docs/EVENTS.md`.
+
+## Attachment types
+
+The same rules apply to every attachment: messages, meetings, tasks and task comments, personal documents, bill and journal receipts, and daily expense invoices. Profile photos stay JPEG or PNG.
+
+- The kind is decided by the file's content. The name is only used to tell apart kinds that look alike inside (a `.xlsx` is a zip; a `.csv` is plain text).
+- Refused: password-protected ZIP files (`400 zip_encrypted`), damaged ZIP files (`400 zip_invalid`), password-protected Excel files (`400 excel_protected`) and old `.xls` files with macros (`400 excel_macros`). Macro workbooks (`.xlsm`) and programs that are zips inside are kept as `.zip`.
+- Virus check: in messages and meetings every file is checked (unchanged). Elsewhere ZIP and Excel files are checked before they are saved: `400 file_infected`, or `503 scan_unavailable` while the checker is down. PDF, pictures and Word outside the chat are not checked, as before.
+- Files are kept exactly as uploaded; nothing is unpacked on the server.

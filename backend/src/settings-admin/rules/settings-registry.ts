@@ -1,6 +1,6 @@
 /**
  * The settings sections of the Settings screen and who may see and change each (Module 12, design 5.5; RECONCILIATION A.8, B19, B27).
- * Pure: no Nest, no Prisma, no database. The 17 keys are the 17 of `SettingsSectionKey` in frontend/src/features/system/types.ts (a test
+ * Pure: no Nest, no Prisma, no database. The 18 keys are the 18 of `SettingsSectionKey` in frontend/src/features/system/types.ts (a test
  * reads that file and compares keys, labels, groups, view permissions and stars).
  *
  * Kinds:
@@ -28,10 +28,10 @@
  * list = only `settings.view`); `linkedTo` holds the owning module, its endpoints and the screen where the person goes.
  */
 
-/** The 17 section keys, in the order of the screen. */
+/** The 18 section keys, in the order of the screen. */
 export const SETTINGS_SECTION_KEYS = [
   'company', 'schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'currencies', 'finance-year',
-  'chart-of-accounts', 'tax-slabs', 'security', 'alert-rules', 'retention', 'backups', 'sales', 'sales-tools',
+  'chart-of-accounts', 'account-roles', 'tax-slabs', 'security', 'alert-rules', 'retention', 'backups', 'sales', 'sales-tools',
 ] as const;
 export type SettingsSectionKey = (typeof SETTINGS_SECTION_KEYS)[number];
 
@@ -97,6 +97,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     key: 'chart-of-accounts', label: 'Chart of accounts', group: 'Finance', kind: 'linked', viewPermission: ['finance.view'], starred: false,
     linkedTo: { module: 'M9', endpoints: ['/accounts'], screen: '/finance/accounts' },
+  },
+  {
+    // The Director chooses which account each automatic posting uses; the change asks for "confirm again" and is written to the audit log
+    key: 'account-roles', label: 'Account roles', group: 'Finance', kind: 'linked', viewPermission: ['finance.view'], starred: true,
+    linkedTo: { module: 'M9', endpoints: ['/settings/finance/account-roles'], screen: settingsScreen('account-roles') },
   },
   {
     key: 'tax-slabs', label: 'Tax slabs', group: 'Finance', kind: 'linked', viewPermission: ['payroll.view', 'finance.view'], starred: false,
@@ -283,6 +288,8 @@ export function settingsHistoryFilter(key: string): SettingsHistoryFilter | null
       return { actions: ['finance.rate.created'] };
     case 'chart-of-accounts':
       return { actions: ['finance.account.created', 'finance.account.updated', 'finance.bank_account.created', 'finance.bank_account.details_changed'] };
+    case 'account-roles':
+      return { actions: ['finance.account_role.assigned'] };
     case 'tax-slabs':
       return { actions: ['payroll.tax_slabs.created'] };
     case 'backups':

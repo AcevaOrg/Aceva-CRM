@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/misc";
 import { DialogsHost } from "@/components/shared/dialogs";
+import { FileViewerHost } from "@/components/shared/file-viewer";
 import { useHotkeys } from "@/hooks/use-hotkeys";
 import { ApiError } from "@/lib/api/mock";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -206,6 +207,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
       <FrameCommandPalette />
       <DialogsHost />
+      <FileViewerHost />
       <FrameNotificationPopups />
       <ShortcutsDialog />
       {timers.warn && <IdleDialog secondsLeft={timers.secondsLeft} onStay={timers.stay} />}

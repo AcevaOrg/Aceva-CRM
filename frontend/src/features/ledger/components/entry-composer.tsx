@@ -19,12 +19,15 @@ import { FileCard } from "@/components/shared/timeline";
 import { useLookup } from "@/hooks/use-directory";
 import { useCan, useViewer } from "@/lib/auth/viewer";
 import { isLive } from "@/lib/api/http";
+import { attachmentProblem, RECEIPT_ACCEPT, RECEIPT_EXTENSIONS } from "@/lib/attachments";
 import { formatMonthKey } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { useUi } from "@/lib/ui-store";
 import { cn, uid } from "@/lib/utils";
 import type { Attachment, Currency } from "@/types";
 import { useAccounts, useEntry, useFinanceProjects, useParties, usePeriods, useRates, useSaveEntry } from "../hooks";
+import { stashReceiptFile } from "../live-api";
+import { openReceipt } from "../open-receipt";
 import type { JournalEntry, Party } from "../types";
 import { approverFor, balanceCheck, ceoNotified, CEO_NOTIFY_ABOVE, DIRECTOR_MADE_IT, monthKeyOf, num, round2, touchesCapitalOrLoan } from "../logic";
 import { AccountPicker } from "./account-picker";
@@ -193,6 +196,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
             : `It goes to ${lookup.employee(entry.approverEmpId)?.name ?? "the Director"} (Director) for approval.${entry.ceoNotified ? " The CEO / Founder / Owner is notified." : ""}`
           : "You can finish it later from the ledger.",
       });
+      if (entry.filesNotSaved) toast.warning("The entry is saved, but a file wasn't attached", { description: entry.filesNotSaved.join(" ") });
       router.push(`/finance/ledger/${entry.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't save the entry.");
@@ -317,7 +321,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-[14px] font-semibold">Receipt or supporting file</p>
-              <p className="text-[12.5px] text-muted-foreground">PDF or image. Stored privately; opened only through links that expire in minutes.</p>
+              <p className="text-[12.5px] text-muted-foreground">PDF, photo, Excel or ZIP, up to 10 MB. Stored privately.</p>
             </div>
             <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
               <Paperclip /> Attach file
@@ -325,26 +329,36 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
             <input
               ref={fileRef}
               type="file"
-              accept=".pdf,image/*"
+              accept={RECEIPT_ACCEPT}
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (!f) return;
-                setAttachments((a) => [...a, { id: uid("att"), fileName: f.name, sizeBytes: f.size, mimeType: f.type, uploadedAt: new Date().toISOString(), uploadedBy: me }]);
                 e.target.value = "";
+                if (!f) return;
+                const problem = attachmentProblem(f, RECEIPT_EXTENSIONS);
+                if (problem) return toast.error(problem);
+                const added = { id: uid("att"), fileName: f.name, sizeBytes: f.size, mimeType: f.type, uploadedAt: new Date().toISOString(), uploadedBy: me };
+                stashReceiptFile(added.id, f); // live mode uploads the real file after the entry is saved
+                setAttachments((a) => [...a, added]);
               }}
             />
           </div>
           {attachments.length > 0 && (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {attachments.map((a) => (
-                <div key={a.id} className="relative">
-                  <FileCard file={a} />
-                  <button className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted" onClick={() => setAttachments((x) => x.filter((y) => y.id !== a.id))} aria-label={`Remove ${a.fileName}`}>
-                    <X className="size-3.5" />
-                  </button>
-                </div>
-              ))}
+              {attachments.map((a) => {
+                // A file already on the server can be opened; it is kept with the entry, never removed.
+                const stored = live && !!draft?.attachments.some((x) => x.id === a.id);
+                return (
+                  <div key={a.id} className="relative">
+                    <FileCard file={a} onOpen={stored ? () => openReceipt(a) : undefined} />
+                    {!stored && (
+                      <button className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted" onClick={() => setAttachments((x) => x.filter((y) => y.id !== a.id))} aria-label={`Remove ${a.fileName}`}>
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </Card>

@@ -10,15 +10,18 @@ import { dayOf, dbDate } from '../common/pakistan-time';
 import { escapeHtml as esc } from '../common/text-safety';
 import type { Currency, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { detectFileType, safeFileName } from '../storage/file-type';
+import { CSV_MIME, XLS_MIME, XLSX_MIME, ZIP_MIME } from '../storage/file-type';
+import { acceptAttachment } from '../storage/attachment-upload';
+import { MALWARE_SCANNER, MalwareScanner } from '../storage/malware-scanner';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
 import { badRequest, conflict, notFound } from './finance-errors';
 import { receiptView, shownStatus } from './finance-views';
 import { JournalService, type LineDraft } from './journal.service';
 import { LedgerQueryService } from './ledger-query.service';
+import { missingRoleMessage } from './account-role-message';
 
 export const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
-export const RECEIPT_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg']);
+export const RECEIPT_TYPES: ReadonlySet<string> = new Set(['application/pdf', 'image/png', 'image/jpeg', XLSX_MIME, XLS_MIME, CSV_MIME, ZIP_MIME]);
 
 export interface UploadedFileData {
   originalname: string;
@@ -49,13 +52,14 @@ export class FinanceDocumentsService {
     private readonly ledger: LedgerQueryService,
     private readonly audit: AuditService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
+    @Inject(MALWARE_SCANNER) private readonly scanner: MalwareScanner,
   ) {}
 
   // ------------------------------------------------------------------------------------------------ shared helpers
 
   async roleAccount(db: Tx | PrismaService, role: string): Promise<string> {
     const a = await db.ledgerAccount.findUnique({ where: { systemRole: role }, select: { id: true, archivedAt: true } });
-    if (!a || a.archivedAt) throw conflict('account_role_missing', `No active account has the role "${role}". The accountant maps it in the chart of accounts.`);
+    if (!a || a.archivedAt) throw conflict('account_role_missing', missingRoleMessage(role));
     return a.id;
   }
 
@@ -358,7 +362,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
 
   // ------------------------------------------------------------------------------------------------ receipts (private storage)
 
-  /** A receipt for a bill or an entry: PDF, PNG or JPEG by its real content, at most 10 MB, kept in private storage. */
+  /** A receipt for a bill or an entry: PDF, PNG, JPEG, Excel or ZIP by its real content, at most 10 MB, kept in private storage. */
   async uploadReceipt(actor: Actor, target: { billId?: string; entryId?: string }, file: UploadedFileData | undefined, client: RequestInfo): Promise<ReceiptView> {
     let entryId: string | null = target.entryId ?? null;
     let label = '';
@@ -374,8 +378,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
     }
     if (!file || file.size === 0) throw badRequest('no_file', 'Choose a file to upload');
     if (file.size > MAX_RECEIPT_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'file_too_large', message: 'The file is too large (limit 10 MB)' });
-    const detected = detectFileType(file.buffer);
-    if (!detected || !RECEIPT_TYPES.has(detected.mime)) throw badRequest('file_type_not_allowed', 'A receipt must be a PDF, PNG or JPEG file');
+    const detected = await acceptAttachment(file.buffer, file.originalname, { allowed: RECEIPT_TYPES, notAllowed: 'A receipt must be a PDF, PNG, JPEG, Excel (.xlsx, .xls, .csv) or ZIP file', scanner: this.scanner });
     const key = `finance/receipts/${target.billId ?? target.entryId}/${randomUUID()}${detected.ext}`; // generated, never the uploaded name
     await this.storage.put(key, file.buffer);
     try {
@@ -385,7 +388,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
             billId: target.billId ?? null,
             entryId,
             storageKey: key,
-            originalFilename: safeFileName(file.originalname),
+            originalFilename: detected.fileName,
             mimeType: detected.mime,
             sizeBytes: file.size,
             sha256: createHash('sha256').update(file.buffer).digest('hex'),

@@ -2,7 +2,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/session";
 import { useCan } from "@/lib/auth/viewer";
-import type { Attachment } from "@/types";
 import { tasksApi } from "./api";
 import { SIZE_RULES } from "./logic";
 import type { NewTaskInput, SizeRule, TaskListParams, TaskStatus } from "./types";
@@ -114,11 +113,6 @@ export function useAddComment() {
 export function useAttachFile() {
   const done = useInvalidate();
   return useMutation({ mutationFn: ({ id, file }: { id: string; file: File }) => tasksApi.attach(id, file), onSuccess: done });
-}
-
-/** Saves a file of a task or comment (live: permission-checked and logged on the server). Resolves false when nothing was saved (demo data). */
-export function useDownloadAttachment() {
-  return useMutation({ mutationFn: ({ taskId, file }: { taskId: string; file: Pick<Attachment, "id" | "fileName"> }) => tasksApi.downloadAttachment(taskId, file) });
 }
 
 export function useStopRepeat() {

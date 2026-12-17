@@ -22,7 +22,7 @@ export class DocumentsController {
   @Authenticated()
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DOCUMENT_BYTES + 1, files: 1 } }))
-  @ApiOperation({ summary: 'Upload a CV, contract, CNIC copy or certificate (PDF, PNG, JPEG or .docx, 10 MB). Stored privately.' })
+  @ApiOperation({ summary: 'Upload a CV, contract, CNIC copy or certificate (PDF, PNG, JPEG, .docx, Excel or ZIP, 10 MB). Stored privately.' })
   upload(
     @CurrentActor() actor: Actor,
     @Param('empId') empId: string,

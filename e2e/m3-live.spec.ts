@@ -204,9 +204,11 @@ test('the person uploads a CV and downloads it back, and sets a photo that other
   await page.goto(`/people/${hireId}?tab=documents`);
   await page.locator('input[type="file"]').first().setInputFiles({ name: 'my-cv.pdf', mimeType: 'application/pdf', buffer: PDF });
   await expect(page.getByText('my-cv.pdf').first()).toBeVisible();
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('li').getByRole('button', { name: /^my-cv.pdf/ }).click()]);
+  await page.locator('li').getByRole('button', { name: /^my-cv.pdf/ }).click(); // opens the file viewer
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('dialog').getByRole('button', { name: 'Download' }).click()]);
   expect(download.suggestedFilename()).toBe('my-cv.pdf');
   expect(readFileSync((await download.path())!).equals(PDF)).toBe(true);
+  await page.keyboard.press('Escape');
   // a wrong kind of file is refused by the server
   await page.locator('input[type="file"]').first().setInputFiles({ name: 'virus.pdf', mimeType: 'application/pdf', buffer: Buffer.from('MZ not a pdf') });
   await expect(toastText(page, /Only PDF, PNG, JPEG/)).toBeVisible();

@@ -498,7 +498,7 @@ export class CommsFilesController {
   @RequirePermission(USE)
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', uploadOptions))
-  @ApiOperation({ summary: 'Upload a file to attach to my next message here (PDF, PNG, JPEG or .docx, 10 MB). Checked for malware before anyone can open it' })
+  @ApiOperation({ summary: 'Upload a file to attach to my next message here (PDF, PNG, JPEG, .docx, Excel or ZIP, 10 MB). Checked for malware before anyone can open it' })
   uploadToConversation(@CurrentActor() actor: Actor, @Param('id', uuid) id: string, @UploadedFile() file: CommsUploadedFile | undefined, @ClientInfo() client: RequestInfo) {
     return this.files.uploadToConversation(actor, id, file, client);
   }

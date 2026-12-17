@@ -194,7 +194,7 @@ describe('every old settings route still reaches its own controller', () => {
   });
 
   it('the generic names still answer next to the old routes: GET /settings lists, GET /settings/company reads, history reads', async () => {
-    expect(((await t.as(DIRECTOR).get(`${API}/settings`).expect(200)).body as unknown[]).length).toBe(17);
+    expect(((await t.as(DIRECTOR).get(`${API}/settings`).expect(200)).body as unknown[]).length).toBe(18);
     expect((await t.as(DIRECTOR).get(`${API}/settings/company`).expect(200)).body).toMatchObject({ kind: 'stored', section: 'company' });
     expect((await t.as(DIRECTOR).get(`${API}/settings/company/history`).expect(200)).body).toEqual({ section: 'company', items: [] });
   });

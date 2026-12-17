@@ -8,7 +8,9 @@ import { Clock } from '../common/clock';
 import { OutboxService } from '../events/outbox.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
-import { detectFileType, safeFileName } from '../storage/file-type';
+import { acceptAttachment } from '../storage/attachment-upload';
+import { CSV_MIME, DOCX_MIME, XLS_MIME, XLSX_MIME, ZIP_MIME } from '../storage/file-type';
+import { MALWARE_SCANNER, MalwareScanner } from '../storage/malware-scanner';
 import { extractMentions, type Mentionable } from './rules/task-people';
 import { isOpen } from './rules/task-status';
 import { commentViews, conflict, forbidden, invalid, noteTaskActivity, notAllowed } from './task-access';
@@ -16,7 +18,7 @@ import { COMMENT_INCLUDE, taskRefOf, toAttachmentView, toCommentView, type TaskR
 import { TaskWorkflowService } from './task-workflow.service';
 import { TasksService } from './tasks.service';
 
-/** Files on tasks and comments are limited like employee documents: 10 MB; PDF, PNG, JPEG and Word (.docx) only. */
+/** Files on tasks and comments are limited like employee documents: 10 MB; PDF, PNG, JPEG, Word (.docx), Excel and ZIP only. */
 export const MAX_TASK_FILE_BYTES = 10 * 1024 * 1024;
 
 /** A file as multer hands it over (memory storage). */
@@ -25,6 +27,8 @@ export interface TaskUploadedFile {
   buffer: Buffer;
   size: number;
 }
+
+const TASK_FILE_MIMES: ReadonlySet<string> = new Set(['application/pdf', 'image/png', 'image/jpeg', DOCX_MIME, XLSX_MIME, XLS_MIME, CSV_MIME, ZIP_MIME]);
 
 /**
  * Comments with @mentions, and files on tasks and comments (M3's FileStorage, like employee documents: the storage key is
@@ -42,6 +46,7 @@ export class TaskCommentsService {
     private readonly clock: Clock,
     private readonly workflow: TaskWorkflowService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
+    @Inject(MALWARE_SCANNER) private readonly scanner: MalwareScanner,
   ) {}
 
   /** GET /tasks/:id/comments: the comments of a visible task, oldest first. */
@@ -58,7 +63,7 @@ export class TaskCommentsService {
   async add(actor: Actor, idOrNumber: string, body: AddCommentRequest, file: TaskUploadedFile | undefined, client: RequestInfo): Promise<TaskCommentView> {
     const task = await this.tasks.requireVisible(actor, idOrNumber);
     if (!task.personal && actor.levelNumber === 1) throw forbidden('The CEO / Founder / Owner can view tasks but not change them.');
-    const detected = file ? this.checkFile(file) : null; // refuse a bad file before anything is written
+    const detected = file ? await this.checkFile(file) : null; // refuse a bad file before anything is written
 
     const people: Array<Mentionable & { id: string }> = task.personal ? [] : await this.mentionable(task);
     const mentioned = extractMentions(body.body, people).filter((empId) => empId !== actor.empId);
@@ -84,7 +89,7 @@ export class TaskCommentsService {
                       taskId: task.id,
                       uploadedById: actor.id,
                       storageKey: key,
-                      originalFilename: safeFileName(file.originalname),
+                      originalFilename: detected.fileName,
                       mimeType: detected.mime,
                       sizeBytes: file.size,
                       sha256: createHash('sha256').update(file.buffer).digest('hex'),
@@ -121,7 +126,7 @@ export class TaskCommentsService {
     const task = await this.tasks.requireVisible(actor, idOrNumber);
     if (task.assigneeId !== actor.id && !(await this.isAssigner(actor, task))) throw notAllowed('Only the person doing the task or the person who assigned it can attach files.');
     if (!isOpen(task.status)) throw conflict('task_closed', `This task is ${task.status.replace('_', ' ')}; files can no longer be added.`);
-    const detected = this.checkFile(file);
+    const detected = await this.checkFile(file);
     const upload = file as TaskUploadedFile;
     const key = `tasks/${task.id}/${randomUUID()}${detected.ext}`;
     await this.storage.put(key, upload.buffer);
@@ -132,7 +137,7 @@ export class TaskCommentsService {
             taskId: task.id,
             uploadedById: actor.id,
             storageKey: key,
-            originalFilename: safeFileName(upload.originalname),
+            originalFilename: detected.fileName,
             mimeType: detected.mime,
             sizeBytes: upload.size,
             sha256: createHash('sha256').update(upload.buffer).digest('hex'),
@@ -199,11 +204,9 @@ export class TaskCommentsService {
     });
   }
 
-  private checkFile(file: TaskUploadedFile | undefined) {
+  private async checkFile(file: TaskUploadedFile | undefined) {
     if (!file || file.size === 0) throw invalid('no_file', 'Choose a file to upload');
     if (file.size > MAX_TASK_FILE_BYTES) throw new PayloadTooLargeException(`The file is too large (limit ${Math.round(MAX_TASK_FILE_BYTES / 1024 / 1024)} MB)`);
-    const detected = detectFileType(file.buffer);
-    if (!detected) throw invalid('file_type_not_allowed', 'Only PDF, PNG, JPEG and Word (.docx) files are accepted');
-    return detected;
+    return acceptAttachment(file.buffer, file.originalname, { allowed: TASK_FILE_MIMES, notAllowed: 'Only PDF, PNG, JPEG, Word (.docx), Excel (.xlsx, .xls, .csv) and ZIP files are accepted', scanner: this.scanner });
   }
 }

@@ -381,7 +381,7 @@ describe('step 7: record-keeping minimums', () => {
 describe('step 8: the Owner views only; the CTO does not see the finance sections', () => {
   it('the Owner sees every section, may change none (view_only); the Director cannot change the password rules either', async () => {
     const list = await getJson<Array<{ section: string; canView: boolean; canEdit: boolean }>>(OWNER, '/settings');
-    soft(list).toHaveLength(17);
+    soft(list).toHaveLength(18);
     soft(list.every((s) => s.canView && !s.canEdit)).toBe(true);
     for (const section of ['company', 'alert-rules']) {
       const record = await getJson<{ canEdit: boolean; version: string | null }>(OWNER, `/settings/${section}`);
@@ -397,7 +397,7 @@ describe('step 8: the Owner views only; the CTO does not see the finance section
   it('the CTO: no approval rules, currencies, finance year, chart of accounts, tax slabs or sales targets; approval limits answer 404', async () => {
     const list = await getJson<Array<{ section: string; canView: boolean }>>(CTO, '/settings');
     const seen = list.filter((s) => s.canView).map((s) => s.section);
-    for (const hidden of ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'tax-slabs', 'sales']) soft(seen, hidden).not.toContain(hidden);
+    for (const hidden of ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'tax-slabs', 'sales']) soft(seen, hidden).not.toContain(hidden);
     soft(seen).toEqual(expect.arrayContaining(['company', 'alert-rules', 'retention', 'security', 'backups', 'sales-tools']));
     const r = await t.as(CTO).get(`${API}/settings/approval-limits`);
     soft([r.status, r.body]).toEqual([404, NOT_FOUND]);
