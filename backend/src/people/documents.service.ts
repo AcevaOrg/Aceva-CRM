@@ -5,7 +5,9 @@ import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { PrismaService } from '../prisma/prisma.service';
-import { detectFileType, safeFileName } from '../storage/file-type';
+import { acceptAttachment } from '../storage/attachment-upload';
+import { CSV_MIME, detectFileType, DOCX_MIME, XLS_MIME, XLSX_MIME, ZIP_MIME } from '../storage/file-type';
+import { MALWARE_SCANNER, MalwareScanner } from '../storage/malware-scanner';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
 import { PeopleService } from './people.service';
 import { photoVersionOf } from './photo-version';
@@ -19,6 +21,8 @@ export interface UploadedFile {
   size: number;
 }
 
+const DOCUMENT_MIMES: ReadonlySet<string> = new Set(['application/pdf', 'image/png', 'image/jpeg', DOCX_MIME, XLSX_MIME, XLS_MIME, CSV_MIME, ZIP_MIME]);
+
 /** Documents (CV, contract, CNIC copy, certificates) and the profile photo, kept in PRIVATE storage. */
 @Injectable()
 export class DocumentsService {
@@ -27,6 +31,7 @@ export class DocumentsService {
     private readonly people: PeopleService,
     private readonly audit: AuditService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
+    @Inject(MALWARE_SCANNER) private readonly scanner: MalwareScanner,
   ) {}
 
   /** Visible to the employee, HR, Director and above (the same audience as Personal details). */
@@ -52,7 +57,8 @@ export class DocumentsService {
     // An employee adds their own CV, CNIC copy and certificates; the contract is added by HR or the Director.
     if (access.isSelf && !access.edit.job && type === 'contract') return this.deny(actor, 'contract_upload_not_allowed', empId, client);
 
-    const detected = this.checkFile(file, MAX_DOCUMENT_BYTES);
+    this.checkSize(file, MAX_DOCUMENT_BYTES);
+    const detected = await acceptAttachment(file!.buffer, file!.originalname, { allowed: DOCUMENT_MIMES, notAllowed: 'Only PDF, PNG, JPEG, Word (.docx), Excel (.xlsx, .xls, .csv) and ZIP files are accepted', scanner: this.scanner });
     const key = `employees/${target.id}/documents/${randomUUID()}${detected.ext}`; // generated, never the uploaded name
     await this.storage.put(key, file!.buffer);
     try {
@@ -61,9 +67,9 @@ export class DocumentsService {
           data: {
             employeeId: target.id,
             type,
-            title: (fields.title?.trim() || safeFileName(file!.originalname)).slice(0, 120),
+            title: (fields.title?.trim() || detected.fileName).slice(0, 120),
             storageKey: key,
-            originalFilename: safeFileName(file!.originalname),
+            originalFilename: detected.fileName,
             mimeType: detected.mime,
             sizeBytes: file!.size,
             sha256: createHash('sha256').update(file!.buffer).digest('hex'),
@@ -110,7 +116,9 @@ export class DocumentsService {
     const target = await this.people.requireTarget(empId);
     const access = await this.people.accessFor(actor, target);
     if (!access.isSelf && !access.edit.basic) return this.deny(actor, 'photo_upload_not_allowed', empId, client);
-    const detected = this.checkFile(file, MAX_PHOTO_BYTES);
+    this.checkSize(file, MAX_PHOTO_BYTES);
+    const detected = detectFileType(file!.buffer);
+    if (!detected) throw new BadRequestException({ statusCode: 400, code: 'file_type_not_allowed', message: 'The photo must be a JPEG or PNG image' });
     if (detected.mime !== 'image/jpeg' && detected.mime !== 'image/png') {
       throw new BadRequestException({ statusCode: 400, code: 'not_an_image', message: 'The photo must be a JPEG or PNG image' });
     }
@@ -134,12 +142,9 @@ export class DocumentsService {
     return { buffer, mimeType: row.photoKey.endsWith('.png') ? 'image/png' : 'image/jpeg', version: photoVersionOf(row.photoKey)! };
   }
 
-  private checkFile(file: UploadedFile | undefined, maxBytes: number) {
+  private checkSize(file: UploadedFile | undefined, maxBytes: number): void {
     if (!file || file.size === 0) throw new BadRequestException({ statusCode: 400, code: 'no_file', message: 'Choose a file to upload' });
     if (file.size > maxBytes) throw new PayloadTooLargeException(`The file is too large (limit ${Math.round(maxBytes / 1024 / 1024)} MB)`);
-    const detected = detectFileType(file.buffer);
-    if (!detected) throw new BadRequestException({ statusCode: 400, code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG and Word (.docx) files are accepted' });
-    return detected;
   }
 
   private async deny(actor: Actor, reason: string, targetEmpId: string, client: RequestInfo): Promise<never> {

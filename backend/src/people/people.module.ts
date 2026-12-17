@@ -3,6 +3,7 @@ import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 import { FILE_STORAGE } from '../storage/file-storage';
 import { LocalFileStorage } from '../storage/local-file-storage';
+import { scannerProvider } from '../storage/scanner.provider';
 import { OrgModule } from '../org/org.module';
 import { AccountsController } from './accounts.controller';
 import { AccountsService } from './accounts.service';
@@ -25,6 +26,7 @@ import { PeopleService } from './people.service';
     OffboardingService,
     // Private file storage. Today a private folder on this computer; AWS S3 or Cloudflare R2 plug in here later.
     { provide: FILE_STORAGE, inject: [ENV], useFactory: (env: Env) => new LocalFileStorage(env.FILE_STORAGE_ROOT) },
+    scannerProvider, // ZIP and Excel files are checked for viruses before they are kept
   ],
   exports: [PeopleService],
 })

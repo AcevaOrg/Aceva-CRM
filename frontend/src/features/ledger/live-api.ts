@@ -236,10 +236,30 @@ function mapStatementLine(bankAccountId: string, s: StatementLineView): BankStat
 }
 
 
-/** Receipt files chosen in the bill form, kept until the bill is saved (the form only holds an Attachment description). */
+/** Receipt files chosen in the bill and entry forms, kept until the record is saved (the forms only hold a description). */
 const pendingReceipts = new Map<string, File>();
 export function stashReceiptFile(attachmentId: string, file: File) {
   pendingReceipts.set(attachmentId, file);
+}
+
+/** Sends the chosen files to a saved record. The record stays when a file is refused: the reasons come back instead. */
+async function sendReceipts(path: string, attachments: Attachment[]): Promise<{ sent: number; failed: string[] }> {
+  let sent = 0;
+  const failed: string[] = [];
+  for (const a of attachments) {
+    const file = pendingReceipts.get(a.id);
+    if (!file) continue; // already on the server
+    const form = new FormData();
+    form.append("file", file, file.name);
+    try {
+      await http.upload(path, form);
+      sent++;
+    } catch (error) {
+      failed.push(`${a.fileName}: ${error instanceof Error ? error.message : "it could not be added."}`);
+    }
+    pendingReceipts.delete(a.id);
+  }
+  return { sent, failed };
 }
 
 async function allEntries(params: Record<string, string | number | undefined>): Promise<JournalEntry[]> {
@@ -297,7 +317,7 @@ export const liveLedgerApi: Api & {
   /** GET /journal-entries/:id */
   entry: async (id: string) => mapEntry(await http.get<EntryView>(`/journal-entries/${id}`)),
 
-  /** POST /journal-entries (PATCH + submit for a draft) */
+  /** POST /journal-entries (PATCH + submit for a draft), then POST /receipts/journal-entries/:id for each chosen file */
   saveEntry: async (input: NewEntryInput) => {
     const body = {
       date: input.date.slice(0, 10),
@@ -309,11 +329,14 @@ export const liveLedgerApi: Api & {
       exchangeRate: input.currency === "USD" && positive(input.exchangeRate) ? input.exchangeRate : undefined,
       lines: entryLines(input.lines),
     };
+    let saved: EntryView;
     if (input.draftId) {
-      const saved = await http.patch<EntryView>(`/journal-entries/${input.draftId}`, body);
-      return mapEntry(input.submit ? await http.post<EntryView>(`/journal-entries/${saved.id}/submit`) : saved);
-    }
-    return mapEntry(await http.post<EntryView>("/journal-entries", { ...body, submit: input.submit }));
+      saved = await http.patch<EntryView>(`/journal-entries/${input.draftId}`, body);
+      if (input.submit) saved = await http.post<EntryView>(`/journal-entries/${saved.id}/submit`);
+    } else saved = await http.post<EntryView>("/journal-entries", { ...body, submit: input.submit });
+    const { sent, failed } = await sendReceipts(`/receipts/journal-entries/${saved.id}`, input.attachments ?? []);
+    if (sent) saved = await http.get<EntryView>(`/journal-entries/${saved.id}`);
+    return failed.length ? { ...mapEntry(saved), filesNotSaved: failed } : mapEntry(saved);
   },
 
   /** POST /journal-entries/:id/submit */
@@ -398,15 +421,9 @@ export const liveLedgerApi: Api & {
       notes: input.notes?.trim() || undefined,
       total: in2(input.amount),
     });
-    const file = input.receipt ? pendingReceipts.get(input.receipt.id) : undefined;
-    if (file && input.receipt) {
-      const form = new FormData();
-      form.append("file", file, file.name);
-      await http.upload(`/bills/${bill.id}/receipt`, form);
-      pendingReceipts.delete(input.receipt.id);
-      bill = await http.get<BillView>(`/bills/${bill.id}`);
-    }
-    return mapBill(bill);
+    const { sent, failed } = await sendReceipts(`/bills/${bill.id}/receipt`, input.receipt ? [input.receipt] : []);
+    if (sent) bill = await http.get<BillView>(`/bills/${bill.id}`);
+    return failed.length ? { ...mapBill(bill), filesNotSaved: failed } : mapBill(bill);
   },
 
   /** PUT /bills/:id/notes { notes }; blank clears it */

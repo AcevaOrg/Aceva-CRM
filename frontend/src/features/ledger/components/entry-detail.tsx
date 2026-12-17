@@ -24,6 +24,7 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { useAccounts, useApproveEntry, useEntries, useEntry, useFinanceProjects, useParties, useRejectEntry, useReverseEntry, useSubmitEntry } from "../hooks";
 import { DIRECTOR_MADE_IT, lineBase, lineTotals, num } from "../logic";
+import { openReceipt } from "../open-receipt";
 import type { EntryEvent } from "../types";
 import { ApprovalChip, EntryStatusBadge, SourceBadge, ViewOnlyNote } from "./ledger-bits";
 
@@ -345,7 +346,7 @@ function EntryDetail({ id }: { id: string }) {
               </CardHeader>
               <CardContent className="grid gap-2">
                 {e.attachments.map((a) => (
-                  <FileCard key={a.id} file={a} onOpen={() => toast("Opening a private link (expires in 5 minutes)", { description: a.fileName })} />
+                  <FileCard key={a.id} file={a} onOpen={() => openReceipt(a)} />
                 ))}
               </CardContent>
             </Card>

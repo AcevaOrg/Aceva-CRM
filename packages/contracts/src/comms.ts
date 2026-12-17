@@ -196,8 +196,8 @@ export const COMMS_UPLOADS_PER_MINUTE = 10;
 export const COMMS_UPLOADS_PER_HOUR = 60;
 /** A file uploaded to a conversation but never sent is discarded (its bytes removed) after this many hours. */
 export const COMMS_UNSENT_FILE_GRACE_HOURS = 24;
-/** What the server accepts, recognised from the file's first bytes (never from its name): PDF, PNG, JPEG, Word (.docx) and ZIP. */
-export const COMMS_FILE_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'] as const;
+/** What the server accepts, recognised from the file's content: PDF, PNG, JPEG, Word (.docx), Excel (.xlsx, .xls, .csv) and ZIP. */
+export const COMMS_FILE_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'text/csv', 'application/zip'] as const;
 
 /**
  * A shared file. `scan`: "scanning" until ClamAV has checked it (it cannot be opened yet), "clean" (it can be downloaded

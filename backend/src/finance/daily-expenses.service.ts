@@ -9,7 +9,8 @@ import { dec, money, sum, ZERO } from '../common/money';
 import { dayOf, dbDate, firstDayOfMonth, lastDayOfMonth, monthOf } from '../common/pakistan-time';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { detectFileType, safeFileName } from '../storage/file-type';
+import { acceptAttachment } from '../storage/attachment-upload';
+import { MALWARE_SCANNER, MalwareScanner } from '../storage/malware-scanner';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
 import { FinanceDocumentsService, MAX_RECEIPT_BYTES, RECEIPT_TYPES, type UploadedFileData } from './finance-documents.service';
 import { badRequest, conflict, notFound } from './finance-errors';
@@ -46,6 +47,7 @@ export class DailyExpensesService {
     private readonly docs: FinanceDocumentsService,
     private readonly audit: AuditService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
+    @Inject(MALWARE_SCANNER) private readonly scanner: MalwareScanner,
   ) {}
 
   // ------------------------------------------------------------------------------------------------ reads
@@ -185,13 +187,12 @@ export class DailyExpensesService {
 
   // ------------------------------------------------------------------------------------------------ invoice file (private storage)
 
-  /** Adds or replaces the invoice of an expense: PDF, PNG or JPEG by its real content, at most 10 MB. */
+  /** Adds or replaces the invoice of an expense: PDF, PNG, JPEG, Excel or ZIP by its real content, at most 10 MB. */
   async uploadInvoice(actor: Actor, id: string, file: UploadedFileData | undefined, client: RequestInfo): Promise<DailyExpenseView> {
     const day = dayOf((await this.existing(this.prisma, id)).expenseDate);
     if (!file || file.size === 0) throw badRequest('no_file', 'Choose a file to upload');
     if (file.size > MAX_RECEIPT_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'file_too_large', message: 'The file is too large (limit 10 MB)' });
-    const detected = detectFileType(file.buffer);
-    if (!detected || !RECEIPT_TYPES.has(detected.mime)) throw badRequest('file_type_not_allowed', 'An invoice must be a PDF, PNG or JPEG file');
+    const detected = await acceptAttachment(file.buffer, file.originalname, { allowed: RECEIPT_TYPES, notAllowed: 'An invoice must be a PDF, PNG, JPEG, Excel (.xlsx, .xls, .csv) or ZIP file', scanner: this.scanner });
     const key = `finance/daily-expenses/${id}/${randomUUID()}${detected.ext}`; // generated, never the uploaded name
     await this.storage.put(key, file.buffer);
     try {
@@ -202,7 +203,7 @@ export class DailyExpensesService {
         // A replaced file stays in storage: a rejected entry may still point at it.
         await tx.dailyExpense.update({
           where: { id },
-          data: { invoiceKey: key, invoiceFilename: safeFileName(file.originalname), invoiceMimeType: detected.mime, invoiceSizeBytes: file.size, invoiceSha256: createHash('sha256').update(file.buffer).digest('hex'), updatedBy: actor.id },
+          data: { invoiceKey: key, invoiceFilename: detected.fileName, invoiceMimeType: detected.mime, invoiceSizeBytes: file.size, invoiceSha256: createHash('sha256').update(file.buffer).digest('hex'), updatedBy: actor.id },
         });
         await this.audit.record({ actorId: actor.id, action: 'finance.daily_expense.invoice_uploaded', targetType: 'daily_expense', targetId: id, details: { mimeType: detected.mime, sizeBytes: file.size }, ...client }, tx);
       });

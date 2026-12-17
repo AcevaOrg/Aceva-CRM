@@ -10,7 +10,7 @@ import { Prisma } from '../generated/prisma/client';
 import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
-import { detectFileType, detectZipFile, inspectZip, safeFileName, zipFileName } from '../storage/file-type';
+import { detectAttachment } from '../storage/file-type';
 import { MALWARE_SCANNER, type MalwareScanner } from '../storage/malware-scanner';
 import { CommsAccessService } from './comms-access.service';
 import { commsDb } from './comms-errors';
@@ -39,7 +39,7 @@ const notFound = (): never => {
 /**
  * Module 14 file sharing (plan section 19: "File sharing with file-type and size limits, malware scanning, private storage
  * and permission-checked download links").
- *  - Type and size: PDF, PNG, JPEG or Word (.docx), recognised from the first bytes, at most 10 MB.
+ *  - Type and size: PDF, PNG, JPEG, Word (.docx), Excel (.xlsx, .xls, .csv) or ZIP, recognised from the content, at most 10 MB.
  *  - Private storage: the bytes go to the FileStorage (a private folder or a cloud bucket), never to a public folder.
  *  - Scanning: every file is checked by ClamAV right after the upload. Until a check says "clean" the file cannot be
  *    opened by anyone. Malware: the file is blocked for good and its bytes are removed (the record and the finding stay,
@@ -95,14 +95,10 @@ export class CommsFileService implements OnModuleInit {
     if (file.size > COMMS_FILE_MAX_BYTES || file.buffer.length > COMMS_FILE_MAX_BYTES) {
       throw new PayloadTooLargeException({ statusCode: 413, code: 'file_too_large', message: 'A file can be at most 10 MB' });
     }
-    const detected = detectFileType(file.buffer) ?? detectZipFile(file.buffer);
-    if (!detected) throw new BadRequestException({ statusCode: 400, code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG, Word (.docx) and ZIP files can be shared' });
-    if (detected.mime === 'application/zip') {
-      // The virus check cannot look inside a password-protected zip, so it is never accepted; nor is one whose list of files cannot be read.
-      const zip = inspectZip(file.buffer);
-      if (zip === 'encrypted') throw new BadRequestException({ statusCode: 400, code: 'zip_encrypted', message: 'Password-protected ZIP files cannot be shared: the virus check cannot look inside them. Share it without a password.' });
-      if (zip === 'invalid') throw new BadRequestException({ statusCode: 400, code: 'zip_invalid', message: 'This ZIP file is damaged or in a format that cannot be checked' });
-    }
+    // A password-protected ZIP or Excel file is never accepted (the virus check cannot look inside), nor is a damaged one.
+    const detected = detectAttachment(file.buffer, file.originalname);
+    if (!detected) throw new BadRequestException({ statusCode: 400, code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG, Word (.docx), Excel (.xlsx, .xls, .csv) and ZIP files can be shared' });
+    if ('refused' in detected) throw new BadRequestException({ statusCode: 400, code: detected.refused, message: detected.message });
     await this.checkUploadRate(actor);
     const id = randomUUID();
     const key = `${folder}/${id}${detected.ext}`;
@@ -119,7 +115,7 @@ export class CommsFileService implements OnModuleInit {
               id,
               ...owner,
               uploaderId: actor.id,
-              fileName: detected.mime === 'application/zip' ? zipFileName(safeFileName(file.originalname)) : safeFileName(file.originalname),
+              fileName: detected.fileName,
               mimeType: detected.mime,
               sizeBytes: file.buffer.length,
               sha256: createHash('sha256').update(file.buffer).digest('hex'),

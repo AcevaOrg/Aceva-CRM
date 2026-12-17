@@ -206,7 +206,7 @@ export interface BackupStatus {
 
 export type SettingsSectionKey =
   | "company" | "schedule" | "holidays" | "leave-types" | "task-sizes" | "score-weights"
-  | "approval-limits" | "currencies" | "finance-year" | "chart-of-accounts" | "tax-slabs"
+  | "approval-limits" | "currencies" | "finance-year" | "chart-of-accounts" | "account-roles" | "tax-slabs"
   | "security" | "alert-rules" | "sales" | "sales-tools" | "retention" | "backups";
 
 export type SettingsValues = Record<string, unknown>;

@@ -32,11 +32,11 @@ const API = '/api/v1';
 const VIEW_ONLY = 'View only. The Director changes settings.';
 
 const STORED = ['company', 'alert-rules', 'retention'];
-const LINKED = ['schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'tax-slabs', 'backups', 'sales', 'sales-tools'];
+const LINKED = ['schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'tax-slabs', 'backups', 'sales', 'sales-tools'];
 /** Modules 15 and 16 are built: no section waits for a later module. */
 const DEFERRED: string[] = [];
 const CTO_SEES = ['company', 'schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'security', 'alert-rules', 'retention', 'backups', 'sales-tools'];
-const HIDDEN_FROM_CTO = ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'tax-slabs', 'sales'];
+const HIDDEN_FROM_CTO = ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'tax-slabs', 'sales'];
 /** Section names that are also a static route of the module that owns the data: `GET /settings/<name>` is answered by that module. */
 const OWNED_ELSEWHERE = ['task-sizes', 'score-weights', 'tax-slabs'];
 
@@ -88,7 +88,7 @@ describe('who sees which section (decision A.8: not found, never forbidden)', ()
     await change(null, 'company', { reason: 'No session at all', version: null, value: { legalName: 'Nobody Ltd' } }).expect(401);
   });
 
-  it('the Director sees all 17 sections; only the three stored ones can be changed here', async () => {
+  it('the Director sees all 18 sections; only the three stored ones can be changed here', async () => {
     const list = (await read(DIRECTOR, '/settings').expect(200)).body as Array<{ section: string; kind: string; starred: boolean; canView: boolean; canEdit: boolean; version: string | null; linkedTo: unknown }>;
     expect(list.map((s) => s.section)).toEqual([...SETTINGS_SECTION_KEYS]);
     expect(list.filter((s) => s.kind === 'stored').map((s) => s.section).sort()).toEqual([...STORED].sort());
@@ -104,7 +104,7 @@ describe('who sees which section (decision A.8: not found, never forbidden)', ()
     expect(await prisma.systemSetting.count()).toBe(0);
   });
 
-  it('the Owner sees all 17 and can change none of them', async () => {
+  it('the Owner sees all 18 and can change none of them', async () => {
     const list = (await read(OWNER, '/settings').expect(200)).body as Array<{ section: string; canEdit: boolean }>;
     expect(list.map((s) => s.section)).toEqual([...SETTINGS_SECTION_KEYS]);
     expect(list.some((s) => s.canEdit)).toBe(false);

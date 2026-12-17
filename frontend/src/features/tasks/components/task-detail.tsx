@@ -16,16 +16,20 @@ import { EmpChip } from "@/components/shared/emp-chip";
 import { DetailList, StarRating } from "@/components/shared/pickers";
 import { ErrorState, ListSkeleton } from "@/components/shared/states";
 import { FileCard, Timeline } from "@/components/shared/timeline";
+import { viewFile } from "@/components/shared/file-viewer";
 import { useLookup } from "@/hooks/use-directory";
+import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
+import { ATTACHMENT_ACCEPT, attachmentProblem } from "@/lib/attachments";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatDateTime, formatRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import type { Attachment } from "@/types";
 import {
-  useAddComment, useAttachFile, useDecideExtension, useDownloadAttachment, useProjects, useSizeRules, useStopRepeat, useTask, useToggleChecklist, useTransitionTask,
+  useAddComment, useAttachFile, useDecideExtension, useProjects, useSizeRules, useStopRepeat, useTask, useToggleChecklist, useTransitionTask,
 } from "../hooks";
-import { allowedTransitions, approvedBy, fileProblem, historyMeta, historyTitle, isOpen, isSettled, repeatLabel, sizeRule, STATUS_LABEL, TASK_FILE_ACCEPT } from "../logic";
+import { allowedTransitions, approvedBy, historyMeta, historyTitle, isOpen, isSettled, repeatLabel, sizeRule, STATUS_LABEL } from "../logic";
+import { tasksApi } from "../api";
 import type { TaskComment, TaskStatus } from "../types";
 import { PriorityLabel, SizeChip, STATUS_COLOR, TaskStatusBadge } from "./task-bits";
 import { DeadlineDialog, ExtensionDialog, ReviewDialog } from "./task-dialogs";
@@ -42,7 +46,6 @@ export function TaskDetail({ id }: { id: string }) {
   const toggle = useToggleChecklist();
   const decideExt = useDecideExtension();
   const attach = useAttachFile();
-  const download = useDownloadAttachment();
   const stopRepeat = useStopRepeat();
   const askReason = useReason();
   const fileInput = React.useRef<HTMLInputElement>(null);
@@ -93,7 +96,7 @@ export function TaskDetail({ id }: { id: string }) {
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
-    const problem = fileProblem(file);
+    const problem = attachmentProblem(file);
     if (problem) return toast.error(problem);
     try {
       await attach.mutateAsync({ id: task.id, file });
@@ -104,13 +107,9 @@ export function TaskDetail({ id }: { id: string }) {
     toast.success("File attached", { description: file.name });
   };
 
-  const openFile = async (file: Attachment) => {
-    try {
-      const saved = await download.mutateAsync({ taskId: task.id, file });
-      if (!saved) toast("This is demo data, so there is no file to download.");
-    } catch (e) {
-      toast.error(errorText(e, "Couldn't download the file."));
-    }
+  const openFile = (file: Attachment) => {
+    if (!isLive("m5")) return void toast("This is demo data, so there is no file to open.");
+    viewFile({ fileName: file.fileName, mimeType: file.mimeType, sizeBytes: file.sizeBytes, load: () => tasksApi.attachmentBlob(task.id, file.id) });
   };
 
   return (
@@ -182,7 +181,7 @@ export function TaskDetail({ id }: { id: string }) {
           <Card>
             <CardHeader>
               <CardTitle>Attachments</CardTitle>
-              <input ref={fileInput} type="file" hidden accept={TASK_FILE_ACCEPT} onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
+              <input ref={fileInput} type="file" hidden accept={ATTACHMENT_ACCEPT} onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ""; }} />
               {canAttach && (
                 <Button size="sm" variant="outline" loading={attach.isPending} onClick={() => fileInput.current?.click()}>
                   <Upload /> Attach file
@@ -190,7 +189,7 @@ export function TaskDetail({ id }: { id: string }) {
               )}
             </CardHeader>
             <CardContent className="grid gap-2 sm:grid-cols-2">
-              {task.attachments.length ? task.attachments.map((a) => <FileCard key={a.id} file={a} onOpen={() => void openFile(a)} />) : <p className="text-[13px] text-muted-foreground">No files yet.</p>}
+              {task.attachments.length ? task.attachments.map((a) => <FileCard key={a.id} file={a} onOpen={() => openFile(a)} />) : <p className="text-[13px] text-muted-foreground">No files yet.</p>}
             </CardContent>
           </Card>
 
@@ -399,7 +398,7 @@ function Comments({ taskId, comments, onOpenFile, canWrite = true }: { taskId: s
     );
   const pick = (f: File | undefined) => {
     if (!f) return;
-    const problem = fileProblem(f);
+    const problem = attachmentProblem(f);
     if (problem) return toast.error(problem);
     setFile(f);
   };
@@ -453,7 +452,7 @@ function Comments({ taskId, comments, onOpenFile, canWrite = true }: { taskId: s
             <div className="grid flex-1 gap-2">
               <Textarea rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a comment. Use @Firstname or @ACV-0007 to mention someone." />
               <div className="flex items-center justify-between gap-2">
-                <input ref={fileInput} type="file" hidden accept={TASK_FILE_ACCEPT} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+                <input ref={fileInput} type="file" hidden accept={ATTACHMENT_ACCEPT} onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
                 {file ? (
                   <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">
                     <Paperclip className="size-3.5 shrink-0" />

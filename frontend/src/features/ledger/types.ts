@@ -124,6 +124,8 @@ export interface JournalEntry {
   /** Live mode: the number of the live corrected copy of this entry (a spreadsheet correction), when there is one. */
   correctedBy?: string;
   attachments: Attachment[];
+  /** Live, right after saving: files that could not be added, each with the reason. */
+  filesNotSaved?: string[];
   history: EntryEvent[];
   /** Note left when an approver sent it back. */
   rejectionNote?: string;
@@ -189,6 +191,8 @@ export interface Bill {
   paid: Money;
   status: "unpaid" | "part_paid" | "paid";
   receipt?: Attachment;
+  /** Live, right after saving: the receipt could not be added, with the reason. */
+  filesNotSaved?: string[];
   entryId?: string;
   /** A longer note (up to 2000 characters). */
   notes?: string;

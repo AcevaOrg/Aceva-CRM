@@ -11,11 +11,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Can, RequireAccess } from "@/components/shared/can";
+import { viewFile } from "@/components/shared/file-viewer";
 import { StatusBadge } from "@/components/shared/chips";
 import { DataTable, type Column } from "@/components/shared/data-table";
 import { Money } from "@/components/shared/money";
 import { EmptyState } from "@/components/shared/states";
 import { useUrlState } from "@/hooks/use-url-state";
+import { attachmentProblem, RECEIPT_ACCEPT, RECEIPT_EXTENSIONS } from "@/lib/attachments";
 import { useCan } from "@/lib/auth/viewer";
 import { formatDate, formatMonthKey, monthKey, pkCalendarDay } from "@/lib/dates";
 import { toNumber } from "@/lib/format";
@@ -47,19 +49,9 @@ function DailyExpenses() {
   const locked = view?.state === "waiting" || view?.state === "recorded";
   const waiting = view?.unrecordedMonths.filter((m) => m !== month) ?? [];
 
-  const openInvoice = async (e: DailyExpenseView) => {
-    try {
-      const href = URL.createObjectURL(await dailyApi.invoice(e.id));
-      const a = document.createElement("a");
-      a.href = href;
-      a.download = e.invoice?.fileName ?? "invoice";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(href);
-    } catch (error) {
-      toast.error(messageOf(error, "Couldn't open the invoice."));
-    }
+  const openInvoice = (e: DailyExpenseView) => {
+    if (!e.invoice) return;
+    viewFile({ fileName: e.invoice.fileName, mimeType: e.invoice.mimeType, sizeBytes: e.invoice.sizeBytes, load: () => dailyApi.invoice(e.id) });
   };
 
   const columns: Column<DailyExpenseView>[] = [
@@ -71,8 +63,8 @@ function DailyExpenses() {
       header: "Invoice",
       cell: (e) =>
         e.invoice ? (
-          <Button size="sm" variant="ghost" onClick={() => openInvoice(e)} aria-label={`Download the invoice of ${e.title}`}>
-            <Paperclip /> Download
+          <Button size="sm" variant="ghost" onClick={() => openInvoice(e)} aria-label={`View the invoice of ${e.title}`}>
+            <Paperclip /> View
           </Button>
         ) : (
           <span className="text-muted-foreground">—</span>
@@ -244,14 +236,26 @@ function ExpenseDialog({ expense, onSaved, onClose }: { expense?: DailyExpenseVi
               <Input id="dx-date" type="date" max={today} value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
           </div>
-          <Field label="Invoice (optional)" hint="PDF or photo, up to 10 MB">
+          <Field label="Invoice (optional)" hint="PDF, photo, Excel or ZIP, up to 10 MB">
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
                 <Paperclip /> {file || expense?.invoice ? "Change file" : "Upload invoice"}
               </Button>
               <span className="min-w-0 truncate text-[12.5px] text-muted-foreground">{file?.name ?? expense?.invoice?.fileName}</span>
             </div>
-            <input ref={fileRef} type="file" accept=".pdf,.png,.jpg,.jpeg" className="hidden" aria-label="Invoice file" onChange={(e) => setFile(e.target.files?.[0])} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept={RECEIPT_ACCEPT}
+              className="hidden"
+              aria-label="Invoice file"
+              onChange={(e) => {
+                const chosen = e.target.files?.[0];
+                const problem = chosen ? attachmentProblem(chosen, RECEIPT_EXTENSIONS) : null;
+                if (problem) toast.error(problem);
+                else setFile(chosen);
+              }}
+            />
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

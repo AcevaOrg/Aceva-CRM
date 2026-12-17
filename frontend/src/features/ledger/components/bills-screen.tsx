@@ -25,6 +25,7 @@ import { NotesField } from "@/components/shared/notes-field";
 import { DetailList } from "@/components/shared/pickers";
 import { EmptyState } from "@/components/shared/states";
 import { FileCard } from "@/components/shared/timeline";
+import { attachmentProblem, RECEIPT_ACCEPT, RECEIPT_EXTENSIONS } from "@/lib/attachments";
 import { useCan, useViewer } from "@/lib/auth/viewer";
 import { formatDate } from "@/lib/dates";
 import { formatMoneyCompact, toNumber } from "@/lib/format";
@@ -32,6 +33,7 @@ import { uid } from "@/lib/utils";
 import type { Attachment } from "@/types";
 import { useAccounts, useBankAccounts, useBills, useCreateBill, useParties, usePayBill, useSaveBillNotes } from "../hooks";
 import { stashReceiptFile } from "../live-api";
+import { openReceipt } from "../open-receipt";
 import type { Bill, Party } from "../types";
 import { AccountPicker } from "./account-picker";
 import { FinanceRoleNote } from "./ledger-bits";
@@ -97,7 +99,7 @@ function Bills() {
         <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           {b.receipt && (
             <Tip content={`Receipt: ${b.receipt.fileName}`}>
-              <Button size="icon-sm" variant="ghost" aria-label="Open receipt" onClick={() => toast("Opening a private link (expires in 5 minutes)", { description: b.receipt!.fileName })}>
+              <Button size="icon-sm" variant="ghost" aria-label="Open receipt" onClick={() => openReceipt(b.receipt!)}>
                 <Paperclip />
               </Button>
             </Tip>
@@ -278,6 +280,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
                 receipt,
               });
               toast.success(`${bill.number} saved`, { description: "Its ledger entry is waiting for approval." });
+              if (bill.filesNotSaved) toast.warning("The bill is saved, but its receipt wasn't attached", { description: bill.filesNotSaved.join(" ") });
               onClose();
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Couldn't save the bill.");
@@ -334,7 +337,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
                 <Input id="b-due" type="date" {...register("dueDate")} />
               </Field>
             </div>
-            <Field label="Receipt" hint="PDF or photo of the bill">
+            <Field label="Receipt" hint="PDF, photo, Excel or ZIP of the bill, up to 10 MB">
               {receipt ? (
                 <FileCard file={receipt} onOpen={() => setReceipt(undefined)} />
               ) : (
@@ -345,11 +348,13 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
               <input
                 ref={fileRef}
                 type="file"
-                accept=".pdf,image/*"
+                accept={RECEIPT_ACCEPT}
                 className="hidden"
                 onChange={(ev) => {
                   const f = ev.target.files?.[0];
-                  if (f) {
+                  const problem = f ? attachmentProblem(f, RECEIPT_EXTENSIONS) : null;
+                  if (problem) toast.error(problem);
+                  else if (f) {
                     const att = { id: uid("rc"), fileName: f.name, sizeBytes: f.size, mimeType: f.type, uploadedAt: new Date().toISOString(), uploadedBy: viewer?.employee.empId ?? "" };
                     stashReceiptFile(att.id, f); // live mode uploads the real file after the bill is saved
                     setReceipt(att);

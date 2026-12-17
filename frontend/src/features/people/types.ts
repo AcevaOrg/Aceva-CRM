@@ -43,6 +43,8 @@ export interface EmployeeDocument {
   empId: string;
   kind: DocumentKind;
   fileName: string;
+  /** Live only: what the server found the file to be. */
+  mimeType?: string;
   sizeBytes: number;
   uploadedAt: string;
   uploadedBy: string;

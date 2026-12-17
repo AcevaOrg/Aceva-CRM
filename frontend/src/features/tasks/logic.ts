@@ -196,17 +196,6 @@ export function repeatLabel(r: NonNullable<Task["repeat"]>, formatDay: (iso: str
   return base + tail;
 }
 
-/** Files a task or a comment can carry (the server checks again): PDF, PNG, JPEG or .docx, 10 MB. */
-export const TASK_FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx";
-export const MAX_TASK_FILE_BYTES = 10 * 1024 * 1024;
-
-/** A sentence when the file is not acceptable, otherwise null. */
-export function fileProblem(file: { name: string; size: number }): string | null {
-  if (!/\.(pdf|png|jpe?g|docx)$/i.test(file.name)) return "Only PDF, PNG, JPEG and Word (.docx) files can be attached.";
-  if (file.size > MAX_TASK_FILE_BYTES) return "A file can be at most 10 MB.";
-  if (file.size === 0) return "That file is empty.";
-  return null;
-}
 
 const HISTORY_KIND_LABEL: Record<NonNullable<StatusChange["kind"]>, string> = {
   created: "Task created",

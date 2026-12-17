@@ -11,6 +11,7 @@ import { NativeSelect } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { useReason, useStepUp } from "@/components/shared/dialogs";
+import { viewFile } from "@/components/shared/file-viewer";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { LevelMark } from "@/components/shared/level-mark";
 import { Money } from "@/components/shared/money";
@@ -22,6 +23,7 @@ import { REPORTS_TO_HINT } from "@/features/access/logic";
 import { useLookup } from "@/hooks/use-directory";
 import { LEVEL_LABEL } from "@/lib/auth/permissions";
 import { useCan, useViewer } from "@/lib/auth/viewer";
+import { ATTACHMENT_ACCEPT, attachmentProblem } from "@/lib/attachments";
 import { formatDate, formatDateTime, formatRelative, isoDay } from "@/lib/dates";
 import { formatBytes, formatMoney, toNumber } from "@/lib/format";
 import type { Employee, Level } from "@/types";
@@ -563,13 +565,14 @@ export function DocumentsSection({ view }: { view: ProfileView }) {
             <input
               ref={inputRef}
               type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.docx"
+              accept={ATTACHMENT_ACCEPT}
               className="sr-only"
               onChange={async (ev) => {
                 const f = ev.target.files?.[0];
                 ev.target.value = "";
                 if (!f) return;
-                if (f.size > 10 * 1024 * 1024) return toast.error("Files must be 10 MB or smaller.");
+                const problem = attachmentProblem(f);
+                if (problem) return toast.error(problem);
                 try {
                   await upload.mutateAsync({ empId: e.empId, file: { kind, fileName: f.name, sizeBytes: f.size, blob: f } });
                   toast.success(`${f.name} uploaded`, { description: `${DOC_LABEL[kind]} · ${formatBytes(f.size)}. Stored in private file storage.` });
@@ -590,7 +593,7 @@ export function DocumentsSection({ view }: { view: ProfileView }) {
                 file={d}
                 onOpen={() => {
                   if (!isLive("m3")) return toast("Opening a private link (demo)", { description: "Real links expire in a few minutes." });
-                  livePeopleApi.downloadDocument(e.empId, d.id, d.fileName).catch((err) => toast.error(err instanceof Error ? err.message : "Couldn't open the file."));
+                  viewFile({ fileName: d.fileName, mimeType: d.mimeType, sizeBytes: d.sizeBytes, load: () => livePeopleApi.documentBlob(e.empId, d.id) });
                 }}
               />
               <p className="flex items-center gap-2 px-1 text-[11.5px] text-muted-foreground">

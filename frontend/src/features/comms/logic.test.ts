@@ -33,18 +33,18 @@ describe('retentionNotice', () => {
 });
 
 describe('checkFile (live: the server rules)', () => {
-  it('accepts PDF, PNG, JPEG, Word and ZIP files up to 10 MB', async () => {
+  it('accepts PDF, PNG, JPEG, Word, Excel and ZIP files up to 10 MB', async () => {
     const { checkFile, FILE_LIMIT_BYTES, ALLOWED_EXTENSIONS } = await loadLogic('m1,m14');
     expect(FILE_LIMIT_BYTES).toBe(10 * 1024 * 1024);
-    expect(ALLOWED_EXTENSIONS).toEqual(['pdf', 'png', 'jpg', 'jpeg', 'docx', 'zip']);
-    for (const name of ['plan.pdf', 'screen.PNG', 'photo.jpg', 'photo.jpeg', 'notes.docx', 'designs.zip', 'BACKUP.ZIP']) expect(checkFile(name, 1000)).toBeNull();
+    expect(ALLOWED_EXTENSIONS).toEqual(['pdf', 'png', 'jpg', 'jpeg', 'docx', 'xlsx', 'xls', 'csv', 'zip']);
+    for (const name of ['plan.pdf', 'screen.PNG', 'photo.jpg', 'photo.jpeg', 'notes.docx', 'sheet.xlsx', 'old.xls', 'rows.CSV', 'designs.zip', 'BACKUP.ZIP']) expect(checkFile(name, 1000)).toBeNull();
     expect(checkFile('big.pdf', 10 * 1024 * 1024)).toBeNull();
   });
 
   it('refuses other types and anything over 10 MB, saying why', async () => {
     const { checkFile } = await loadLogic('m14');
     expect(checkFile('tool.exe', 10)).toMatch(/can't be shared/);
-    expect(checkFile('sheet.xlsx', 10)).toMatch(/can't be shared/);
+    expect(checkFile('macros.xlsm', 10)).toMatch(/can't be shared/);
     expect(checkFile('noextension', 10)).toMatch(/can't be shared/);
     expect(checkFile('big.pdf', 10 * 1024 * 1024 + 1)).toBe('Files must be 10 MB or smaller.');
   });
@@ -169,21 +169,3 @@ describe('editing a meeting (only what changed is sent)', () => {
   });
 });
 
-describe('isViewableImage', () => {
-  it('opens PNG, JPEG, WebP and GIF pictures in the viewer', async () => {
-    const { isViewableImage } = await loadLogic('m14');
-    expect(isViewableImage('photo.png', 'image/png')).toBe(true);
-    expect(isViewableImage('Photo.JPG', 'image/jpeg')).toBe(true);
-    expect(isViewableImage('scan.jpeg', 'image/jpeg')).toBe(true);
-    expect(isViewableImage('a.webp', 'image/webp')).toBe(true);
-    expect(isViewableImage('a.gif', 'image/gif')).toBe(true);
-  });
-
-  it('downloads everything else, including SVG and files whose type is not an image', async () => {
-    const { isViewableImage } = await loadLogic('m14');
-    expect(isViewableImage('report.pdf', 'application/pdf')).toBe(false);
-    expect(isViewableImage('drawing.svg', 'image/svg+xml')).toBe(false);
-    expect(isViewableImage('fake.png', 'application/octet-stream')).toBe(false);
-    expect(isViewableImage('letter.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')).toBe(false);
-  });
-});

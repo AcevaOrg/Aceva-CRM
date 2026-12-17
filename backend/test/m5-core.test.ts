@@ -832,7 +832,7 @@ describe('M5 a repeating series that starts in the past', () => {
     const row = await prisma.task.findUniqueOrThrow({ where: { id: task.id }, include: { repeatRule: true } });
     expect(row.occurrenceOn?.toISOString().slice(0, 10)).toBe(pakistanDay(new Date(row.startDate))); // the first task keeps its own day
     expect(row.repeatRule?.lastOccurrenceOn?.toISOString().slice(0, 10)).toBe(pakistanDay(t.clock.now()));
-    const future = await create(CTO, { assignee: SQA1, title: 'Weekly report from next week', startDate: inDays(7), deadline: inDays(10), repeat: { every: 'week', on: 1 } });
+    const future = await create(CTO, { assignee: SQA1, title: 'Weekly report from next week', startDate: inDays(7), deadline: inDays(14), repeat: { every: 'week', on: 1 } });
     const ahead = await prisma.task.findUniqueOrThrow({ where: { id: future.id }, include: { repeatRule: true } });
     expect(ahead.repeatRule?.lastOccurrenceOn?.toISOString().slice(0, 10)).toBe(pakistanDay(new Date(ahead.startDate))); // a start in the future is kept
   });

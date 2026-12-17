@@ -76,7 +76,7 @@ export interface TasksApi {
   decideExtension(extId: string, approve: boolean, reason?: string): Promise<void>;
   workload(): Promise<WorkloadRow[]>;
   attach(id: string, file: File): Promise<Attachment>;
-  downloadAttachment(taskId: string, file: Pick<Attachment, "id" | "fileName">): Promise<boolean>;
+  attachmentBlob(taskId: string, attachmentId: string): Promise<Blob>;
   stopRepeat(id: string, reason?: string): Promise<void>;
   projects(): Promise<Project[]>;
   sizeRules(): Promise<SizeRule[]>;
@@ -267,8 +267,8 @@ const mockTasksApi: TasksApi = {
       return a;
     }),
 
-  /** GET /tasks/:id/attachments/:attachmentId/download (permission-checked and logged). Resolves false when nothing was saved (demo). */
-  downloadAttachment: () => mock(() => false, { delay: 60 }),
+  /** GET /tasks/:id/attachments/:attachmentId/download (permission-checked and logged). The demo keeps no file bytes. */
+  attachmentBlob: () => mock(() => new Blob([]), { delay: 60 }),
 
   /** POST /tasks/:id/repeat/stop { reason? }: ends the repeating series (tasks already made stay) */
   stopRepeat: (id: string, reason?: string) =>
@@ -507,18 +507,7 @@ const liveTasksApi: TasksApi = {
   },
 
   /** GET /tasks/:id/attachments/:attachmentId/download: permission-checked and logged on the server */
-  downloadAttachment: async (taskId, file) => {
-    const blob = await http.blob(`/tasks/${enc(taskId)}/attachments/${enc(file.id)}/download`);
-    const href = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = file.fileName;
-    document.body.appendChild(a); // some browsers only honour the click when the link is in the page
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 10_000);
-    return true;
-  },
+  attachmentBlob: (taskId, attachmentId) => http.blob(`/tasks/${enc(taskId)}/attachments/${enc(attachmentId)}/download`),
 
   /** POST /tasks/:id/repeat/stop { reason? } */
   stopRepeat: async (id, reason) => {

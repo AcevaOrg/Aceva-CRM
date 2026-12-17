@@ -8,6 +8,9 @@ import { Tip } from "@/components/ui/overlays";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { LevelMark } from "@/components/shared/level-mark";
 import { useApprovalsCount } from "@/features/approvals/hooks";
+import { useUnreadMessages } from "@/features/comms/hooks";
+import { useUnreadBySection, useUnreadCount } from "@/features/system/hooks";
+import { badgeText, navBadge } from "@/features/system/nav-alerts";
 import { useViewer, type Viewer } from "@/lib/auth/viewer";
 import { FOOTER_NAV, matchNav, NAV, navItemOn, type NavItem } from "@/lib/nav";
 import { useUi } from "@/lib/ui-store";
@@ -29,11 +32,13 @@ const NavLink = React.memo(function NavLink({ item, full, badge, onNavigate }: {
   const pathname = usePathname();
   const active = isActive(pathname, item.href);
   const Icon = item.icon;
+  const badgeId = React.useId();
   const link = (
     <Link
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
+      aria-describedby={badge ? badgeId : undefined}
       className={cn(
         "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-[13px] font-medium text-sidebar-foreground/85 transition-colors hover:bg-sidebar-accent hover:text-white",
         active && "bg-sidebar-accent text-white",
@@ -44,13 +49,16 @@ const NavLink = React.memo(function NavLink({ item, full, badge, onNavigate }: {
       <Icon className="size-[18px] shrink-0 transition-colors" style={active ? { color: ZONE_COLOR[item.zone] } : undefined} aria-hidden />
       {full ? <span className="truncate">{item.label}</span> : <span className="sr-only">{item.label}</span>}
       {!!badge && (
+        // Kept out of the link's name ("Messages", not "Messages3"); read out as its description.
         <span
+          id={badgeId}
+          aria-hidden
           className={cn(
-            "ml-auto grid h-5 min-w-5 place-content-center rounded-full bg-signal px-1.5 text-[10.5px] font-bold text-signal-foreground tabular",
+            "ml-auto grid h-5 min-w-5 place-content-center rounded-full bg-danger px-1.5 text-[10.5px] font-bold text-white tabular",
             !full && "absolute -right-0.5 -top-0.5 h-4 min-w-4 px-1 text-[9px]",
           )}
         >
-          {badge}
+          {badgeText(badge)}
         </span>
       )}
     </Link>
@@ -60,10 +68,15 @@ const NavLink = React.memo(function NavLink({ item, full, badge, onNavigate }: {
 
 function SidebarBody({ full, onNavigate }: { full: boolean; onNavigate?: () => void }) {
   const viewer = useViewer();
+  // The red numbers: unread notifications by section, unread messages, what waits for a decision, and the bell's total.
   const approvals = useApprovalsCount();
+  const notices = useUnreadBySection();
+  const messages = useUnreadMessages(!!viewer?.can("comms.use"));
+  const total = useUnreadCount().data;
   const toggle = useUi((s) => s.toggleSidebar);
   if (!viewer) return null;
   const e = viewer.employee;
+  const badgeFor = (href: string) => navBadge(href, { notices, messages, approvals, total });
 
   return (
     <div className="flex h-full flex-col">
@@ -96,7 +109,7 @@ function SidebarBody({ full, onNavigate }: { full: boolean; onNavigate?: () => v
               <ul className="grid gap-0.5">
                 {items.map((item) => (
                   <li key={item.href}>
-                    <NavLink item={item} full={full} onNavigate={onNavigate} badge={item.href === "/approvals" ? approvals : undefined} />
+                    <NavLink item={item} full={full} onNavigate={onNavigate} badge={badgeFor(item.href)} />
                   </li>
                 ))}
               </ul>
@@ -109,7 +122,7 @@ function SidebarBody({ full, onNavigate }: { full: boolean; onNavigate?: () => v
         <ul className="mb-2 grid gap-0.5">
           {FOOTER_NAV.map((item) => (
             <li key={item.href}>
-              <NavLink item={item} full={full} onNavigate={onNavigate} />
+              <NavLink item={item} full={full} onNavigate={onNavigate} badge={badgeFor(item.href)} />
             </li>
           ))}
         </ul>

@@ -50,7 +50,7 @@ function mapPay(p: PayView): PayDetails {
 }
 
 const mapDocument = (empId: string) => (d: DocumentView): EmployeeDocument => ({
-  id: d.id, empId, kind: UI_KIND[d.kind], fileName: d.fileName, sizeBytes: d.sizeBytes, uploadedAt: d.uploadedAt, uploadedBy: d.uploadedBy ?? "",
+  id: d.id, empId, kind: UI_KIND[d.kind], fileName: d.fileName, mimeType: d.mimeType, sizeBytes: d.sizeBytes, uploadedAt: d.uploadedAt, uploadedBy: d.uploadedBy ?? "",
 });
 
 const mapChange = (empId: string) => (h: FieldChangeView): FieldChange => ({
@@ -200,15 +200,5 @@ export const livePeopleApi = {
   },
 
   /** GET /employees/:empId/documents/:id/download: permission-checked and logged on the server */
-  downloadDocument: async (empId: string, documentId: string, fileName: string) => {
-    const blob = await http.blob(`/employees/${empId}/documents/${documentId}/download`);
-    const href = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = fileName;
-    document.body.appendChild(a); // some browsers only honour the click when the link is in the page
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 10_000);
-  },
+  documentBlob: (empId: string, documentId: string) => http.blob(`/employees/${empId}/documents/${documentId}/download`),
 };

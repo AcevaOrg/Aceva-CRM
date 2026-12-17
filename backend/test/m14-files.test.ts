@@ -111,10 +111,10 @@ describe('zip files', () => {
     expect(await upload(DEV2, `${conv(group)}/files`, ZIP.subarray(0, ZIP.length - 30), 'broken.zip', 400)).toMatchObject({ code: 'zip_invalid' });
     expect(scanned.length).toBe(scansBefore);
     const refused = await upload(DEV2, `${conv(group)}/files`, Buffer.from('MZ fake program'), 'tool.zip', 400);
-    expect(refused).toMatchObject({ code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG, Word (.docx) and ZIP files can be shared' });
+    expect(refused).toMatchObject({ code: 'file_type_not_allowed', message: 'Only PDF, PNG, JPEG, Word (.docx), Excel (.xlsx, .xls, .csv) and ZIP files can be shared' });
   });
 
-  it('only the chat takes zip files: the check every other upload uses still refuses them, and a .docx is still Word', () => {
+  it('the check used for profile photos still refuses zip files, and a .docx is still Word', () => {
     expect(detectFileType(ZIP)).toBeNull();
     expect(detectZipFile(ZIP)).toEqual({ mime: 'application/zip', ext: '.zip' });
     expect(detectZipFile(PDF)).toBeNull();

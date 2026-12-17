@@ -64,7 +64,7 @@ const SAVED = '2026-11-20T09:05:00.000Z';
 const LATER = '2026-11-21T10:00:00.250Z';
 const FRONTEND_KEYS = [
   'company', 'schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'currencies', 'finance-year',
-  'chart-of-accounts', 'tax-slabs', 'security', 'alert-rules', 'sales', 'sales-tools', 'retention', 'backups',
+  'chart-of-accounts', 'account-roles', 'tax-slabs', 'security', 'alert-rules', 'sales', 'sales-tools', 'retention', 'backups',
 ];
 
 // What each person holds, from the permission catalogue (settings.view and the keys that gate sections).
@@ -75,27 +75,27 @@ const FINANCE = ['finance.view', 'payroll.view'];
 const DEVELOPER = ['task.view_own'];
 
 describe('the section catalogue', () => {
-  it('has the 17 sections of the screen, in its order, each once', () => {
+  it('has the 18 sections of the screen, in its order, each once', () => {
     expect([...SETTINGS_SECTION_KEYS]).toEqual(FRONTEND_KEYS);
     expect(SETTINGS_SECTIONS.map((s) => s.key)).toEqual(FRONTEND_KEYS);
-    expect(new Set(SETTINGS_SECTIONS.map((s) => s.key)).size).toBe(17);
+    expect(new Set(SETTINGS_SECTIONS.map((s) => s.key)).size).toBe(18);
     for (const k of FRONTEND_KEYS) ok(settingsSectionKeySchema, k);
     for (const k of ['approval-limit', 'Company', 'finance', '', 'audit']) bad(settingsSectionKeySchema, k);
   });
-  it('has the kinds of the registry: 3 stored, 13 linked, 1 view, none deferred', () => {
+  it('has the kinds of the registry: 3 stored, 14 linked, 1 view, none deferred', () => {
     expect([...SETTINGS_SECTION_KINDS]).toEqual(['stored', 'linked', 'view', 'deferred']);
     const keysOf = (kind: string) => SETTINGS_SECTIONS.filter((s) => s.kind === kind).map((s) => s.key);
     expect(keysOf('stored')).toEqual(['company', 'alert-rules', 'retention']);
     expect(keysOf('view')).toEqual(['security']);
     expect(keysOf('deferred')).toEqual([]);
-    expect(keysOf('linked')).toHaveLength(13);
+    expect(keysOf('linked')).toHaveLength(14);
     // Modules 15 and 16 are built: their sections point to their own settings routes
     expect(settingsSectionMeta('sales')!.linkedTo).toEqual({ module: 'Sales', endpoint: '/settings/modules/sales', screen: '/sales/targets' });
     expect(settingsSectionMeta('sales-tools')!.linkedTo).toEqual({ module: 'Integrations', endpoint: '/settings/modules/integrations', screen: '/integrations' });
     expect([...SETTINGS_STORED_SECTION_KEYS]).toEqual(keysOf('stored'));
   });
-  it('stars the two the plan stars (approval rules, password and session rules) and the alert rules', () => {
-    expect(SETTINGS_SECTIONS.filter((s) => s.starred).map((s) => s.key)).toEqual(['approval-limits', 'security', 'alert-rules']);
+  it('stars the two the plan stars (approval rules, password and session rules), the account roles and the alert rules', () => {
+    expect(SETTINGS_SECTIONS.filter((s) => s.starred).map((s) => s.key)).toEqual(['approval-limits', 'account-roles', 'security', 'alert-rules']);
   });
   it('says where every section that is not stored is edited', () => {
     // typed as the contract's section type: today no section is deferred, and the rule for a deferred one stays pinned
@@ -112,7 +112,7 @@ describe('the section catalogue', () => {
   });
   it('gates the finance and sales sections by their own permission, so the CTO never sees them', () => {
     const perms = (key: string) => settingsSectionMeta(key)!.viewPermission;
-    for (const key of ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts']) expect(perms(key)).toEqual(['finance.view']);
+    for (const key of ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles']) expect(perms(key)).toEqual(['finance.view']);
     expect(perms('tax-slabs')).toEqual(['payroll.view', 'finance.view']);
     expect(perms('sales')).toEqual(['sales.targets', 'sales.all']); // the Owner holds sales.all, not sales.targets
     expect(perms('sales-tools')).toEqual(['integrations.view']);
@@ -128,7 +128,7 @@ describe('the section catalogue', () => {
     const file = join(__dirname, '../../../frontend/src/features/system/logic.ts');
     if (!existsSync(file)) return;
     const lines = readFileSync(file, 'utf8').split('\n').filter((l) => /^\s*\{ key: "[a-z-]+"/.test(l));
-    expect(lines).toHaveLength(17);
+    expect(lines).toHaveLength(18);
     for (const line of lines) {
       const key = /key: "([a-z-]+)"/.exec(line)![1]!;
       const meta = settingsSectionMeta(key)!;
@@ -153,7 +153,7 @@ describe('the section catalogue', () => {
   });
   it('hides the finance and payroll sections from the CTO, and keeps the rest', () => {
     const hidden = SETTINGS_SECTIONS.filter((s) => !settingsCanViewSection(s, CTO)).map((s) => s.key);
-    expect(hidden).toEqual(['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'tax-slabs', 'sales']);
+    expect(hidden).toEqual(['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'tax-slabs', 'sales']);
     expect(settingsCanViewSection(settingsSectionMeta('backups')!, CTO)).toBe(true);
     expect(settingsCanViewSection(settingsSectionMeta('security')!, CTO)).toBe(true);
   });

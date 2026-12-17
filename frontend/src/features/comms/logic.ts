@@ -2,7 +2,7 @@
  * Pure communication rules (plan §19). Mirrored on the server; unit-test these.
  */
 import { formatDistanceStrict } from "date-fns";
-import { COMMS_FILE_MAX_BYTES, mentionsAll } from "@aceva/contracts";
+import { COMMS_FILE_MAX_BYTES, COMMS_FILES_PER_MESSAGE, mentionsAll } from "@aceva/contracts";
 import { isLive } from "@/lib/api/http";
 import type { Employee } from "@/types";
 import { isTopLevelRole } from "@/types";
@@ -15,22 +15,16 @@ import type { Meeting, MeetingChanges, Message } from "./types";
  */
 const LIVE_FILES = isLive("m14");
 export const FILE_LIMIT_BYTES = LIVE_FILES ? COMMS_FILE_MAX_BYTES : 25 * 1024 * 1024;
-export const ALLOWED_EXTENSIONS = LIVE_FILES ? ["pdf", "png", "jpg", "jpeg", "docx", "zip"] : ["pdf", "docx", "xlsx", "pptx", "csv", "txt", "png", "jpg", "jpeg", "webp", "zip"];
+export const ALLOWED_EXTENSIONS = LIVE_FILES ? ["pdf", "png", "jpg", "jpeg", "docx", "xlsx", "xls", "csv", "zip"] : ["pdf", "docx", "xlsx", "xls", "pptx", "csv", "txt", "png", "jpg", "jpeg", "webp", "zip"];
+
+/** The server takes at most this many files with one message. */
+export const FILES_PER_MESSAGE = COMMS_FILES_PER_MESSAGE;
 
 export function checkFile(name: string, size: number): string | null {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
   if (!ALLOWED_EXTENSIONS.includes(ext)) return `“.${ext || "?"}” files can't be shared. Allowed: ${ALLOWED_EXTENSIONS.join(", ")}.`;
   if (size > FILE_LIMIT_BYTES) return `Files must be ${Math.round(FILE_LIMIT_BYTES / 1024 / 1024)} MB or smaller.`;
   return null;
-}
-
-/** Pictures the chat shows in its image viewer (with a Download button); every other file is downloaded. */
-const VIEWABLE_IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"];
-const VIEWABLE_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-export function isViewableImage(fileName: string, mimeType: string): boolean {
-  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-  const type = mimeType.split(";")[0].trim().toLowerCase();
-  return VIEWABLE_IMAGE_TYPES.includes(type) && VIEWABLE_IMAGE_EXTENSIONS.includes(ext);
 }
 
 /**

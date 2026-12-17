@@ -45,9 +45,11 @@ test('meeting page: the organizer adds a file and links a task; an invitee opens
   const invitee = await openAs(browser, DEV2, `/meetings/${meeting.id}`);
   await invitee.page.goto(`/meetings/${meeting.id}`);
   await expect(card(invitee.page)).toBeVisible({ timeout: 10_000 });
+  await card(invitee.page).click(); // opens the file viewer
   const download = invitee.page.waitForEvent('download');
-  await card(invitee.page).click();
+  await invitee.page.getByRole('dialog').getByRole('button', { name: 'Download' }).click();
   expect((await download).suggestedFilename()).toBe(`slides-${tag}.pdf`);
+  await invitee.page.keyboard.press('Escape');
   await expect(invitee.page.getByText("1 linked task you can't open")).toBeVisible();
   await expect(invitee.page.getByText(task.number)).toHaveCount(0);
   await expect(invitee.page.getByLabel('Choose a file for the meeting')).toHaveCount(0); // invitees do not add files
@@ -163,8 +165,9 @@ test('a file uploaded while the scanner is down waits unopenable, and opens on t
   // The scan job runs again within a few minutes (1 minute, then the job runner's 30-second tick): Mariam's screen
   // updates by itself, and she can open the file.
   await expect(messageRow(b.page, `Late file ${tag}`).getByText('Checking for viruses…')).toHaveCount(0, { timeout: 240_000 });
+  await messageRow(b.page, `Late file ${tag}`).getByRole('button', { name: new RegExp(`late-${tag}\\.pdf`) }).click(); // opens the file viewer
   const download = b.page.waitForEvent('download');
-  await messageRow(b.page, `Late file ${tag}`).getByRole('button', { name: new RegExp(`late-${tag}\\.pdf`) }).click();
+  await b.page.getByRole('dialog').getByRole('button', { name: 'Download' }).click();
   expect((await download).suggestedFilename()).toBe(`late-${tag}.pdf`);
   for (const x of [a, b]) await x.context.close();
 });

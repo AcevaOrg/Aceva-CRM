@@ -134,6 +134,11 @@ Automatic postings find accounts by role. Each role needs one account, and an ac
 in PKR, not a bank account, not archived and without sub-accounts. With `--with-chart-of-accounts` the roles are already
 set; the accountant still checks them.
 
+The usual way is the screen: **Settings, Finance, Account roles** (Director only; it asks for a reason and "confirm again").
+Each role shows a list of the accounts that fit it. If a list is empty, the accountant adds the account first on the
+Accounts screen (PKR, not a bank account, no sub-accounts). Until a role has an account, the posting that needs it is refused
+with "No account is set for ..." and nothing is saved. The console route below does the same thing.
+
 | Role | Account group |
 |---|---|
 | `accounts_receivable` | asset |

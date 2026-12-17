@@ -5,6 +5,7 @@ import type { Env } from '../config/env';
 import { OrgModule } from '../org/org.module';
 import { FILE_STORAGE } from '../storage/file-storage';
 import { LocalFileStorage } from '../storage/local-file-storage';
+import { scannerProvider } from '../storage/scanner.provider';
 import { TaskActivity } from './task-activity.service';
 import { TaskApprovalsProvider } from './task-approvals.provider';
 import { TaskCommentsService } from './task-comments.service';
@@ -50,6 +51,7 @@ import { TasksService } from './tasks.service';
     TaskConsumers,
     // Private file storage for task files: the same folder and rules as employee documents (Module 3).
     { provide: FILE_STORAGE, inject: [ENV], useFactory: (env: Env) => new LocalFileStorage(env.FILE_STORAGE_ROOT) },
+    scannerProvider, // ZIP and Excel files are checked for viruses before they are kept
   ],
   exports: [TasksService, TaskWorkflowService, TaskSettingsService, TaskReminders],
 })

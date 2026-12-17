@@ -414,10 +414,12 @@ test('files (real ClamAV): a clean PDF is shared and the other person downloads 
   await a.page.getByPlaceholder(/^Message /).press('Enter');
   const card = b.page.getByRole('button', { name: new RegExp(`plan-${tag}\.pdf`) });
   await expect(card).toBeVisible({ timeout: 10_000 });
+  await card.click(); // opens the file viewer: nothing is saved until Download is pressed
   const download = b.page.waitForEvent('download');
-  await card.click();
+  await b.page.getByRole('dialog').getByRole('button', { name: 'Download' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe(`plan-${tag}.pdf`);
+  await b.page.keyboard.press('Escape');
   const saved = await file.createReadStream();
   const chunks: Buffer[] = [];
   for await (const c of saved) chunks.push(c as Buffer);
