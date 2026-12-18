@@ -106,6 +106,10 @@ function buildLines(runId: string, month: string, workingDays: number): PayrollL
           lastMonthNet: prev?.net,
           bankName: pay.bank,
           accountNumber: pay.account,
+          // Mock attendance hours (information only): a 7-hour regular day on each working day, no additional hours.
+          regularMinutes: workingDays * 420,
+          additionalMinutes: 0,
+          autoCheckouts: 0,
         } satisfies PayrollLine,
       ];
     });

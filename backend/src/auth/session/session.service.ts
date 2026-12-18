@@ -4,9 +4,13 @@ import { Clock } from '../../common/clock';
 import { OutboxService } from '../../events/outbox.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeBus } from '../../redis/realtime-bus.service';
+import { AuthStateService } from '../auth-state.service';
 import { CryptoService } from '../crypto.service';
 import { parseUserAgent } from '../user-agent';
-import { FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, MAX_SESSION_MS, sessionHardEnd } from './session-limits';
+import {
+  FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, MAX_SESSION_MS, lastNightlySignOutAtOrBefore, newSessionAbsoluteEnd, sessionEndReason,
+} from './session-limits';
+import { SessionHooks } from './session-hooks';
 import { CachedSession, SessionStore } from './session-store';
 
 /** The fixed session limits (plan section 6) live in session-limits.ts; they are also exported from here. */
@@ -52,6 +56,8 @@ export interface NewSession {
   twoFactorVerified: boolean;
   ip: string | null;
   userAgent: string | null;
+  /** The person already has an open attendance session (asked at sign-in): the 2:00 AM sign-out is skipped. */
+  onTheClock?: boolean;
 }
 
 /**
@@ -59,9 +65,12 @@ export interface NewSession {
  *  - The browser holds a random token in an HttpOnly cookie. Only the SHA-256 hash of it is stored.
  *  - Every live session is kept in Redis (fast check) AND in the PostgreSQL `sessions` table (permanent record).
  *  - Verified on every request: 30 minutes idle (10 on finance screens), 12 hours in total, and never past 2:00 AM
- *    Pakistan time (everyone still signed in is signed out then; the sweeper ends them within a minute).
- *  - Ending a session removes it from both stores at once, on every device when asked.
- *  - Every ending is passed to Module 4 as an `auth.logout` event.
+ *    Pakistan time unless the person is checked in (`onTheClock`, attendance plan D2; the sweeper ends the others within a
+ *    minute). Sessions stored before that change keep their stored 2:00 AM end.
+ *  - Ending a session removes it from both stores at once, on every device when asked. PostgreSQL gets the exact last-active
+ *    time first, so an ended session's last activity is exact (the attendance idle check reads it).
+ *  - Every ending is passed to Module 4 as an `auth.logout` event. An ending for idleness also asks the attendance module
+ *    to close an idle attendance session (SessionHooks); a clicked logout does not (decision Q6).
  */
 @Injectable()
 export class SessionService {
@@ -75,7 +84,42 @@ export class SessionService {
     private readonly outbox: OutboxService,
     private readonly cities: CityLocator,
     private readonly bus: RealtimeBus,
+    private readonly hooks: SessionHooks,
+    private readonly authState: AuthStateService,
   ) {}
+
+  /**
+   * Asks the attendance module (when it registered a hook) to close the person's attendance session if they have been idle
+   * for more than 30 minutes. Answers true when the person is still checked in afterwards. A missing hook answers false; a
+   * failing one is logged and answers false: it never blocks a sign-in or a logout.
+   */
+  async closeIdleAttendance(employeeId: string): Promise<boolean> {
+    const hook = this.hooks?.attendance;
+    if (!hook) return false;
+    try {
+      return (await hook.closeIfIdle(employeeId)).open === true;
+    } catch (error) {
+      this.logger.warn(`Attendance idle check failed for ${employeeId}: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
+  /**
+   * May this person's session skip the 2:00 AM sign-out? Only when the session's PostgreSQL mark says "on the clock" AND the
+   * attendance module (the truth) confirms an open attendance session right now. No mark, no hook, a "no" or a failing hook
+   * all mean "not checked in": the person is signed out, the safe side.
+   */
+  private async checkedInNow(employeeId: string, markedOnTheClock: boolean): Promise<boolean> {
+    if (!markedOnTheClock) return false;
+    const hook = this.hooks?.attendance;
+    if (!hook) return false;
+    try {
+      return (await hook.hasOpenSession(employeeId)) === true;
+    } catch (error) {
+      this.logger.warn(`Attendance open-session check failed for ${employeeId}, signing out at 2:00 AM: ${(error as Error).message}`);
+      return false;
+    }
+  }
 
   /** Creates a session. Returns the secret token (for the cookie) and the CSRF token (for the page); neither is stored. */
   async create(input: NewSession): Promise<{ token: string; csrfToken: string; session: CachedSession }> {
@@ -85,8 +129,10 @@ export class SessionService {
     const tokenHash = this.crypto.sha256(token);
     const csrfHash = this.crypto.sha256(csrfToken);
     const device = parseUserAgent(input.userAgent);
-    // 12 hours, or the nightly 2:00 AM sign-out if that comes first (session-limits.ts).
-    const absoluteExpiresAt = new Date(sessionHardEnd(now.getTime()));
+    // Exactly 12 hours (session-limits.ts). The 2:00 AM sign-out of a person who is not checked in is decided on every
+    // request and by the sweeper (sessionEndReason), so it no longer shortens the stored end.
+    const absoluteExpiresAt = new Date(newSessionAbsoluteEnd(now.getTime()));
+    const onTheClock = input.onTheClock === true;
 
     const row = await this.prisma.session.create({
       data: {
@@ -104,6 +150,8 @@ export class SessionService {
         city: this.cities.cityFor(input.ip),
         lastActiveAt: now,
         absoluteExpiresAt,
+        onTheClock,
+        // Keep createdAt explicit (same `now` as absoluteExpiresAt): the CHECK sessions_absolute_within_12h compares the two.
         createdAt: now,
         createdBy: input.employeeId,
       },
@@ -121,6 +169,7 @@ export class SessionService {
       twoFactorVerified: input.twoFactorVerified,
       csrfHash,
       pgSyncedAt: now.getTime(),
+      onTheClock,
     };
     await this.store.set(tokenHash, session, (absoluteExpiresAt.getTime() - now.getTime()) / 1000);
     return { token, csrfToken, session };
@@ -195,17 +244,32 @@ export class SessionService {
     return expired ?? { ok: true, session };
   }
 
+  /**
+   * Ends the session when one of the limits is reached (sessionEndReason): 12 hours (or an earlier stored end, such as the
+   * 2:00 AM stored by sign-ins before the attendance change), the 2:00 AM sign-out of a person who is not checked in, or more
+   * idle time than the limit. The cached copy's `onTheClock` is only a mirror: once the session's 2:00 AM has come, the
+   * session goes on only when its PostgreSQL mark says "on the clock" AND the attendance module confirms an open attendance
+   * session right now (checkedInNow), on every check. So a mark left true by a race, a correction or a month lock never lets
+   * a person who is not checked in skip the 2:00 AM sign-out.
+   */
   private async endIfExpired(session: CachedSession, now: number, idleLimit: number): Promise<SessionCheck | null> {
-    // The 2:00 AM rule is checked from the sign-in time too, so sessions stored before it existed also end at 2:00 AM.
-    if (now >= Math.min(session.absoluteExpiresAt, sessionHardEnd(session.createdAt))) {
-      await this.end(session.id, 'max_duration');
-      return { ok: false, reason: 'expired' };
+    const facts = {
+      nowMs: now,
+      createdAtMs: session.createdAt,
+      absoluteExpiresAtMs: session.absoluteExpiresAt,
+      lastActiveAtMs: session.lastActiveAt,
+      idleLimitMs: idleLimit,
+    };
+    const onlyTheNightRuleDecides =
+      sessionEndReason({ ...facts, onTheClock: false }) === 'max_duration' && sessionEndReason({ ...facts, onTheClock: true }) !== 'max_duration';
+    if (onlyTheNightRuleDecides) {
+      const row = await this.prisma.session.findUnique({ where: { id: session.id }, select: { onTheClock: true } });
+      session.onTheClock = await this.checkedInNow(session.employeeId, row?.onTheClock === true);
     }
-    if (now - session.lastActiveAt > idleLimit) {
-      await this.end(session.id, 'idle_timeout');
-      return { ok: false, reason: 'expired' };
-    }
-    return null;
+    const reason = sessionEndReason({ ...facts, onTheClock: session.onTheClock === true });
+    if (!reason) return null;
+    await this.end(session.id, reason);
+    return { ok: false, reason: 'expired' };
   }
 
   /** Redis lost the session (restart, flush, outage): the PostgreSQL record is the truth, so rebuild from it. */
@@ -222,6 +286,7 @@ export class SessionService {
         absoluteExpiresAt: true,
         createdAt: true,
         revokedAt: true,
+        onTheClock: true,
         employee: { select: { empId: true } },
       },
     });
@@ -237,6 +302,7 @@ export class SessionService {
       twoFactorVerified: row.twoFactorVerifiedAt !== null,
       csrfHash: row.csrfTokenHash,
       pgSyncedAt: row.lastActiveAt.getTime(),
+      onTheClock: row.onTheClock,
     };
   }
 
@@ -281,17 +347,25 @@ export class SessionService {
     return cached?.lastActiveAt ?? row.lastActiveAt.getTime();
   }
 
-  /** Ends one session everywhere and tells Module 4. Safe to call twice. */
+  /**
+   * Ends one session everywhere and tells Module 4. Safe to call twice. When it ends for idleness ('idle_timeout': a request,
+   * the sweeper, or a believed idle claim from the browser) the attendance module is asked afterwards to close an idle
+   * attendance session; a clicked logout ('user') or any other reason does not ask (decision Q6).
+   */
   async end(sessionId: string, reason: EndReason): Promise<boolean> {
     const row = await this.prisma.session.findUnique({
       where: { id: sessionId },
-      select: { id: true, tokenHash: true, revokedAt: true, employee: { select: { empId: true } } },
+      select: { id: true, employeeId: true, tokenHash: true, revokedAt: true, lastActiveAt: true, employee: { select: { empId: true } } },
     });
     if (!row) return false;
+    // The fast copy has the exact last-active time (PostgreSQL's can be up to a minute older): it is written with the ending,
+    // before the copy is cleared, so an ended session's last activity is exact. It only ever moves forward.
+    const cached = row.revokedAt ? null : await this.store.get(row.tokenHash);
+    const exactLastActive = cached && cached.lastActiveAt > row.lastActiveAt.getTime() ? new Date(cached.lastActiveAt) : null;
     // Database first (the permanent record), then the fast copy.
     const { count } = await this.prisma.session.updateMany({
       where: { id: sessionId, revokedAt: null },
-      data: { revokedAt: this.clock.now(), revokedReason: reason },
+      data: { revokedAt: this.clock.now(), revokedReason: reason, ...(exactLastActive ? { lastActiveAt: exactLastActive } : {}) },
     });
     await this.store.delete(row.tokenHash);
     // Close this session's live sockets on every server (Module 14, part 2). Sent even when the session had already
@@ -304,8 +378,64 @@ export class SessionService {
         actor: row.employee.empId as `ACV-${string}`,
         payload: { empId: row.employee.empId, sessionId: row.id, reason },
       });
+      if (reason === 'idle_timeout') await this.closeIdleAttendance(row.employeeId);
     }
     return count > 0;
+  }
+
+  /**
+   * Marks all the person's live web sessions (not ended, not past their absolute end) as checked in or not, in PostgreSQL
+   * (the record) and in their cached copies. Called by the attendance module after a check-in (true) and after a manual or
+   * automatic check-out (false). Only the server calls it; nothing a browser sends can set it.
+   */
+  async setOnTheClock(employeeId: string, on: boolean): Promise<void> {
+    const now = this.clock.now();
+    const live = await this.prisma.session.findMany({
+      where: { employeeId, revokedAt: null, absoluteExpiresAt: { gt: now } },
+      select: { id: true, tokenHash: true },
+    });
+    if (!live.length) return;
+    await this.prisma.session.updateMany({ where: { id: { in: live.map((s) => s.id) }, revokedAt: null }, data: { onTheClock: on } });
+    for (const { tokenHash } of live) {
+      const cached = await this.store.get(tokenHash);
+      if (!cached || cached.onTheClock === on) continue;
+      cached.onTheClock = on;
+      await this.store.set(tokenHash, cached, (cached.absoluteExpiresAt - now.getTime()) / 1000);
+    }
+  }
+
+  /**
+   * The person's newest "last active" time over their fully signed-in web sessions, or null if there is none: live sessions
+   * from the cached copy when there is one (exact), else from PostgreSQL; ended sessions from PostgreSQL (exact, end() writes
+   * it). Reading it does not count as activity. Used by the attendance idle check (plan 7.6).
+   *
+   * A session still in an unfinished login never counts: knowing the password alone must not keep an attendance session open.
+   * For a person who must use an authenticator code, only sessions that passed it (two_factor_verified_at set) count; a live
+   * session also does not count while the person must still change a temporary password. (The stage is not stored on the row:
+   * it is worked out from the person's current login facts, as on every request.)
+   */
+  async lastActivityOf(employeeId: string): Promise<Date | null> {
+    const state = await this.authState.get(employeeId);
+    if (!state) return null;
+    const needsCode = state.twoFactorRequired || state.twoFactorEnabled;
+    const signedIn = needsCode ? { twoFactorVerifiedAt: { not: null } } : {};
+    const [live, newestEnded] = await Promise.all([
+      state.mustChangePassword
+        ? Promise.resolve([] as Array<{ tokenHash: string; lastActiveAt: Date }>)
+        : this.prisma.session.findMany({ where: { employeeId, revokedAt: null, ...signedIn }, select: { tokenHash: true, lastActiveAt: true } }),
+      this.prisma.session.findFirst({
+        where: { employeeId, revokedAt: { not: null }, ...signedIn },
+        orderBy: { lastActiveAt: 'desc' },
+        select: { lastActiveAt: true },
+      }),
+    ]);
+    let newest = newestEnded?.lastActiveAt.getTime() ?? null;
+    for (const row of live) {
+      const cached = await this.store.get(row.tokenHash);
+      const at = Math.max(cached?.lastActiveAt ?? 0, row.lastActiveAt.getTime());
+      if (newest === null || at > newest) newest = at;
+    }
+    return newest === null ? null : new Date(newest);
   }
 
   /** Ends every session of a person (every device), optionally keeping one. Returns how many were ended. */
@@ -332,27 +462,50 @@ export class SessionService {
 
   /**
    * Ends sessions that ran out of time while nobody was making requests (nothing else would notice).
-   * Runs every minute. Redis has the exact "last active" time, PostgreSQL a slightly older one.
+   * Runs every minute. Redis has the exact "last active" time, PostgreSQL a slightly older one. The candidates: past their
+   * absolute end (12 hours, or a stored 2:00 AM), idle in PostgreSQL for over 30 minutes, or not checked in and signed in
+   * before the latest 2:00 AM (their 2:00 AM has come), whether marked "on the clock" or not. Such a session goes on only
+   * when its PostgreSQL mark says "on the clock" AND the attendance module confirms an open attendance session (checkedInNow,
+   * asked once per person per sweep), the same rule as on a request.
    */
   async sweepExpired(): Promise<number> {
     const now = this.clock.now();
+    const nowMs = now.getTime();
     const candidates = await this.prisma.session.findMany({
       where: {
         revokedAt: null,
-        OR: [{ absoluteExpiresAt: { lt: now } }, { lastActiveAt: { lt: new Date(now.getTime() - IDLE_LIMIT_MS) } }],
+        OR: [
+          { absoluteExpiresAt: { lt: now } },
+          { lastActiveAt: { lt: new Date(nowMs - IDLE_LIMIT_MS) } },
+          { createdAt: { lt: new Date(lastNightlySignOutAtOrBefore(nowMs)) } },
+        ],
       },
-      select: { id: true, tokenHash: true, lastActiveAt: true, absoluteExpiresAt: true },
+      select: { id: true, employeeId: true, tokenHash: true, lastActiveAt: true, absoluteExpiresAt: true, createdAt: true, onTheClock: true },
       take: 500,
     });
+    const checkedIn = new Map<string, Promise<boolean>>();
     let ended = 0;
     for (const row of candidates) {
-      if (now > row.absoluteExpiresAt) {
-        if (await this.end(row.id, 'max_duration')) ended++;
-        continue;
-      }
       const cached = await this.store.get(row.tokenHash);
-      const lastActive = cached?.lastActiveAt ?? row.lastActiveAt.getTime();
-      if (now.getTime() - lastActive > IDLE_LIMIT_MS && (await this.end(row.id, 'idle_timeout'))) ended++;
+      const facts = {
+        nowMs,
+        createdAtMs: row.createdAt.getTime(),
+        absoluteExpiresAtMs: row.absoluteExpiresAt.getTime(),
+        lastActiveAtMs: Math.max(cached?.lastActiveAt ?? 0, row.lastActiveAt.getTime()),
+        idleLimitMs: IDLE_LIMIT_MS,
+      };
+      let onTheClock = false;
+      if (row.onTheClock && sessionEndReason({ ...facts, onTheClock: false }) === 'max_duration' && sessionEndReason({ ...facts, onTheClock: true }) !== 'max_duration') {
+        // Only the 2:00 AM rule decides: ask the attendance module (once per person in this sweep).
+        let answer = checkedIn.get(row.employeeId);
+        if (!answer) {
+          answer = this.checkedInNow(row.employeeId, true);
+          checkedIn.set(row.employeeId, answer);
+        }
+        onTheClock = await answer;
+      }
+      const reason = sessionEndReason({ ...facts, onTheClock });
+      if (reason && (await this.end(row.id, reason))) ended++;
     }
     if (ended) this.logger.log(`Ended ${ended} expired session(s)`);
     return ended;

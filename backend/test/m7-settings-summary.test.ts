@@ -135,6 +135,8 @@ describe('M7 payroll port: the month numbers for Module 8', () => {
     const [a, b, c] = rows;
     expect({ ...a, paidLeaveDays: a.paidLeaveDays.toFixed(1), unpaidLeaveDays: a.unpaidLeaveDays.toFixed(1) }).toEqual({
       employeeId: dev1, empId: DEV1, workingDays: 19, presentDays: 4, lateDays: 1, absentDays: 10, missedCheckouts: 1, paidLeaveDays: '2.0', unpaidLeaveDays: '2.5',
+      // Attendance hours (information only, docs/PLAN-ATTENDANCE-SESSIONS.md 7.11): these crafted rows have no sessions, so 0.
+      regularMinutes: 0, additionalMinutes: 0, autoCheckouts: 0,
     });
     expect(a.unpaidLeaveDays.equals(dec('2.5'))).toBe(true); // a Decimal, not a float
     // DEV2 left on 9 February: only 1-9 February count (6 working days), the later check-in is ignored.
@@ -147,7 +149,8 @@ describe('M7 payroll port: the month numbers for Module 8', () => {
 
   it('the screens show the same numbers: month view and team summary with check-in next to first login', async () => {
     const month = await (await as(DEV1)).get(`${API}/attendance/me?month=2027-02`).expect(200);
-    expect(month.body.totals).toEqual({ workingDays: 19, present: 4, late: 1, leave: 4.5, absent: 10, missedCheckouts: 1 });
+    // The totals also carry the hours since attendance sessions (crafted rows without sessions: 0 minutes, no automatic check-out).
+    expect(month.body.totals).toEqual({ workingDays: 19, present: 4, late: 1, leave: 4.5, absent: 10, missedCheckouts: 1, autoCheckouts: 0, workedMinutes: 0, regularMinutes: 0, additionalMinutes: 0 });
     const byDate = Object.fromEntries((month.body.days as Array<{ date: string }>).map((d) => [d.date, d]));
     expect(byDate['2027-02-01']).toMatchObject({ status: 'on_time', firstLogin: pk('2027-02-01', '09:05').toISOString() });
     expect(byDate['2027-02-02']).toMatchObject({ status: 'late', lateMinutes: 20 });

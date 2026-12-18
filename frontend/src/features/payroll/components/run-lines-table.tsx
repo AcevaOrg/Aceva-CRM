@@ -19,7 +19,7 @@ import { isLive } from "@/lib/api/http";
 import { formatMoney, toNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useCanPreparePayroll, usePayslipFor } from "../hooks";
-import { isLocked, stageIndex, VARIANCE_FLAG, variancePct } from "../logic";
+import { hoursLabel, isLocked, stageIndex, VARIANCE_FLAG, variancePct } from "../logic";
 import type { PayrollLine, PayrollRun } from "../types";
 import { AdjustmentDialog } from "./adjustment-dialog";
 import { PayslipDocument } from "./payslip-document";
@@ -82,6 +82,36 @@ function Formula({ line, run }: { line: PayrollLine; run: PayrollRun }) {
       <p className="font-sans text-muted-foreground">Tax: yearly slab on (gross {formatMoney(num(line.gross))} × 12), divided by 12.</p>
     </div>
   );
+}
+
+/**
+ * Attendance hours (information only, never paid). Null on lines calculated before hours were recorded. `partial` marks
+ * a total that leaves out some lines whose hours were not recorded.
+ */
+function HoursCell({ minutes, partial = false }: { minutes: number | null | undefined; partial?: boolean }) {
+  const recorded = minutes !== null && minutes !== undefined;
+  return (
+    <span className={cn("font-mono text-[12px] tabular", !recorded && "font-sans text-muted-foreground")}>
+      {hoursLabel(minutes)}
+      {recorded && partial && (
+        <span className="ml-1 font-sans text-[11px] font-normal text-muted-foreground" title="Some lines have no hours recorded and are left out of this total">
+          (partial)
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** True when some, but not all, of the lines have no hours recorded (the total then covers only part of them). */
+function hoursPartial(lines: PayrollLine[], pick: (l: PayrollLine) => number | null | undefined): boolean {
+  const missing = lines.filter((l) => pick(l) === null || pick(l) === undefined).length;
+  return missing > 0 && missing < lines.length;
+}
+
+/** Sum of the recorded hours of some lines, or null when none of them has hours recorded. */
+function hoursTotal(lines: PayrollLine[], pick: (l: PayrollLine) => number | null | undefined): number | null {
+  const recorded = lines.map(pick).filter((m): m is number => m !== null && m !== undefined);
+  return recorded.length ? recorded.reduce((a, m) => a + m, 0) : null;
 }
 
 function PayslipViewer({ run, empId, onClose }: { run: PayrollRun; empId: string | null; onClose: () => void }) {
@@ -157,7 +187,7 @@ export function RunLinesTable({ run, lines }: { run: PayrollRun; lines: PayrollL
         <EmptyState compact title="No matching lines" description="Try a different search or turn off the filter." />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-strata scrollbar-thin">
-          <table className="w-full min-w-[980px] border-collapse text-[13px]">
+          <table className="w-full min-w-[1180px] border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-border text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <th className="w-8 py-2.5 pl-3" aria-label="Expand" />
@@ -168,6 +198,8 @@ export function RunLinesTable({ run, lines }: { run: PayrollRun; lines: PayrollL
                 <th className="px-3 py-2.5 text-right">Tax</th>
                 <th className="px-3 py-2.5 text-right">Other</th>
                 <th className="px-3 py-2.5 text-right">Net</th>
+                <th className="px-3 py-2.5 text-right">Regular hours</th>
+                <th className="px-3 py-2.5 text-right">Additional hours</th>
                 <th className="py-2.5 pl-3 pr-5 text-right">vs last month</th>
               </tr>
             </thead>
@@ -222,6 +254,12 @@ export function RunLinesTable({ run, lines }: { run: PayrollRun; lines: PayrollL
                       <td className="px-3 py-2 text-right font-semibold">
                         <Money value={l.net} />
                       </td>
+                      <td className="px-3 py-2 text-right">
+                        <HoursCell minutes={l.regularMinutes} />
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <HoursCell minutes={l.additionalMinutes} />
+                      </td>
                       <td className="py-2 pl-3 pr-5 text-right">
                         <VarianceCell line={l} />
                       </td>
@@ -229,7 +267,7 @@ export function RunLinesTable({ run, lines }: { run: PayrollRun; lines: PayrollL
                     {isOpen && (
                       <tr className="border-b border-border bg-muted/30">
                         <td />
-                        <td colSpan={8} className="py-4 pr-5">
+                        <td colSpan={10} className="py-4 pr-5">
                           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
                             <div className="grid gap-3">
                               <Formula line={l} run={run} />
@@ -314,12 +352,19 @@ export function RunLinesTable({ run, lines }: { run: PayrollRun; lines: PayrollL
                 <td className="px-3 py-2.5 text-right">
                   <Money value={sumOf((l) => num(l.net))} />
                 </td>
+                <td className="px-3 py-2.5 text-right">
+                  <HoursCell minutes={hoursTotal(shown, (l) => l.regularMinutes)} partial={hoursPartial(shown, (l) => l.regularMinutes)} />
+                </td>
+                <td className="px-3 py-2.5 text-right">
+                  <HoursCell minutes={hoursTotal(shown, (l) => l.additionalMinutes)} partial={hoursPartial(shown, (l) => l.additionalMinutes)} />
+                </td>
                 <td />
               </tr>
             </tfoot>
           </table>
         </div>
       )}
+      <p className="text-[12px] text-muted-foreground">Regular and additional hours come from attendance and are information only: additional hours are not paid and change no amount.</p>
       <PayslipViewer run={run} empId={payslipFor} onClose={() => setPayslipFor(null)} />
       {adjustFor && (
         <AdjustmentDialog run={run} empId={adjustFor} name={lookup.employee(adjustFor)?.name ?? adjustFor} open={!!adjustFor} onOpenChange={(o) => !o && setAdjustFor(null)} />

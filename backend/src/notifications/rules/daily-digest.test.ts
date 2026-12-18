@@ -166,7 +166,7 @@ describe('buildDigest', () => {
       openSecurityAlerts: 2,
     });
     expect(digest.sections.map((s) => s.title)).toEqual(['Your team', 'Notices since the last summary', 'Security']);
-    expect(digest.sections[0].items).toEqual([{ label: '4 overdue tasks' }, { label: '1 absence', value: 'yesterday' }]);
+    expect(digest.sections[0].items).toEqual([{ label: '4 overdue tasks' }, { label: '1 person not checked in', value: 'yesterday, by 08:30' }]);
     expect(digest.sections[1].items).toEqual([{ label: 'Overdue tasks', value: 2 }, { label: 'Payslips', value: 1 }]);
     expect(digest.sections[2].items).toEqual([{ label: '2 open security alerts' }]);
   });
@@ -246,7 +246,7 @@ describe('buildDigest', () => {
     const text = summaryBody(digest);
     expect(text.split('\n')[0]).toBe('Counts only, no names and no amounts. Open Aceva for the details.');
     expect(text).toContain('\n\nWAITING FOR YOUR DECISION\n- 2 leave requests');
-    expect(text).toContain('\n\nYOUR TEAM\n- 3 absences: yesterday');
+    expect(text).toContain('\n\nYOUR TEAM\n- 3 people not checked in: yesterday, by 08:30');
     expect(text).toContain('\n\nNOTICES SINCE THE LAST SUMMARY\n- Leave answers: 2\n- Payslips: 1');
     expect(text).toContain('\n\nSYSTEM\n- Audit log: no change found: checked 24 Nov 2026 01:45');
     expect(text).toContain(`\n\nAUDIT LOG ANCHOR\n- Keep this line somewhere outside the database. If the log is ever changed, it will no longer match.\n- Newest row\n  row 120 of 120 rows, hash ${HASH}`);

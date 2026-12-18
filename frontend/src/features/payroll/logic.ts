@@ -4,6 +4,7 @@
  *   Unpaid leave deduction = base ÷ working days in the month × unpaid days
  */
 import { workingDaysBetween } from "@/lib/dates";
+import { hoursMinutes } from "@/features/attendance/logic";
 import { money, toNumber } from "@/lib/format";
 import type { Money } from "@/types";
 import type { JournalPreviewLine, PayrollLine, PayrollStage, PayrollTotals, TaxSlab } from "./types";
@@ -86,6 +87,16 @@ export function variancePct(line: Pick<PayrollLine, "net" | "lastMonthNet">) {
 }
 
 export const VARIANCE_FLAG = 10;
+
+/**
+ * Attendance minutes as hours and minutes ("7h 00m", "152h 30m"), information only. Null or missing means the line was
+ * calculated before attendance hours were recorded: "Not recorded", never 0.
+ */
+export function hoursLabel(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return "Not recorded";
+  // The same format as the attendance screens.
+  return hoursMinutes(minutes);
+}
 
 /**
  * The salary entry created when the run is approved (plan section 12): Dr salary expense / Cr income tax payable,

@@ -172,6 +172,7 @@ export const UNMAPPED_EVENTS: Readonly<Record<string, string>> = {
   'auth.logout': 'Module 4 records it as activity',
   'auth.security': 'Module 4 consumes it; telling the person about an admin change is deferred (design 1.2)',
   'activity.flagged': 'internal to the alert rules of Module 4',
+  'attendance.auto_checked_out': 'information for the attendance views and later consumers; the person sees it on the attendance card, no notice planned',
   'employee.offboarded': 'consumed by Modules 5 and 8; no notice planned',
   'task.transfer.requested': 'consumed by the Module 5 hand-over',
   'payroll.final_settlement.requested': 'consumed by Module 8',

@@ -52,14 +52,21 @@ export const checkInRequestSchema = z.object({}).passthrough();
 
 export const correctionRequestSchema = z
   .object({
+    /** The attendance WORK day (noon to noon, docs/PLAN-ATTENDANCE-SESSIONS.md D1). */
     date: daySchema,
+    /** 'HH:MM': 12:00 to 23:59 is on `date`, 00:00 to 11:59 is the morning after (instantOnWorkDay). */
     checkIn: clockTimeSchema.optional(),
     checkOut: clockTimeSchema.optional(),
+    /** The session to fix. May be left out only when the day has exactly one session (otherwise 400 choose_session). */
+    sessionId: z.uuid().optional(),
+    /** Ask to ADD a missing session instead of fixing one: needs both times and no sessionId. */
+    addSession: z.boolean().optional(),
     reason: z.string().trim().min(5, 'Please give a reason (at least 5 characters)').max(500),
   })
-  // The order of the two times is checked by the server, which knows the work schedule: on a night shift (7 PM to 2 AM) the check-out
-  // "01:30" is the morning after and comes AFTER a check-in at "19:10".
-  .refine((v) => v.checkIn || v.checkOut, { message: 'Give the check-in time, the check-out time or both', path: ['checkIn'] });
+  // The order of the two times is checked by the server with the work-day rule: "01:30" is the morning after and comes AFTER "19:10".
+  .refine((v) => v.checkIn || v.checkOut, { message: 'Give the check-in time, the check-out time or both', path: ['checkIn'] })
+  .refine((v) => !v.addSession || (v.checkIn && v.checkOut), { message: 'A missing session needs both the check-in and the check-out time', path: ['checkOut'] })
+  .refine((v) => !(v.addSession && v.sessionId), { message: 'Choose a session to fix, or add a missing one, not both', path: ['sessionId'] });
 export type CorrectionRequest = z.infer<typeof correctionRequestSchema>;
 
 export const leaveRequestSchema = z
@@ -91,6 +98,8 @@ export const workScheduleRequestSchema = z
     graceMinutes: z.number().int().min(0).max(240),
     workingWeekdays: weekdaysSchema,
     officeOnlyCheckIn: z.boolean().default(false),
+    /** Regular working minutes per day; time above it is additional (information only). Fixed for a day at its first check-in. */
+    regularMinutesPerDay: z.number().int().min(60).max(1440).default(420),
     reason: decisionReasonSchema,
   })
   // An end earlier than the start means the shift runs past midnight and ends the next morning (7 PM to 2 AM). Only the same time is refused.
@@ -154,6 +163,8 @@ export interface WorkScheduleView {
   endsNextDay: boolean;
   workingWeekdays: number[];
   officeOnlyCheckIn: boolean;
+  /** Regular working minutes per day (default 420 = 7 hours). Time above it is additional (information only). */
+  regularMinutesPerDay: number;
   note: string | null;
 }
 
@@ -169,6 +180,39 @@ export interface WorkScheduleResponse {
 export interface AttendanceRecordTimes {
   checkIn: string | null;
   checkOut: string | null;
+}
+
+/** How a work session started: the check-in button, an approved correction that added it, or copied from an old one-row day. */
+export type AttendanceSessionOrigin = 'live' | 'correction' | 'backfill';
+/** Why a session ended: the person checked out, 30 minutes without activity, the old 2:00 AM close (history only), a correction. */
+export type AttendanceSessionCloseReason = 'manual' | 'idle' | 'end_of_hours' | 'correction';
+
+/** One check-in to check-out of a work day (docs/PLAN-ATTENDANCE-SESSIONS.md). Times are effective (corrected where approved). */
+export interface AttendanceSessionView {
+  id: string;
+  checkIn: string | null;
+  checkOut: string | null;
+  /** The original server times, present only when a correction changed them. */
+  original: AttendanceRecordTimes | null;
+  origin: AttendanceSessionOrigin;
+  closeReason: AttendanceSessionCloseReason | null;
+  /** Still running (no check-out yet). */
+  open: boolean;
+  /** An old day that was never closed: counts 0 minutes until corrected. */
+  unclosed: boolean;
+  /** For an automatic check-out: the last activity the check-out time was taken from. */
+  lastActivityAt: string | null;
+  /** Whole minutes of a closed session (null while open or unclosed). */
+  minutes: number | null;
+}
+
+/** A day's hours (closed sessions only). regular = min(worked, threshold), additional = worked - regular. Information only. */
+export interface DayHoursView {
+  workedMinutes: number;
+  regularMinutes: number;
+  additionalMinutes: number;
+  /** The regular-minutes threshold fixed for this day at its first check-in (420 = 7 hours). */
+  thresholdMinutes: number;
 }
 
 export interface TodayResponse {
@@ -187,13 +231,26 @@ export interface TodayResponse {
   lateMinutes: number;
   missedCheckout: boolean;
   status: AttendanceDayStatus;
+  /** Today's sessions, oldest first. `checkIn` above is the first effective check-in, `checkOut` the last check-out. */
+  sessions: AttendanceSessionView[];
+  /** A session is open now. */
+  openSession: boolean;
+  /** Stored hours of the closed sessions. */
+  hours: DayHoursView;
+  /** worked minutes INCLUDING the running session up to serverTime: for the card only, never stored. */
+  liveWorkedMinutes: number;
+  /** Sessions closed by the 30-minute inactivity rule (never counted as missed check-outs). */
+  autoCheckouts: number;
   canCheckIn: boolean;
   canCheckOut: boolean;
   /** False when office-only check-in is on and this connection is not one of the person's office networks. */
   checkInAllowedHere: boolean;
-  /** Check-in is possible only inside working hours: where this moment falls. */
+  /**
+   * Where this moment falls against the OFFICIAL hours (information only since attendance sessions: check-in is allowed at any time;
+   * the official hours decide lateness and absence).
+   */
   checkInWindow: CheckInWindow;
-  /** The next Pakistan day and 'HH:MM' at which check-in opens; null while it is open, or when none is in the next 31 days. */
+  /** The next day and 'HH:MM' at which the official hours start; null inside them, or when none is in the next 31 days. */
   nextCheckIn: { date: string; start: string } | null;
 }
 
@@ -222,6 +279,12 @@ export interface AttendanceDayView {
   correctionStatus: 'pending' | 'approved' | 'rejected' | 'cancelled' | null;
   /** Holiday name, leave type, "Half day", "Not employed"... */
   note: string | null;
+  /** The day's sessions, oldest first (empty when none). */
+  sessions: AttendanceSessionView[];
+  /** Stored hours (closed sessions); null when the person has no session that day. */
+  hours: DayHoursView | null;
+  /** Sessions closed by the 30-minute inactivity rule. */
+  autoCheckouts: number;
 }
 
 export interface AttendanceMonthResponse {
@@ -229,7 +292,19 @@ export interface AttendanceMonthResponse {
   month: string;
   locked: boolean;
   days: AttendanceDayView[];
-  totals: { workingDays: number; present: number; late: number; leave: number; absent: number; missedCheckouts: number };
+  totals: {
+    workingDays: number;
+    present: number;
+    late: number;
+    leave: number;
+    absent: number;
+    missedCheckouts: number;
+    /** Sessions closed by the 30-minute inactivity rule, counted apart from missed check-outs. */
+    autoCheckouts: number;
+    workedMinutes: number;
+    regularMinutes: number;
+    additionalMinutes: number;
+  };
 }
 
 export type TeamTodayState = 'in' | 'late' | 'not_in' | 'leave' | 'checked_out' | 'off';
@@ -243,6 +318,8 @@ export interface TeamTodayRowView {
   firstLogin: string | null;
   lateMinutes: number;
   leaveTypeName: string | null;
+  /** Worked minutes of the closed sessions so far that day. */
+  workedMinutes: number;
 }
 
 export interface TeamTodayResponse {
@@ -260,6 +337,10 @@ export interface TeamMonthRowView {
   leave: number;
   absent: number;
   missedCheckouts: number;
+  autoCheckouts: number;
+  workedMinutes: number;
+  regularMinutes: number;
+  additionalMinutes: number;
   /** Working days of the month so far (up to today) within the person's employment. */
   workingDays: number;
   /** Average check-in 'HH:MM' Pakistan time. */
@@ -282,6 +363,10 @@ export interface CorrectionView {
   date: string;
   original: AttendanceRecordTimes;
   requested: AttendanceRecordTimes;
+  /** The session this request fixes (null for a one-row day before sessions, or when it adds a session). */
+  sessionId: string | null;
+  /** The request adds a missing session. */
+  addSession: boolean;
   reason: string;
   status: 'pending' | 'approved' | 'rejected' | 'cancelled';
   createdAt: string;

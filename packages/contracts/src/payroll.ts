@@ -202,6 +202,14 @@ export interface PayrollLineView {
   presentDays: number;
   lateDays: number;
   absentDays: number;
+  /**
+   * Attendance hours of the month, INFORMATION ONLY (docs/PLAN-ATTENDANCE-SESSIONS.md): nothing is paid for them. Null on lines
+   * calculated before attendance sessions existed ("not recorded").
+   */
+  regularMinutes: number | null;
+  additionalMinutes: number | null;
+  /** Sessions closed by the 30-minute inactivity rule in the month (information only). Null on older lines. */
+  autoCheckouts: number | null;
   flags: PayrollLineFlag[];
   items: PayrollItemView[];
   /** Net of this person's line in the previous month's run, when there is one. */

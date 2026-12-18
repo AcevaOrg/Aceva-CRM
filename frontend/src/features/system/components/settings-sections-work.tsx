@@ -21,7 +21,7 @@ import { useSaveWeights, useWeightVersions } from "../hooks";
 import { live12 } from "../live";
 import type { WeightsVersion } from "../types";
 import { ChipsEditor, NumberInput, RecentChanges, SettingsSection } from "./settings-kit";
-import { LiveHolidaysSection, LiveLeaveTypesSection, LiveScheduleSection } from "./settings-attendance-live";
+import { LiveHolidaysSection, LiveLeaveTypesSection, LiveScheduleSection, RegularHoursField } from "./settings-attendance-live";
 import { LiveTaskSizesSection } from "./settings-tasks-live";
 import { LiveCompanySection } from "./settings-company-live";
 
@@ -87,7 +87,20 @@ function MockCompanySection() {
 
 /* ---------------- Working days and hours ---------------- */
 
-type Schedule = { workingDays: string[]; startTime: string; endTime: string; graceMinutes: number; weeklyCapacity: number; internCapacity: number; autoCloseMissedCheckout: boolean; officeOnlyCheckIn: boolean; officeNetworks: string[] };
+type Schedule = {
+  workingDays: string[];
+  startTime: string;
+  endTime: string;
+  graceMinutes: number;
+  weeklyCapacity: number;
+  internCapacity: number;
+  /** Kept for demo data saved before attendance sessions; nothing is closed at the end of hours any more. */
+  autoCloseMissedCheckout: boolean;
+  officeOnlyCheckIn: boolean;
+  officeNetworks: string[];
+  /** Regular minutes per day (default 420); demo data saved earlier has none. */
+  regularMinutesPerDay?: number;
+};
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function ScheduleSection() {
@@ -116,7 +129,7 @@ export function ScheduleSection() {
               })}
             </div>
           </SettingRow>
-          <SettingRow label="Working hours" hint="Check-in is possible only between these times. After the start time plus the grace period it is marked late. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM.">
+          <SettingRow label="Official hours" hint="People can check in and out at any time, many times a day. These hours decide late and absent: a first check-in after the start time plus the grace period is marked late. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM.">
             <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
               <span>Start</span>
               <TimeField aria-label="Start time" value={d.startTime} disabled={!can} onChange={(startTime) => set({ startTime })} />
@@ -132,8 +145,8 @@ export function ScheduleSection() {
               <NumberInput value={d.internCapacity} onChange={(n) => set({ internCapacity: n })} suffix="h part-time" disabled={!can} />
             </div>
           </SettingRow>
-          <SettingRow label="Close missed check-outs" hint="At the end of working hours the day is closed and marked “missed check-out”.">
-            <Switch checked={d.autoCloseMissedCheckout} disabled={!can} onCheckedChange={(v) => set({ autoCloseMissedCheckout: v })} aria-label="Close missed check-outs" />
+          <SettingRow label="Regular hours per day" hint="The first hours of each day are regular; time above is additional, for information only. After 30 minutes without activity a session is checked out automatically at the last activity; nothing is closed at the end of hours.">
+            <RegularHoursField value={d.regularMinutesPerDay ?? 420} onChange={(regularMinutesPerDay) => set({ regularMinutesPerDay })} disabled={!can} />
           </SettingRow>
           <SettingRow label="Office-only check-in" hint="Office staff can check in only from the office network. Remote staff are not affected.">
             <Switch checked={d.officeOnlyCheckIn} disabled={!can} onCheckedChange={(v) => set({ officeOnlyCheckIn: v })} aria-label="Office-only check-in" />

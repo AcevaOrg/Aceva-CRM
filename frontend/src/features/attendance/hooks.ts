@@ -19,10 +19,10 @@ export const attendanceKeys = {
   calendar: (empId: string | null, month: string) => ["attendance", "leave-calendar", empId, month] as const,
 };
 
-/** A string that changes when the viewer checks in or out, so dependent queries refetch. */
+/** A string that changes when the viewer checks in or out (every session), so dependent queries refetch. */
 function useTodayStamp() {
   const c = useTodayCheck();
-  return `${c?.in ?? ""}|${c?.out ?? ""}`;
+  return `${c?.in ?? ""}|${c?.out ?? ""}|${c?.sessions.length ?? 0}|${c?.open ? 1 : 0}`;
 }
 
 /** One person's month (defaults to the viewer). */

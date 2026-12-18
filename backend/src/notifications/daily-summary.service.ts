@@ -57,7 +57,9 @@ export interface SummaryRun {
  *
  * What (counts only: no names, no amounts, no titles; `rules/daily-digest.ts` builds the text):
  *  - what waits for their decision, by kind (the approvals inbox);
- *  - their team: overdue tasks and the people who were absent yesterday (when they have a team);
+ *  - their team: overdue tasks and the people who had not checked in for yesterday's attendance work day by 08:30 (when they have a
+ *    team). At 08:30 that work day is still open until noon (docs/PLAN-ATTENDANCE-SESSIONS.md D1), so this is "not checked in
+ *    by 08:30", not a final absence;
  *  - the notices held back for the summary since the last one: their email delivery row says `daily_summary` (approvals and security
  *    alerts are NEVER held back: they were mailed at once, and neither are the notices of billing, chat, meetings, announcements,
  *    sales and integrations);
@@ -253,7 +255,11 @@ export class DailySummaryService implements OnModuleInit, OnApplicationBootstrap
     return this.prisma.task.count({ where: { assigneeId: { in: [...team] }, personal: false, status: { in: [...OVERDUE_STATUSES] }, deadline: { lt: this.clock.now() } } });
   }
 
-  /** How many of the team had no check-in and no approved leave on a working day (Pakistan time). A day off counts for nobody. */
+  /**
+   * How many of the team had not checked in for attendance work day `day` (no session, no approved leave) on a working day, by
+   * the time the summary is made. The work day runs noon to noon, so at 08:30 the next morning it is not over yet: a person who
+   * checks in at 9 AM still counts for that day later. A day off counts for nobody.
+   */
   private async absences(team: readonly string[], day: string): Promise<number> {
     if (day >= pkDate(this.clock.now()) || !(await this.calendar.isWorkingDay(day))) return 0;
     const staff = await this.prisma.employee.findMany({
@@ -263,7 +269,7 @@ export class DailySummaryService implements OnModuleInit, OnApplicationBootstrap
     if (staff.length === 0) return 0;
     const ids = staff.map((s) => s.id);
     const [present, onLeave] = await Promise.all([
-      this.prisma.attendanceRecord.findMany({ where: { employeeId: { in: ids }, workDate: dbDate(day), OR: [{ checkInAt: { not: null } }, { correctedCheckInAt: { not: null } }] }, select: { employeeId: true } }),
+      this.prisma.attendanceRecord.findMany({ where: { employeeId: { in: ids }, workDate: dbDate(day), OR: [{ firstInAt: { not: null } }, { checkInAt: { not: null } }, { correctedCheckInAt: { not: null } }] }, select: { employeeId: true } }),
       this.prisma.leaveRequest.findMany({ where: { employeeId: { in: ids }, status: 'approved', fromDate: { lte: dbDate(day) }, toDate: { gte: dbDate(day) } }, select: { employeeId: true } }),
     ]);
     const away = new Set([...present.map((r) => r.employeeId), ...onLeave.map((r) => r.employeeId)]);

@@ -37,7 +37,8 @@ describe("times are read on a 12-hour clock", () => {
   });
 });
 
-describe("check-in is offered only inside working hours", () => {
+// Attendance sessions (docs/PLAN-ATTENDANCE-SESSIONS.md Q1): check-in is possible at any time; the official hours only name the phase.
+describe("the official hours name the check-in phase, and never block a check-in", () => {
   const at = (h: number, m = 0) => h * 60 + m;
   const phaseAt = (minute: number, dayOff = false) =>
     checkInPhase({ window: checkInWindow(minute, DEFAULT_HOURS, dayOff), minute, hours: DEFAULT_HOURS, checkedIn: false, checkedOut: false, allowedHere: true, serverAllows: true });
@@ -51,7 +52,7 @@ describe("check-in is offered only inside working hours", () => {
     expect(phaseAt(at(18, 0))).toBe("after_hours");
     expect(phaseAt(at(21, 0))).toBe("after_hours");
     expect(phaseAt(at(11, 0), true)).toBe("day_off");
-    expect([phaseAt(at(8)), phaseAt(at(9)), phaseAt(at(10)), phaseAt(at(19))].map(canCheckInNow)).toEqual([false, true, true, false]);
+    expect([phaseAt(at(8)), phaseAt(at(9)), phaseAt(at(10)), phaseAt(at(19))].map(canCheckInNow)).toEqual([true, true, true, true]);
   });
 
   it("still lets a checked-in person check out after hours, and respects the server and the office network", () => {
@@ -66,15 +67,15 @@ describe("check-in is offered only inside working hours", () => {
     expect(checkInWindow(at(23), null, true)).toBe("open");
   });
 
-  it("explains in plain words when check-in opens again", () => {
+  it("explains in plain words when the official hours start again", () => {
     expect(nextCheckInLabel({ date: "2026-12-01", start: "09:00" }, "2026-12-01").replace(/ /g, " ")).toBe("today at 9:00 AM");
     expect(nextCheckInLabel({ date: "2026-12-02", start: "09:00" }, "2026-12-01").replace(/ /g, " ")).toBe("tomorrow at 9:00 AM");
     expect(nextCheckInLabel({ date: "2026-12-07", start: "09:00" }, "2026-12-05").replace(/ /g, " ")).toBe("Monday 7 December at 9:00 AM");
     const closed = checkInMessage("after_hours", { minute: at(21), hours: DEFAULT_HOURS, today: "2026-12-01", next: { date: "2026-12-02", start: "09:00" } });
-    expect(closed.title).toBe("Check-in is closed for today");
-    expect(plain(closed.detail)).toBe("Working hours ended at 6:00 PM. Check-in opens again tomorrow at 9:00 AM.");
+    expect(closed.title).toBe("Official hours are over");
+    expect(plain(closed.detail)).toBe("Official hours ended at 6:00 PM. You can still check in; a first check-in now is marked late. The next official hours start tomorrow at 9:00 AM.");
     const early = checkInMessage("before_hours", { minute: at(7, 30), hours: DEFAULT_HOURS, today: "2026-12-01", next: { date: "2026-12-01", start: "09:00" } });
-    expect(plain(early.title)).toBe("Check-in opens at 9:00 AM");
+    expect(plain(early.title)).toBe("You can check in now");
     expect(early.detail).toContain("1 h 30 min to go");
   });
 
@@ -121,8 +122,8 @@ describe("working hours that run past midnight (7:00 PM to 2:00 AM)", () => {
 
   it("the card's words use the next morning's clock time", () => {
     const m = checkInMessage("late", { minute: 25 * 60, hours: night, today: "2026-12-01", next: null });
-    expect(plain(m.detail)).toBe("It will be marked late: on time ended at 7:15 PM. Check-in closes at 2:00 AM.");
+    expect(plain(m.detail)).toBe("It will be marked late: on time ended at 7:15 PM. Official hours end at 2:00 AM.");
     const working = checkInMessage("working", { minute: 25 * 60, hours: night, today: "2026-12-01", next: null, checkIn: pk("19:10:00") });
-    expect(plain(working.detail)).toContain("Check out before 2:00 AM");
+    expect(plain(working.detail)).toContain("checked out automatically, at your last activity");
   });
 });

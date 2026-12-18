@@ -558,6 +558,11 @@ export class PayrollRunsService {
         presentDays: s.presentDays,
         lateDays: s.lateDays,
         absentDays: s.absentDays,
+        // Attendance hours, INFORMATION ONLY (docs/PLAN-ATTENDANCE-SESSIONS.md 7.11): copied for the run screen, never used
+        // in any amount above, in approval, payment, adjustments or the salary entry.
+        regularMinutes: s.regularMinutes,
+        additionalMinutes: s.additionalMinutes,
+        autoCheckouts: s.autoCheckouts,
         flags,
       });
     }
@@ -719,6 +724,10 @@ function lineView(
     presentDays: l.presentDays,
     lateDays: l.lateDays,
     absentDays: l.absentDays,
+    // Information only; null on lines calculated before attendance sessions existed ("not recorded", never 0).
+    regularMinutes: l.regularMinutes ?? null,
+    additionalMinutes: l.additionalMinutes ?? null,
+    autoCheckouts: l.autoCheckouts ?? null,
     flags: (Array.isArray(l.flags) ? l.flags : []) as PayrollLineFlag[],
     items: items
       .filter((i) => i.employeeId === l.employeeId)

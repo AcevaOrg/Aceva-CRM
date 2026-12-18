@@ -28,14 +28,16 @@ export class ActivityClockGate {
   }
 
   /**
-   * Each person's check-in to check-out spans that can touch [from, to]. A shift belongs to the day it starts and may run past
-   * midnight, so the day before `from` is read as well.
+   * Each person's check-in to check-out spans that can touch [from, to]: one span per attendance session (the gaps between
+   * sessions are off the clock), corrected times where approved; an open session runs on (to null). A session belongs to the
+   * work day of its check-in, which can be the calendar day before (noon to noon), so the day before `from` is read as well.
+   * Old days that were never closed (legacy_unclosed) switch nothing on.
    */
   async spansFor(employeeIds: string[], from: Date, to: Date): Promise<Map<string, ClockSpan[]>> {
     const spans = new Map<string, ClockSpan[]>();
     if (!employeeIds.length) return spans;
-    const rows = await this.prisma.attendanceRecord.findMany({
-      where: { employeeId: { in: [...new Set(employeeIds)] }, workDate: { gte: dbDate(addDays(pkDate(from), -1)), lte: dbDate(pkDate(to)) } },
+    const rows = await this.prisma.attendanceSession.findMany({
+      where: { employeeId: { in: [...new Set(employeeIds)] }, state: 'active', workDate: { gte: dbDate(addDays(pkDate(from), -1)), lte: dbDate(pkDate(to)) } },
       select: { employeeId: true, checkInAt: true, checkOutAt: true, correctedCheckInAt: true, correctedCheckOutAt: true },
     });
     for (const row of rows) {

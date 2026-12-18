@@ -225,6 +225,8 @@ export const dashboardTeamTodayRowViewSchema = z.strictObject({
   firstLogin: isoTime.nullable(),
   lateMinutes: count,
   leaveTypeName: z.string().max(100).nullable(),
+  /** Worked minutes of the person's closed attendance sessions that day (docs/PLAN-ATTENDANCE-SESSIONS.md). */
+  workedMinutes: count,
 });
 export type DashboardTeamTodayRowView = z.infer<typeof dashboardTeamTodayRowViewSchema>;
 
@@ -270,6 +272,17 @@ export const dashboardCheckInViewSchema = z.strictObject({
   canCheckIn: z.boolean(),
   canCheckOut: z.boolean(),
   checkInAllowedHere: z.boolean(),
+  /** Attendance sessions (docs/PLAN-ATTENDANCE-SESSIONS.md): a session is running now, and how many the work day has. */
+  openSession: z.boolean(),
+  sessionCount: count,
+  /** Stored hours of the closed sessions; additional hours are information only. */
+  workedMinutes: count,
+  regularMinutes: count,
+  additionalMinutes: count,
+  /** Worked minutes including the running session up to serverTime (for the card only, never stored). */
+  liveWorkedMinutes: count,
+  /** Sessions closed by the 30-minute inactivity rule (never counted as missed check-outs). */
+  autoCheckouts: count,
 });
 export type DashboardCheckInView = z.infer<typeof dashboardCheckInViewSchema>;
 

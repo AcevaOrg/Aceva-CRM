@@ -6,7 +6,8 @@
  *
  * The view must show the numbers the code REALLY uses. Where the number is exported from a light file it is imported here, so the view
  * cannot drift:
- *   idle 30 minutes, finance idle 10 minutes, longest session 12 hours   <- `auth/session/session-limits.ts` (imported)
+ *   idle 30 minutes, finance idle 10 minutes, longest session 12 hours, the 2:00 AM sign-out of a person who is not checked in
+ *                                                                        <- `auth/session/session-limits.ts` (imported)
  * The others live in files that load Nest, Prisma or argon2 (`auth.service.ts`, `password.service.ts`), which a pure rule must not
  * pull in, so they are copied here and PINNED by a test that reads the source of those files:
  *   minimum password length 10 and maximum 128, the last 3 passwords cannot be reused   <- `auth/password.service.ts`
@@ -18,7 +19,13 @@
  * "Remember me" is never allowed for a person with the Finance duty (`auth.service.ts` login), and office-only access to finance screens is
  * a management decision that is not built (plan 16, spec open question 2): both are shown as facts, not as switches.
  */
-import { FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, MAX_SESSION_MS } from '../../auth/session/session-limits';
+import { FINANCE_IDLE_LIMIT_MS, IDLE_LIMIT_MS, MAX_SESSION_MS, NIGHTLY_SIGN_OUT_HOUR_PK } from '../../auth/session/session-limits';
+
+/**
+ * When a person who is NOT checked in is signed out each night (attendance plan D2): from the hour in session-limits.ts, so the
+ * text cannot drift. A person with an open attendance session keeps working past it (only the 12-hour and idle limits apply).
+ */
+export const NIGHTLY_SIGN_OUT_TEXT = `${NIGHTLY_SIGN_OUT_HOUR_PK}:00 AM`;
 
 export const MIN_PASSWORD_LENGTH = 10;
 export const MAX_PASSWORD_LENGTH = 128;
@@ -85,7 +92,7 @@ export function securityPolicyLines(view: SecurityPolicyView = securityPolicyVie
   return [
     `Passwords are at least ${view.minLength} and at most ${view.maxLength} characters, and cannot repeat any of the last ${view.historyCount} passwords.`,
     `An account locks after ${view.lockoutAttempts} wrong passwords and stays locked until an authorised person unlocks it.`,
-    `A person is signed out after ${view.idleMinutes} minutes without activity (${view.financeIdleMinutes} minutes on finance screens), and after ${view.maxSessionHours} hours in any case.`,
+    `A person is signed out after ${view.idleMinutes} minutes without activity (${view.financeIdleMinutes} minutes on finance screens), after ${view.maxSessionHours} hours at most, and at ${NIGHTLY_SIGN_OUT_TEXT} unless they are checked in.`,
     `A password reset link works for ${view.resetLinkMinutes} minutes and only once.`,
     view.twoFactorText,
     'Finance people cannot use "remember me". Office-only access to finance screens is not switched on.',

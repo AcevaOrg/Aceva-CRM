@@ -161,6 +161,10 @@ export class AuthService {
     const rememberMe = !!dto.rememberMe && !authState.hasFinanceDuty; // no "remember me" for finance users
     const stage = this.state.stage(authState, false);
     if (stage !== 'ok') await this.makeRoomForUnfinishedLogin(employee.id);
+    // Before the session exists, the attendance module closes an attendance session the person left idle for more than 30
+    // minutes (at their last activity). If they are still checked in, the new session skips the 2:00 AM sign-out (plan D2).
+    // A failing check is logged and never blocks the sign-in.
+    const onTheClock = await this.sessions.closeIdleAttendance(employee.id);
     const issued = await this.sessions.create({
       employeeId: employee.id,
       empId: employee.empId,
@@ -168,6 +172,7 @@ export class AuthService {
       twoFactorVerified: false,
       ip,
       userAgent: client.userAgent,
+      onTheClock,
     });
     await this.throttle.record({ empIdAttempted: dto.empId, employeeId: employee.id, ip, userAgent: client.userAgent, success: true });
     await this.outbox.emit({
@@ -461,6 +466,8 @@ export class AuthService {
     await this.audit.record({ actorId: actor.id, action: 'auth.password.changed', targetType: 'employee', targetId: actor.empId, ...client });
     await this.securityEvent(actor.empId, 'password_changed', actor.empId);
 
+    // The replacement session is a new sign-in: a person who is checked in keeps skipping the 2:00 AM sign-out (plan D2).
+    const onTheClock = await this.sessions.closeIdleAttendance(actor.id);
     const issued = await this.sessions.create({
       employeeId: actor.id,
       empId: actor.empId,
@@ -468,6 +475,7 @@ export class AuthService {
       twoFactorVerified: !!previous?.twoFactorVerifiedAt,
       ip: client.ip,
       userAgent: client.userAgent,
+      onTheClock,
     });
     const state = await this.state.get(actor.id);
     return {
@@ -821,6 +829,8 @@ export class AuthService {
    * idle timer always runs out before the server's, so it says why it is logging out. That claim is believed only when
    * the session really was idle for about the limit (30 minutes, 10 on a finance screen): then Module 4 records
    * "Timed out", exactly like the sweeper does. A claim made too early is recorded as a clicked logout.
+   * A believed idle logout also asks the attendance module to close an idle attendance session (SessionService.end does it
+   * for every 'idle_timeout' ending); a clicked logout never checks the person out (decision Q6).
    */
   async logoutFromBrowser(sessionId: string | null, claim: LogoutRequest): Promise<EndReason> {
     if (!sessionId) return 'user';

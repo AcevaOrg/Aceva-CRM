@@ -12,7 +12,6 @@ import {
 import { Avatar, Kbd } from "@/components/ui/misc";
 import { useLookup } from "@/hooks/use-directory";
 import { useCheckInState } from "@/features/attendance/check-in-state";
-import { canCheckInNow } from "@/features/attendance/logic";
 import type { Permission } from "@/lib/auth/permissions";
 import { useViewer } from "@/lib/auth/viewer";
 import { allNavItems, navItemOn, PHASE2_ENABLED } from "@/lib/nav";
@@ -38,7 +37,7 @@ export function CommandPalette() {
   const router = useRouter();
   const viewer = useViewer();
   const lookup = useLookup();
-  // Check in is offered only while it is possible (inside working hours).
+  // Check in is offered whenever it is possible (at any time, unless a session is open or the server says no); Check out while one is open.
   const attendance = useCheckInState(30_000);
 
   if (!viewer) return null;
@@ -52,10 +51,10 @@ export function CommandPalette() {
     setOpen(false);
     void (kind === "in" ? attendance.checkIn() : attendance.checkOut());
   };
-  const phase = attendance.state?.phase;
+  const today = attendance.state;
   const candidates: (Action | null)[] = [
-    phase && canCheckInNow(phase) ? { label: "Check in", icon: LogIn, run: () => runCheck("in"), keywords: "attendance start day" } : null,
-    phase === "working" ? { label: "Check out", icon: LogOut, run: () => runCheck("out"), keywords: "attendance end day" } : null,
+    today?.canCheckIn && !today.openSession ? { label: "Check in", icon: LogIn, run: () => runCheck("in"), keywords: "attendance start day session" } : null,
+    today?.openSession ? { label: "Check out", icon: LogOut, run: () => runCheck("out"), keywords: "attendance end day session" } : null,
     { label: "Assign a task", icon: Plus, permission: "task.assign", run: () => go("/tasks?assign=1"), keywords: "new task" },
     { label: "Request leave", icon: CalendarDays, permission: "leave.request", run: () => go("/leave?request=1"), keywords: "holiday time off" },
     { label: "New journal entry", icon: BookOpen, permission: "finance.entry_create", run: () => go("/finance/ledger/new"), keywords: "ledger double entry" },

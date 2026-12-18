@@ -22,20 +22,14 @@ for (const s of SCREENS) {
   });
 }
 
-test('checking in on the attendance screen is recorded by the server, with the server time', async ({ browser, playwright }) => {
+test('checking in on the attendance screen is recorded by the server, with the server time, at any time of day', async ({ browser, playwright }) => {
   const { page, context } = await openAs(browser, DEV, '/');
   await screenLoadsFromServer(page, '/attendance', /\/api\/v1\/attendance\/today$/);
   const api = await apiAs(playwright, DEV);
   const before = await (await api.get('/attendance/today')).json();
-  // Check-in is possible only inside working hours, and this test runs on the real clock. Outside them: not offered, and refused.
-  if (!before.checkIn && before.checkInWindow !== 'open') {
-    await expect(page.getByRole('button', { name: /^Check in$/ }).first()).toBeDisabled();
-    const refused = await api.post('/attendance/check-in', {});
-    expect(refused.status()).toBe(403);
-    expect((await refused.json()).code).toBe('outside_working_hours');
-    await context.close();
-    return;
-  }
+  // Attendance sessions (docs/PLAN-ATTENDANCE-SESSIONS.md): check-in is possible at any time; the official hours only decide
+  // lateness and absence. So whatever the real clock says, check-in is offered unless a session is already open.
+  expect(before.canCheckIn).toBe(!before.openSession);
   if (before.canCheckIn) {
     const saved = page.waitForResponse((r) => r.url().endsWith('/api/v1/attendance/check-in') && r.request().method() === 'POST');
     await page.getByRole('button', { name: /^Check in/ }).first().click();
@@ -43,7 +37,34 @@ test('checking in on the attendance screen is recorded by the server, with the s
   }
   const after = await (await api.get('/attendance/today')).json();
   expect(after.checkIn).toBeTruthy(); // recorded on the server, not only in the browser
+  expect(after.openSession).toBe(true);
+  expect(after.canCheckIn).toBe(false);
+  expect(after.sessions.length).toBeGreaterThan(0);
+  expect(after.sessions[after.sessions.length - 1]).toMatchObject({ open: true, checkOut: null });
   await context.close();
+});
+
+test('checking out and in again the same work day opens a second session; the hours come from the server', async ({ playwright }) => {
+  const api = await apiAs(playwright, DEV);
+  const start = await (await api.get('/attendance/today')).json();
+  if (!start.openSession) expect((await api.post('/attendance/check-in', {})).status()).toBe(200);
+  const out = await api.post('/attendance/check-out', {});
+  expect(out.status(), await out.text()).toBe(200);
+  const closed = await out.json();
+  expect(closed).toMatchObject({ openSession: false, canCheckIn: true, canCheckOut: false });
+  // regular + additional always equals worked; regular never exceeds the day's threshold (7 hours by default)
+  expect(closed.hours.regularMinutes + closed.hours.additionalMinutes).toBe(closed.hours.workedMinutes);
+  expect(closed.hours.regularMinutes).toBeLessThanOrEqual(closed.hours.thresholdMinutes);
+  expect(closed.liveWorkedMinutes).toBe(closed.hours.workedMinutes); // nothing running
+  const again = await api.post('/attendance/check-in', {});
+  expect(again.status(), await again.text()).toBe(200);
+  const reopened = await again.json();
+  expect(reopened.sessions).toHaveLength(closed.sessions.length + 1);
+  expect(reopened.openSession).toBe(true);
+  const twice = await api.post('/attendance/check-in', {});
+  expect(twice.status()).toBe(409); // one open session at a time
+  expect((await twice.json()).code).toBe('already_checked_in');
+  expect((await api.post('/attendance/check-out', {})).status()).toBe(200); // leave the day closed for the next run
 });
 
 test('a leave request sent through the API is stored and listed for the requester (it waits for the Director, D24)', async ({ playwright }) => {

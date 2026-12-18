@@ -94,6 +94,14 @@ export interface PayrollLine {
   advanceDeduction?: Money;
   /** Live: things to check (joined_mid_month, left_mid_month, final_settlement, no_working_days, missed_checkouts). */
   flags?: string[];
+  /**
+   * Attendance hours of the month in minutes, INFORMATION ONLY: nothing is paid for them. Null (or absent) on lines calculated
+   * before attendance sessions existed, shown as "Not recorded".
+   */
+  regularMinutes?: number | null;
+  additionalMinutes?: number | null;
+  /** Live: sessions closed by the 30-minute inactivity rule this month (information only). */
+  autoCheckouts?: number | null;
   /** Live: the bonus and deduction lines of this person (manual, adjustment, commission). */
   items?: { id: string; kind: "bonus" | "deduction"; source: "manual" | "commission" | "adjustment"; label: string; amount: Money }[];
 }

@@ -32,7 +32,8 @@ export function useRefreshHomeOnCheckChange() {
   const u = useSession((s) => s.empId);
   const { data } = useQuery<TodayResponse>({ queryKey: liveTodayKey(u), queryFn: liveAttendanceApi.today, enabled: false });
   const refresh = useRefreshHomeDashboard();
-  const stamp = data ? `${data.date}|${data.checkIn ?? ""}|${data.checkOut ?? ""}` : null;
+  // Every check-in and check-out changes it (many sessions a day): the number of sessions and whether one is open are part of it.
+  const stamp = data ? `${data.date}|${data.checkIn ?? ""}|${data.checkOut ?? ""}|${data.sessions?.length ?? 0}|${data.openSession ? 1 : 0}` : null;
   const seen = React.useRef<string | null>(null);
   React.useEffect(() => {
     if (stamp === null) return;

@@ -66,11 +66,11 @@ const journalItem = { id: `journal_entry:${ID}`, type: 'journal_entry', refId: '
 const alertItem = { id: ID, rule: 'Login from a new device', severity: 'medium', empId: 'ACV-0011', at: NOW, details: 'New device in Karachi' };
 const sessionItem = { sessionId: ID, empId: 'ACV-0007', since: NOW, currentScreen: '/tasks', state: 'active' };
 const leaveItem = { leaveTypeId: ID, key: 'casual', name: 'Casual', paid: true, color: '#3b82f6', total: 10, used: 2, pending: 1, remaining: 7 };
-const teamRow = { empId: 'ACV-0007', name: 'Hamza Qureshi', state: 'in', checkIn: NOW, checkOut: null, firstLogin: NOW, lateMinutes: 0, leaveTypeName: null };
+const teamRow = { empId: 'ACV-0007', name: 'Hamza Qureshi', state: 'in', checkIn: NOW, checkOut: null, firstLogin: NOW, lateMinutes: 0, leaveTypeName: null, workedMinutes: 0 };
 const workRow = { empId: 'ACV-0007', openHours: 21.5, capacity: 40, openTasks: 4 };
 const payrollRun = { id: ID, number: 'PR-2026-11', month: '2026-11', stage: 'prepared', paid: false, headcount: 12, next: { action: 'review', label: 'Review the run' } };
 const backupSummary = { configured: true, offsite: false, lastBackupAt: NOW, ok: true, nextBackupAt: '2026-11-21T21:00:00.000Z', dailyCopies: 30, monthlyCopies: 4, running: false, lastRestoreTest: { at: NOW, ok: true } };
-const checkIn = { date: '2026-11-20', serverTime: NOW, workingDay: true, holiday: null, leave: null, checkIn: NOW, checkOut: null, lateMinutes: 0, missedCheckout: false, status: 'on_time', canCheckIn: false, canCheckOut: true, checkInAllowedHere: true };
+const checkIn = { date: '2026-11-20', serverTime: NOW, workingDay: true, holiday: null, leave: null, checkIn: NOW, checkOut: null, lateMinutes: 0, missedCheckout: false, status: 'on_time', canCheckIn: false, canCheckOut: true, checkInAllowedHere: true, openSession: true, sessionCount: 2, workedMinutes: 240, regularMinutes: 240, additionalMinutes: 0, liveWorkedMinutes: 275, autoCheckouts: 1 };
 
 /** A valid `data` for every key. */
 const OK_DATA: Record<HomeWidgetKey, unknown> = {
@@ -297,7 +297,7 @@ describe('widget data', () => {
     ok(dashboardCheckInViewSchema, checkIn);
     ok(dashboardCheckInViewSchema, { ...checkIn, workingDay: false, holiday: 'Kashmir Day', checkIn: null, checkOut: null, status: 'holiday', canCheckIn: false, canCheckOut: false });
     for (const status of ['on_time', 'late', 'missed_checkout', 'absent', 'leave', 'holiday', 'weekend', 'future']) ok(dashboardCheckInViewSchema, { ...checkIn, status });
-    for (const patch of [{ status: 'present' }, { date: '20-11-2026' }, { serverTime: 'x' }, { lateMinutes: -5 }, { canCheckIn: 'yes' }, { empId: 'ACV-0007' }, { schedule: null }]) bad(dashboardCheckInViewSchema, { ...checkIn, ...patch });
+    for (const patch of [{ status: 'present' }, { date: '20-11-2026' }, { serverTime: 'x' }, { lateMinutes: -5 }, { canCheckIn: 'yes' }, { empId: 'ACV-0007' }, { schedule: null }, { workedMinutes: -1 }, { autoCheckouts: 1.5 }, { openSession: 'yes' }]) bad(dashboardCheckInViewSchema, { ...checkIn, ...patch });
   });
   it('my_tasks: counts and at most five items; overdue is some of open', () => {
     ok(dashboardMyTasksViewSchema, OK_DATA.my_tasks);

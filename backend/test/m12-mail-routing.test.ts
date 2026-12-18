@@ -977,7 +977,7 @@ describe('the daily summary (08:30 Pakistan time, Monday to Friday)', () => {
     const cto = summaryMails().find((m) => m.to === 'omar@acevatech.com')!;
     expect(cto.text).toContain('1 task review');
     expect(cto.text).toContain('1 overdue task');
-    expect(cto.text).toContain('3 absences: yesterday');
+    expect(cto.text).toContain('3 people not checked in: yesterday, by 08:30');
     expect(cto.text).toMatch(/Leave answers: 2/);
     expect(cto.text).toMatch(/Payslips: 1/);
     expect(cto.text).not.toMatch(/Approvals waiting|Leave requests|Overdue invoices/); // essential and other modules' notices are never "left for the summary"

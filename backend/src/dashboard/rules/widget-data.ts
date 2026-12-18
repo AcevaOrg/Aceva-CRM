@@ -78,6 +78,14 @@ export function checkInData(t: TodayResponse) {
     canCheckIn: t.canCheckIn,
     canCheckOut: t.canCheckOut,
     checkInAllowedHere: t.checkInAllowedHere,
+    // Attendance sessions (docs/PLAN-ATTENDANCE-SESSIONS.md 7.9): counts and minutes only, never the session list or its times.
+    openSession: t.openSession,
+    sessionCount: t.sessions.length,
+    workedMinutes: t.hours.workedMinutes,
+    regularMinutes: t.hours.regularMinutes,
+    additionalMinutes: t.hours.additionalMinutes,
+    liveWorkedMinutes: t.liveWorkedMinutes,
+    autoCheckouts: t.autoCheckouts,
   };
 }
 
@@ -165,6 +173,7 @@ export function teamTodayData(t: TeamTodayResponse) {
       firstLogin: r.firstLogin,
       lateMinutes: r.lateMinutes,
       leaveTypeName: r.leaveTypeName,
+      workedMinutes: r.workedMinutes,
     })),
   };
 }

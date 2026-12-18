@@ -2,9 +2,10 @@
  * Pure Module 7 rules (plan section 11). No database, so they are unit-tested directly (attendance-rules.test.ts).
  * All days are Pakistan days ('YYYY-MM-DD'); minutes are minutes after midnight in Pakistan.
  */
-import type { CheckInWindow } from '@aceva/contracts';
+import { ATTENDANCE_DAY_CHANGES_AT_MINUTE, PAKISTAN_UTC_OFFSET_MS, type CheckInWindow } from '@aceva/contracts';
 
 export const MINUTES_PER_DAY = 1440;
+const DAY_MS = 86_400_000;
 
 export interface ScheduleRule {
   startMinute: number;
@@ -138,4 +139,65 @@ export function leaveYearOf(day: string): number {
 export function averageClock(minutes: number[]): string | null {
   if (!minutes.length) return null;
   return clockOf(minutes.reduce((a, b) => a + b, 0) / minutes.length);
+}
+
+// ------------------------------------------------------------------ attendance sessions (docs/PLAN-ATTENDANCE-SESSIONS.md)
+
+/**
+ * Where work day D starts on its own calendar date, in minutes after midnight: 12:00 noon (decision D1), or earlier when the
+ * schedule in force on D starts before noon. Only an OLD schedule can (Settings refuses a new one that starts before noon), for
+ * example the 9 AM to 6 PM one: there the work day starts at 9:00, so a 9:15 check-in stays on its own day. No schedule: noon.
+ */
+export function workDayBoundary(scheduleStartMinute: number | null | undefined): number {
+  return scheduleStartMinute === null || scheduleStartMinute === undefined ? ATTENDANCE_DAY_CHANGES_AT_MINUTE : Math.min(ATTENDANCE_DAY_CHANGES_AT_MINUTE, scheduleStartMinute);
+}
+
+/** For each calendar day, where its work day starts (see workDayBoundary). Leaving it out means noon every day. */
+export type WorkDayBoundaryOf = (calendarDay: string) => number;
+const NOON_EVERY_DAY: WorkDayBoundaryOf = () => ATTENDANCE_DAY_CHANGES_AT_MINUTE;
+
+/**
+ * THE attendance work day of a moment ('YYYY-MM-DD'). With noon boundaries (the live 7 PM schedule and every new one) it is
+ * attendanceWorkDayOf from the contracts: 12:00 PM on D to 11:59 AM on D+1 is work day D, so 3 PM, 9 PM and 2:10 AM are one
+ * evening. A calendar day whose schedule starts before noon starts its work day at that start instead (workDayBoundary).
+ * Every place that decides which work day a moment belongs to calls this one function.
+ */
+export function workDayOf(instant: Date | number, boundaryOf: WorkDayBoundaryOf = NOON_EVERY_DAY): string {
+  const ms = typeof instant === 'number' ? instant : instant.getTime();
+  const local = new Date(ms + PAKISTAN_UTC_OFFSET_MS);
+  const calendarDay = local.toISOString().slice(0, 10);
+  const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
+  if (minute >= boundaryOf(calendarDay)) return calendarDay;
+  return new Date(Date.parse(`${calendarDay}T00:00:00.000Z`) - DAY_MS).toISOString().slice(0, 10);
+}
+
+/** When work day `day` starts, as an instant (it ends where the next work day starts). */
+export function workDayStart(day: string, boundaryOf: WorkDayBoundaryOf = NOON_EVERY_DAY): Date {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) + boundaryOf(day) * 60_000 - PAKISTAN_UTC_OFFSET_MS);
+}
+
+/** The default regular minutes of a day (7 hours) when there is no schedule, or for a day stored before the setting existed. */
+export const DEFAULT_REGULAR_MINUTES = 420;
+
+/**
+ * A day's worked minutes split at the threshold: regular = min(worked, threshold), additional = the rest. Information only.
+ * Regular + additional always equals worked.
+ */
+export function splitHours(workedMinutes: number, thresholdMinutes: number = DEFAULT_REGULAR_MINUTES): { regularMinutes: number; additionalMinutes: number } {
+  const worked = Math.max(0, Math.floor(workedMinutes));
+  const regularMinutes = Math.min(worked, Math.max(0, thresholdMinutes));
+  return { regularMinutes, additionalMinutes: worked - regularMinutes };
+}
+
+/** Attendance closes after MORE than this long without activity (30:00 is still open, 30:01 closes). */
+export const IDLE_CHECKOUT_MS = 30 * 60_000;
+
+/**
+ * When an open session should be closed for inactivity, or null when it should stay open. The close time is the last activity,
+ * never "now" and never before the check-in. With no activity after the check-in at all (or none known), it is the check-in time
+ * (0 minutes). The 30 minutes are counted from that same moment, so a session is never closed within 30 minutes of its check-in.
+ */
+export function idleCloseAt(input: { nowMs: number; checkInMs: number; lastActivityMs: number | null }): number | null {
+  const from = input.lastActivityMs === null ? input.checkInMs : Math.max(input.lastActivityMs, input.checkInMs);
+  return input.nowMs - from > IDLE_CHECKOUT_MS ? from : null;
 }

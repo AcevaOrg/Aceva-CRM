@@ -66,9 +66,9 @@ setting or a single place in the code.
 | Cancelling approved leave | Only the requester, and only before its first day (D8) |
 | Past dates | Leave may start no earlier than the 1st of the current month, and never touch a locked month |
 | Balance | Calendar leave year; remaining = entitlement - approved - pending; a request stays inside one year |
-| Check-in hours | Changed on 1 December 2026: check-in is accepted only on a working day, from the start of working hours up to (not including) the end, in Pakistan time. Before the start, from the end on, at weekends and on public holidays it is refused. Check-out is not limited. With no work schedule set, nothing is limited. A correction approved by the routed approver can still record any time. Updated 4 December 2026: working hours may run past midnight (7 PM to 2 AM): a shift belongs to the day it starts, see docs/OVERNIGHT-WORKING-HOURS.md |
-| Absent | Only working days before today without check-in or approved leave. A weekend or holiday check-in recorded before the hours rule is shown but does not count as present |
-| Missed check-out | Closed by the job at the end of hours; a missed check-out later fixed by an approved correction is no longer counted |
+| Check-in hours | Changed on 1 December 2026: check-in is accepted only on a working day, from the start of working hours up to (not including) the end, in Pakistan time. Before the start, from the end on, at weekends and on public holidays it is refused. Check-out is not limited. With no work schedule set, nothing is limited. A correction approved by the routed approver can still record any time. Updated 4 December 2026: working hours may run past midnight (7 PM to 2 AM): a shift belongs to the day it starts, see docs/OVERNIGHT-WORKING-HOURS.md. **Replaced 17 December 2026:** check-in is allowed at any time, many times a day; the attendance day changes at noon (section 12, docs/ATTENDANCE-SESSIONS.md) |
+| Absent | Only working days before today without check-in or approved leave. A weekend or holiday check-in recorded before the hours rule is shown but does not count as present. **Changed 17 December 2026:** a working day is absent only once its attendance work day is over (noon the next day); weekend and holiday check-ins are accepted again and never count as present (section 12) |
+| Missed check-out | Closed by the job at the end of hours; a missed check-out later fixed by an approved correction is no longer counted. **Replaced 17 December 2026:** nothing is closed at the end of hours any more; an open session is closed automatically after more than 30 minutes without activity, counted apart from missed check-outs (section 12) |
 | Entitlements | Set only for people below the setter, never for oneself |
 | Holidays and schedules | Adding or archiving a holiday in a locked month is refused; a new schedule starts today or later, one per start day |
 | Routed approver without the permission | If the manager in the reporting line lacks `leave.approve` (for example a manager with the sales role), the request waits; nothing skips upward automatically |
@@ -247,3 +247,38 @@ Fixes to the first version of this branch
 - A reversed revaluation no longer blocks revaluing the month and no longer counts on the close checklist.
 - A leave request with no approver who may decide it is refused (`409 no_approver`); before, any such request was approved by default.
   Only the Owner's own leave is recorded without an approver.
+
+## 12. Attendance sessions (17 December 2026)
+
+The owner's decisions for attendance sessions, automatic check-out and additional hours (plan `docs/PLAN-ATTENDANCE-SESSIONS.md`,
+v2). How it works is explained in `docs/ATTENDANCE-SESSIONS.md`. Where this section disagrees with sections 1 to 11, this section
+wins.
+
+**Owner decisions**
+
+| # | Decision |
+|---|---|
+| Q1 | Check in and out at any time, any day, many times a day. Each check-in opens a work session. The official 7 PM to 2 AM schedule still decides lateness, absence, working days and payroll days. |
+| Q2 | Activity means the existing Aceva-tab signals only (requests that count and the "still here" heartbeat with real mouse or keyboard use). The browser companion and the Windows helper are not used. |
+| Q3 | **Weekends and holidays follow the same rule.** The first 7 hours of every work day are regular, the rest additional, whatever the day type. The day type is shown beside the hours. |
+| Q4 | The 7-hour threshold is a setting on the work schedule (`regularMinutesPerDay`, default 420). It is fixed for a day at its first check-in, so a change never moves past days. |
+| Q5 | **No payslip item.** Additional hours are information only: no overtime pay, rate, multiplier, payroll item or journal line. Payroll lines carry the hours for information. |
+| Q6 | **A manual logout does not check the person out.** The automatic check-out closes the session later if they do not come back. |
+| Q7 | Pakistan time is the company timezone. No setting. |
+| Q9 | Finance screens keep the 10-minute sign-out. Attendance closes only after more than 30 minutes without activity. |
+| D1 | **The attendance work day changes at 12:00 noon.** A session that starts between 12:00 PM on day D and 11:59 AM on day D+1 belongs to work day D. **Hybrid boundary** (coordinator decision during the build): the work day of calendar date C starts at the earlier of 12:00 noon and the start of the schedule in force on C (no schedule: noon). For the live 7 PM schedule and every new schedule this is exactly noon; it only keeps an old schedule that starts before noon (such as 9 AM to 6 PM) working. New schedules that start before noon are refused (`schedule_starts_before_noon`, the owner's answer to OQ1); existing ones are not touched. |
+| D2 | **Sign-out:** no 2:00 AM sign-out while the person has an open attendance session. New sign-ins end after exactly 12 hours (now also a database rule). The idle limits (30 minutes, 10 on finance screens) stay. A person who is not checked in is still signed out at 2:00 AM. Web sessions created before the change keep their stored 2:00 AM end on the change-over night. |
+| D3 | **Automatic check-outs are counted separately.** They are never missed check-outs and never change a day's on-time or late status. They are counted on the day, in the month totals and on the payroll line. |
+| D4 | **No access to the live database during the build.** No query of any kind (not even a count) against live Supabase. The migrations and the backfill are written to be safe without knowing the live data; applying them needs the owner's explicit OK and a backup first. |
+
+**Choices made during the build**
+
+| Topic | Choice | Why |
+|---|---|---|
+| Correction error `outside_work_day` | Removed | Typed times are placed on the work day (12:00 to 23:59 on D, 00:00 to 11:59 the morning after), so a check-in outside the work day cannot be asked for. The check could never be reached. |
+| An old correction request without a session | Approved after the day got more sessions, it fixes the **first** session | A new request must choose (`choose_session`); an older one could not, and the first session is the one the old day record described. |
+| An added session with no check-out on a past day | Stored as `legacy_unclosed` (0 minutes) | It cannot be the running session (that day is over), and the system never invents an end time. Another correction can add the check-out. On the current work day, with nothing else open, it becomes the running session. |
+| Daily summary wording | "N people not checked in: yesterday, by 08:30" (one person: "1 person not checked in") | At 08:30 yesterday's work day is still open until noon, so the old word "absences" was not true yet. The send time is unchanged. |
+| Password change | The replacement web session follows the same on-the-clock rule as a sign-in | A person who is checked in and changes their password is not signed out at 2:00 AM; one who is not checked in is. |
+| Locking a month with an open session | The session becomes `legacy_unclosed` before the lock row, audited `attendance.session_unclosed_at_lock` | A frozen open session would block the person's next check-in for ever. |
+| The old 2:00 AM close job | Retired: a job planned before the change does nothing and writes `attendance.close_day_retired` | Nothing is closed because the clock reaches the end of hours (D2). |

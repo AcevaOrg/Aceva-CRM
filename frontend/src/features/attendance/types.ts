@@ -3,7 +3,16 @@
  * Built by: Developer A (cycle 3). Spec §9.7.
  * API contract for the module.
  */
+import type { AttendanceSessionView, DayHoursView } from "@aceva/contracts";
 import type { ApprovalStep } from "@/types";
+
+/**
+ * One check-in to check-out of a work day (attendance sessions: many a day, at any time). Same shape as the API's view, so live and
+ * mock screens read the same fields. Times are effective (corrected where a correction was approved).
+ */
+export type AttendanceSession = AttendanceSessionView;
+/** A day's hours from its closed sessions: worked, the first 7 hours (the threshold) regular, the rest additional (information only). */
+export type DayHours = DayHoursView;
 
 export type DayStatus = "on_time" | "late" | "missed_checkout" | "absent" | "leave" | "holiday" | "weekend" | "future";
 
@@ -20,6 +29,12 @@ export interface AttendanceDay {
   correctionId?: string;
   /** Name of the holiday or leave type when relevant. */
   note?: string;
+  /** The day's sessions, oldest first. `checkIn` above is the first check-in, `checkOut` the last check-out. */
+  sessions?: AttendanceSession[];
+  /** Stored hours of the closed sessions (none when there was no session). */
+  hours?: DayHours;
+  /** Sessions closed by the 30-minute inactivity rule (never counted as missed check-outs). */
+  autoCheckouts?: number;
 }
 
 export interface AttendanceCorrection {
@@ -28,6 +43,10 @@ export interface AttendanceCorrection {
   date: string;
   original: { checkIn?: string; checkOut?: string };
   requested: { checkIn?: string; checkOut?: string };
+  /** The session the request fixes (none for an old one-row day, or when it adds a session). */
+  sessionId?: string;
+  /** The request adds a missing session (both times given). */
+  addSession?: boolean;
   reason: string;
   status: "pending" | "approved" | "rejected";
   decidedBy?: string;
@@ -102,6 +121,8 @@ export interface WorkSchedule {
   endHour: number;
   workingDays: number[];
   officeOnlyCheckIn: boolean;
+  /** Regular minutes per day (default 420 = 7 hours); time above it is additional, information only. */
+  regularMinutesPerDay?: number;
 }
 
 export type TodayState = "in" | "late" | "not_in" | "leave" | "checked_out" | "off";
@@ -114,6 +135,8 @@ export interface TeamTodayRow {
   firstLogin?: string;
   lateMinutes?: number;
   leaveTypeName?: string;
+  /** Worked minutes of the closed sessions so far that day. */
+  workedMinutes?: number;
 }
 
 export interface TeamMonthRow {
@@ -123,6 +146,11 @@ export interface TeamMonthRow {
   leave: number;
   absent: number;
   missedCheckout: number;
+  /** Sessions closed by the 30-minute inactivity rule, counted apart from missed check-outs. */
+  autoCheckouts: number;
+  workedMinutes: number;
+  regularMinutes: number;
+  additionalMinutes: number;
   workingDays: number;
   /** Average minutes between check-in and first login (positive = login after check-in). */
   avgLoginGapMin: number | null;
@@ -153,5 +181,9 @@ export interface NewCorrectionInput {
   date: string;
   checkIn?: string;
   checkOut?: string;
+  /** The session to fix (needed when the day has more than one). */
+  sessionId?: string;
+  /** Add a missing session instead (both times required). */
+  addSession?: boolean;
   reason: string;
 }

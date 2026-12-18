@@ -5,7 +5,7 @@ import type { PrismaClient } from '../src/generated/prisma/client';
 import { createTestApp, type Client, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
-import { m7Personas, pkAt } from './m7-support';
+import { m7Personas, pkAt, workUntil } from './m7-support';
 import { setPay, TEST_SLABS } from './m8-support';
 
 /**
@@ -72,13 +72,15 @@ describe('Cycle 3 end to end: attendance -> payroll -> ledger -> payment -> mont
     pkAt(t, '2027-02-01', '09:10');
     const onTime = (await (await m7as(DEV1)).post(`${API}/attendance/check-in`).send({ checkInAt: '2027-02-01T03:00:00.000Z' }).expect(200)).body;
     expect(onTime.lateMinutes ?? onTime.record?.lateMinutes ?? 0).toBe(0);
-    pkAt(t, '2027-02-01', '18:05');
+    // Both keep working through the day: since the attendance sessions change, 30 minutes without any activity checks a person
+    // out automatically (docs/ATTENDANCE-SESSIONS.md), so a jump of the test clock alone would end their sessions.
+    await workUntil(t, m7as, [DEV1, DEV2], '2027-02-01', '18:05');
     await (await m7as(DEV1)).post(`${API}/attendance/check-out`).send({}).expect(200);
     await (await m7as(DEV2)).post(`${API}/attendance/check-out`).send({}).expect(200);
 
     pkAt(t, '2027-02-02', '09:30'); // 15 minutes after the grace period
     await (await m7as(DEV2)).post(`${API}/attendance/check-in`).send({}).expect(200);
-    pkAt(t, '2027-02-02', '18:10');
+    await workUntil(t, m7as, [DEV2], '2027-02-02', '18:10');
     await (await m7as(DEV2)).post(`${API}/attendance/check-out`).send({}).expect(200);
   }, 90_000); // several real sign-ins with authenticator codes (slow on a busy machine)
 

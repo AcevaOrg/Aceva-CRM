@@ -21,10 +21,24 @@ const STAGE_FROM_SERVER: Record<ServerStage, SessionStage> = {
   "2fa_setup_required": "needs_2fa_setup",
 };
 
+/** Demo mode: one check-in to check-out. */
+export interface MockSession {
+  in: string;
+  out?: string;
+}
+
+/** Demo mode: today's check-ins (many a day). `in` is the first check-in, `out` the last check-out (none while a session is open). */
 interface DayCheck {
   date: string;
   in?: string;
   out?: string;
+  sessions?: MockSession[];
+}
+
+/** The sessions of a stored demo day (a day saved before sessions has one, from its in and out). */
+export function mockSessionsOf(c: DayCheck | undefined): MockSession[] {
+  if (!c) return [];
+  return c.sessions ?? (c.in ? [{ in: c.in, out: c.out }] : []);
 }
 
 /** Live mode: who the server says is signed in (no tokens). The viewer is built from this, never from the demo roster. */
@@ -149,15 +163,24 @@ export const useSession = create<SessionState>()(
         if (!empId) return;
         // Live (m7): the server records the check-in with its own clock; every attendance view refreshes from it.
         if (liveAttendance()) return void liveCheck("in");
-        set({ checks: { ...checks, [empId]: { date: isoDay(new Date()), in: new Date().toISOString() } } });
+        // Demo: a new session, at any time, as long as none is open (the same rule as the server).
+        const today = isoDay(new Date());
+        const cur = checks[empId]?.date === today ? checks[empId] : undefined;
+        const sessions = mockSessionsOf(cur);
+        if (sessions.some((s) => !s.out)) return;
+        const next = [...sessions, { in: new Date().toISOString() }];
+        set({ checks: { ...checks, [empId]: { date: today, in: next[0].in, out: undefined, sessions: next } } });
       },
       checkOut: () => {
         const { empId, checks } = get();
         if (!empId) return;
         if (liveAttendance()) return void liveCheck("out");
         const cur = checks[empId];
-        if (!cur?.in) return;
-        set({ checks: { ...checks, [empId]: { ...cur, out: new Date().toISOString() } } });
+        const sessions = mockSessionsOf(cur);
+        if (!cur || !sessions.some((s) => !s.out)) return;
+        const at = new Date().toISOString();
+        const next = sessions.map((s) => (s.out ? s : { ...s, out: at }));
+        set({ checks: { ...checks, [empId]: { ...cur, out: at, sessions: next } } });
       },
       todayCheck: () => {
         const { empId, checks } = get();

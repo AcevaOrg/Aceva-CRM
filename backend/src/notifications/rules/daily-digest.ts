@@ -147,7 +147,10 @@ export interface DigestInput {
   isOwner: boolean;
   /** Waiting for this person's decision, by kind. */
   approvals?: Partial<Record<ApprovalKind, number>>;
-  /** Their team's overdue tasks and absences yesterday (managers). Null or missing: not shown. */
+  /**
+   * Their team's overdue tasks, and how many had not checked in for yesterday's work day by 08:30 (managers). The work day runs
+   * noon to noon, so it is still open at 08:30: the line says "not checked in by 08:30", not "absent". Null or missing: not shown.
+   */
   teamOverdueTasks?: number | null;
   absencesYesterday?: number | null;
   /** Notices left for the summary (from `groupHeldByPerson`). */
@@ -202,7 +205,7 @@ export function buildDigest(input: DigestInput): DigestContent {
 
   const team: MailSection['items'] = [];
   if (whole(input.teamOverdueTasks) > 0) team.push({ label: countWord(whole(input.teamOverdueTasks), 'overdue task') });
-  if (whole(input.absencesYesterday) > 0) team.push({ label: countWord(whole(input.absencesYesterday), 'absence', 'absences'), value: 'yesterday' });
+  if (whole(input.absencesYesterday) > 0) team.push({ label: countWord(whole(input.absencesYesterday), 'person not checked in', 'people not checked in'), value: 'yesterday, by 08:30' });
   if (team.length > 0) sections.push({ title: 'Your team', items: team });
 
   const left = NOTIFICATION_TYPES.flatMap((type) => {

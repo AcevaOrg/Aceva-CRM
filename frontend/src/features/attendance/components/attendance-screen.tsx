@@ -23,7 +23,7 @@ export function AttendanceScreen() {
     <>
       <PageHeader
         title="Attendance"
-        description="Check in and out, see your month, and fix a wrong or missed entry."
+        description="Check in and out at any time, see your sessions and hours, and fix a wrong or missed entry."
         seal={current === "team" ? "internal" : "own"}
         actions={
           <Button asChild variant="outline">

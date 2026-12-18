@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { AttendanceDayStatus, AttendanceDayView } from '@aceva/contracts';
-import type { AttendanceRecord } from '../generated/prisma/client';
+import type { AttendanceDayStatus, AttendanceDayView, DayHoursView } from '@aceva/contracts';
+import type { AttendanceRecord, AttendanceSession } from '../generated/prisma/client';
 import { Clock } from '../common/clock';
-import { addDays, dayOf, daysBetween, dbDate, pkDate, pkInstant, pkMinuteOfDay } from '../common/pakistan-time';
+import { addDays, dayOf, daysBetween, dbDate } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
-import { isOvernight, MINUTES_PER_DAY } from './attendance-rules';
+import { hoursOf, sessionView, sortSessions } from './attendance-sessions.service';
 import { CalendarSlice, type Db, WorkCalendarService } from './work-calendar.service';
 
 export interface EmployeeSpan {
@@ -31,8 +31,18 @@ export interface DayEval {
   weekend: boolean;
   holiday: string | null;
   record: AttendanceRecord | null;
+  /** The day's sessions, oldest first (empty when none, or when the period was loaded without them). */
+  sessions: AttendanceSession[];
+  /** The first effective check-in of the day (the header's first_in_at). */
   effectiveIn: Date | null;
+  /** The last effective check-out (null while a session is open). */
   effectiveOut: Date | null;
+  /** A session of this day is open now. */
+  open: boolean;
+  /** Stored hours of the closed sessions (null with no record). Information only. */
+  hours: DayHoursView | null;
+  /** Sessions closed by the 30-minute inactivity rule (never missed check-outs, never change the status). */
+  autoCheckouts: number;
   lateMinutes: number;
   /** The system closed the day and no correction replaced the check-out. */
   missedCheckout: boolean;
@@ -49,9 +59,11 @@ export interface LoadedPeriod {
   slice: CalendarSlice;
   employees: EmployeeSpan[];
   records: Map<string, AttendanceRecord>;
+  /** Sessions by day record id, oldest first (empty when loaded without extras). */
+  sessions: Map<string, AttendanceSession[]>;
   /** Approved leave by employee id and day. */
   leaves: Map<string, DayLeave>;
-  /** Earliest session start by employee id and day. */
+  /** Earliest web sign-in by employee id and attendance work day. */
   firstLogins: Map<string, Date>;
   /** Latest correction by employee id and day. */
   corrections: Map<string, { id: string; status: 'pending' | 'approved' | 'rejected' | 'cancelled' }>;
@@ -71,17 +83,16 @@ export class AttendanceDaysService {
     private readonly clock: Clock,
   ) {}
 
-  /** Last night's shift (it started yesterday and runs past midnight) is still going: the day is not over, so nobody is absent from it yet. */
-  private nightShiftStillRunning(slice: CalendarSlice, date: string, today: string): boolean {
-    if (addDays(date, 1) !== today) return false;
-    const now = this.clock.now();
-    if (pkDate(now) !== today) return false;
-    const schedule = slice.scheduleOn(date);
-    return !!schedule && isOvernight(schedule) && pkMinuteOfDay(now) < schedule.endMinute - MINUTES_PER_DAY;
+  /**
+   * The attendance work day it is now. A work day is over (people can be absent from it) only when the next one has started:
+   * noon the day after for the 7 PM schedule, so nobody is absent before then (docs/PLAN-ATTENDANCE-SESSIONS.md 7.5).
+   */
+  workDayNow(slice: CalendarSlice): string {
+    return slice.workDayOf(this.clock.now());
   }
 
   async load(employeeIds: string[], from: string, to: string, today: string, db: Db = this.prisma, extras = true): Promise<LoadedPeriod> {
-    const [slice, people, records, leaves, sessions, corrections] = await Promise.all([
+    const [slice, people, records, leaves, logins, corrections, sessions] = await Promise.all([
       this.calendar.slice(from, to, db),
       db.employee.findMany({
         where: { id: { in: employeeIds } },
@@ -93,9 +104,11 @@ export class AttendanceDaysService {
         where: { employeeId: { in: employeeIds }, status: 'approved', fromDate: { lte: dbDate(to) }, toDate: { gte: dbDate(from) } },
         select: { id: true, employeeId: true, fromDate: true, toDate: true, halfDay: true, leaveType: { select: { name: true, paid: true } } },
       }),
+      // Sign-ins of the work days: from noon (or an old schedule's start) before `from` to the start of the day after `to`, with a
+      // day of margin on each side; each is placed on its work day below.
       extras
         ? db.session.findMany({
-            where: { employeeId: { in: employeeIds }, createdAt: { gte: pkInstant(from), lt: pkInstant(addDays(to, 1)) } },
+            where: { employeeId: { in: employeeIds }, createdAt: { gte: new Date(dbDate(from).getTime() - 86_400_000), lt: new Date(dbDate(addDays(to, 2)).getTime()) } },
             select: { employeeId: true, createdAt: true },
           })
         : Promise.resolve([]),
@@ -106,6 +119,7 @@ export class AttendanceDaysService {
             orderBy: { createdAt: 'asc' },
           })
         : Promise.resolve([]),
+      extras ? db.attendanceSession.findMany({ where: { employeeId: { in: employeeIds }, workDate: { gte: dbDate(from), lte: dbDate(to) } } }) : Promise.resolve([]),
     ]);
 
     const period: LoadedPeriod = {
@@ -121,6 +135,7 @@ export class AttendanceDaysService {
         lastWorkingDay: p.lastWorkingDay ? dayOf(p.lastWorkingDay) : null,
       })),
       records: new Map(records.map((r) => [key(r.employeeId, dayOf(r.workDate)), r])),
+      sessions: new Map(),
       leaves: new Map(),
       firstLogins: new Map(),
       corrections: new Map(),
@@ -133,11 +148,16 @@ export class AttendanceDaysService {
         period.leaves.set(key(l.employeeId, d), { requestId: l.id, typeName: l.leaveType.name, paid: l.leaveType.paid, halfDay: l.halfDay, fraction: l.halfDay ? 0.5 : 1 });
       }
     }
-    for (const s of sessions) {
-      const k = key(s.employeeId, pkDate(s.createdAt));
+    for (const s of logins) {
+      const day = slice.workDayOf(s.createdAt);
+      if (day < from || day > to) continue;
+      const k = key(s.employeeId, day);
       const seen = period.firstLogins.get(k);
       if (!seen || s.createdAt < seen) period.firstLogins.set(k, s.createdAt);
     }
+    const byRecord = new Map<string, AttendanceSession[]>();
+    for (const s of sessions) byRecord.set(s.recordId, [...(byRecord.get(s.recordId) ?? []), s]);
+    for (const [recordId, list] of byRecord) period.sessions.set(recordId, sortSessions(list));
     for (const c of corrections) period.corrections.set(key(c.employeeId, dayOf(c.workDate)), { id: c.id, status: c.status });
     return period;
   }
@@ -151,8 +171,13 @@ export class AttendanceDaysService {
     const employed = date >= employee.joiningDate && (!employee.lastWorkingDay || date <= employee.lastWorkingDay);
     const record = employed ? (period.records.get(key(employee.id, date)) ?? null) : null;
     const leave = employed ? (period.leaves.get(key(employee.id, date)) ?? null) : null;
-    const effectiveIn = record ? (record.correctedCheckInAt ?? record.checkInAt) : null;
-    const effectiveOut = record ? (record.correctedCheckOutAt ?? record.checkOutAt) : null;
+    const sessions = record ? (period.sessions.get(record.id) ?? []) : [];
+    // The header (written with every session change) says when the day started and ended; a row the header was never written
+    // for falls back to its own original and corrected times.
+    const open = !!record && record.openSession;
+    const effectiveIn = record ? (record.firstInAt ?? record.correctedCheckInAt ?? record.checkInAt) : null;
+    const effectiveOut = !record || open ? null : (record.lastOutAt ?? record.correctedCheckOutAt ?? record.checkOutAt);
+    // Only the old 2:00 AM close set this flag; automatic check-outs never do (decision D3).
     const missedCheckout = !!record && record.missedCheckout && !record.correctedCheckOutAt;
     const lateMinutes = effectiveIn && working ? record!.lateMinutes : 0;
 
@@ -172,17 +197,20 @@ export class AttendanceDaysService {
       status = 'holiday';
     } else if (!working) {
       status = 'weekend';
-    } else if (date >= today || this.nightShiftStillRunning(slice, date, today)) {
+    } else if (date >= today || date >= this.workDayNow(slice)) {
+      // The work day is not over yet (it ends where the next one starts): "not in yet", not absent.
       status = 'future';
     } else {
       status = 'absent';
     }
-    return { date, employed, working, weekend, holiday, record, effectiveIn, effectiveOut, lateMinutes, missedCheckout, leave, status, note };
+    const hours = record ? hoursOf(record) : null;
+    const autoCheckouts = record?.autoCheckoutCount ?? 0;
+    return { date, employed, working, weekend, holiday, record, sessions, effectiveIn, effectiveOut, open, hours, autoCheckouts, lateMinutes, missedCheckout, leave, status, note };
   }
 
   view(period: LoadedPeriod, employee: EmployeeSpan, day: DayEval): AttendanceDayView {
     const r = day.record;
-    const corrected = !!r && (r.correctedCheckInAt !== null || r.correctedCheckOutAt !== null);
+    const corrected = !!r && (r.correctedCheckInAt !== null || r.correctedCheckOutAt !== null || day.sessions.some((s) => s.correctedCheckInAt !== null || s.correctedCheckOutAt !== null));
     const correction = period.corrections.get(key(employee.id, day.date)) ?? null;
     return {
       empId: employee.empId,
@@ -197,6 +225,9 @@ export class AttendanceDaysService {
       correctionId: correction?.id ?? null,
       correctionStatus: correction?.status ?? null,
       note: day.note,
+      sessions: day.sessions.map(sessionView),
+      hours: day.effectiveIn ? day.hours : null,
+      autoCheckouts: day.autoCheckouts,
     };
   }
 

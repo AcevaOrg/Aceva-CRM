@@ -49,6 +49,10 @@ export class FakeAttendance extends AttendancePayrollPort {
       missedCheckouts: 0,
       paidLeaveDays: ZERO,
       unpaidLeaveDays: dec(this.unpaid[month]?.[p.empId] ?? '0'),
+      // Hours are information only (docs/PLAN-ATTENDANCE-SESSIONS.md 7.11); the stand-in has none.
+      regularMinutes: 0,
+      additionalMinutes: 0,
+      autoCheckouts: 0,
     }));
   }
 }

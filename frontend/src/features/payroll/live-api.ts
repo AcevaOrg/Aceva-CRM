@@ -118,6 +118,9 @@ function mapLine(runId: string, l: PayrollLineView): PayrollLine {
     bankName: "",
     accountNumber: "",
     advanceDeduction: pkr(l.advanceDeduction),
+    regularMinutes: l.regularMinutes,
+    additionalMinutes: l.additionalMinutes,
+    autoCheckouts: l.autoCheckouts,
     flags: l.flags,
     items: items.map((i) => ({ id: i.id, kind: i.kind, source: i.source, label: i.label, amount: pkr(i.amount) })),
   };

@@ -732,6 +732,18 @@ export const attendanceCorrectionRequestedV1 = defineEvent(
   z.strictObject({ empId: empIdSchema, date: dayString, approverEmpId: empIdSchema }),
 );
 
+/**
+ * M7 (attendance sessions, docs/PLAN-ATTENDANCE-SESSIONS.md 7.6): the system checked a person out after more than 30 minutes
+ * without activity (actor "system"). `date` is the attendance work day, `closedAt` the check-out time (the last activity, never the
+ * moment it was noticed), `idleMinutes` the whole minutes from `closedAt` to that moment. The session id names the session, as the
+ * correction id does for corrections (a session has no public number). Information only: nobody is notified yet.
+ */
+export const attendanceAutoCheckedOutV1 = defineEvent(
+  'attendance.auto_checked_out',
+  1,
+  z.strictObject({ empId: empIdSchema, date: dayString, sessionId: z.uuid(), closedAt: z.iso.datetime(), idleMinutes: z.number().int().min(0) }),
+);
+
 /** Why a check of the audit hash chain failed. */
 export const AUDIT_CHAIN_FAILURE_REASONS = ['hash_mismatch', 'prev_hash_mismatch', 'gap', 'truncated', 'anchor_mismatch'] as const;
 
@@ -823,6 +835,7 @@ export const outboxEventSchemas = {
   'finance.period.close_requested': { 1: financePeriodCloseRequestedV1 },
   'ledger.entry.submitted': { 1: ledgerEntrySubmittedV1 },
   'attendance.correction.requested': { 1: attendanceCorrectionRequestedV1 },
+  'attendance.auto_checked_out': { 1: attendanceAutoCheckedOutV1 },
   'audit.integrity.checked': { 1: auditIntegrityCheckedV1 },
   'backup.completed': { 1: backupCompletedV1 },
   'backup.restore_tested': { 1: backupRestoreTestedV1 },
@@ -881,6 +894,7 @@ export const outboxEventSchema = z.discriminatedUnion('type', [
   financePeriodCloseRequestedV1,
   ledgerEntrySubmittedV1,
   attendanceCorrectionRequestedV1,
+  attendanceAutoCheckedOutV1,
   auditIntegrityCheckedV1,
   backupCompletedV1,
   backupRestoreTestedV1,

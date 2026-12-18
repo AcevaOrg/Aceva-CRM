@@ -6,7 +6,7 @@
  * CTO, Sales and Finance: Director; Director: CEO / Founder / Owner (the only CEO sign-off).
  */
 import type { AttendanceCorrection, AttendanceDay, LeaveRequest, LeaveType } from "@/features/attendance/types";
-import { buildLeaveChain, lateMinutes, leaveDays } from "@/features/attendance/logic";
+import { buildLeaveChain, dayHoursOf, lateMinutes, leaveDays, sessionViewsOf } from "@/features/attendance/logic";
 import { isoDay, isWorkingDay } from "@/lib/dates";
 import type { ApprovalStep } from "@/types";
 import { HOLIDAY_DATES } from "./calendar";
@@ -37,6 +37,23 @@ function at(day: Date, minutesFromMidnight: number) {
 
 const DAYS_BACK = 75;
 
+/** The stable id of a seeded session (corrections refer to it). */
+export const seedSessionId = (empId: string, date: string, n = 1) => `ses-${empId}-${date}-${n}`;
+
+/**
+ * A seeded day's sessions and hours with the same rules as the server (attendance sessions): the stored hours are the closed
+ * sessions' total, the first 7 hours regular and the rest additional; automatic check-outs are counted apart.
+ */
+function withSessions(rec: AttendanceDay, list: Parameters<typeof sessionViewsOf>[0]): AttendanceDay {
+  const sessions = sessionViewsOf(list).map((s, i) => ({ ...s, id: seedSessionId(rec.empId, rec.date, i + 1) }));
+  rec.sessions = sessions;
+  rec.hours = sessions.length ? dayHoursOf(sessions) : undefined;
+  rec.autoCheckouts = sessions.filter((s) => s.closeReason === "idle").length;
+  rec.checkIn = sessions[0]?.checkIn ?? undefined;
+  rec.checkOut = sessions.length && !sessions.some((s) => s.open) ? (sessions[sessions.length - 1].checkOut ?? undefined) : undefined;
+  return rec;
+}
+
 export function seedAttendance(): AttendanceDay[] {
   const out: AttendanceDay[] = [];
   const today = new Date();
@@ -53,8 +70,9 @@ export function seedAttendance(): AttendanceDay[] {
       const r3 = hash01(`${e.empId}|in|${date}`);
       const r4 = hash01(`${e.empId}|out|${date}`);
       const r5 = hash01(`${e.empId}|login|${date}`);
+      const r6 = hash01(`${e.empId}|sessions|${date}`);
       if (r < 0.012) {
-        out.push({ empId: e.empId, date, status: "absent" });
+        out.push({ empId: e.empId, date, status: "absent", sessions: [] });
         continue;
       }
       const late = r2 < (LATE_PROB[e.empId] ?? 0.08);
@@ -64,23 +82,45 @@ export function seedAttendance(): AttendanceDay[] {
       const checkOut = missed ? at(day, 18 * 60) : at(day, 17 * 60 + 55 + Math.floor(r4 * 50));
       const gap = r5 > 0.94 ? 45 + Math.floor(r5 * 40) : Math.floor(r5 * 14) - 3;
       const lm = lateMinutes(checkIn);
-      out.push({
+      const rec: AttendanceDay = {
         empId: e.empId,
         date,
-        checkIn,
-        checkOut,
         firstLogin: at(day, inMin + gap),
         status: missed ? "missed_checkout" : lm > 0 ? "late" : "on_time",
         lateMinutes: lm || undefined,
-      });
+      };
+      const outMin = (Date.parse(checkOut) - Date.parse(checkIn)) / 60_000 + inMin;
+      if (missed) {
+        // The old end-of-hours close (history only; new days are never closed by the clock).
+        withSessions(rec, [{ in: checkIn, out: checkOut, closeReason: "end_of_hours" }]);
+      } else if (r6 < 0.05) {
+        // Left the screen alone: checked out automatically at the last activity, then came back for the evening.
+        const last = at(day, inMin + 200 + Math.floor(r6 * 600));
+        withSessions(rec, [
+          { in: checkIn, out: last, closeReason: "idle", lastActivityAt: last },
+          { in: at(day, inMin + 260 + Math.floor(r6 * 600)), out: at(day, outMin + 45) },
+        ]);
+      } else if (r6 < 0.25) {
+        // A break in the middle of the day: two sessions, the gap is not counted.
+        const breakAt = inMin + 210 + Math.floor(r6 * 60);
+        withSessions(rec, [
+          { in: checkIn, out: at(day, breakAt) },
+          { in: at(day, breakAt + 30 + Math.floor(r4 * 30)), out: r6 < 0.12 ? at(day, outMin + 60 + Math.floor(r4 * 70)) : checkOut },
+        ]);
+      } else {
+        withSessions(rec, [{ in: checkIn, out: checkOut }]);
+      }
+      out.push(rec);
     }
   }
   // Fixed records that the correction seeds refer to.
   const fix = (empId: string, wd: number, patch: Partial<AttendanceDay>) => {
     const date = isoDay(workdaysFromNow(wd));
-    const rec = out.find((d) => d.empId === empId && d.date === date);
+    let rec = out.find((d) => d.empId === empId && d.date === date);
     if (rec) Object.assign(rec, patch);
-    else out.push({ empId, date, status: "absent", ...patch });
+    else out.push((rec = { empId, date, status: "absent", ...patch }));
+    // One session from the fixed times (the corrections below refer to it), or none.
+    withSessions(rec, rec.checkIn ? [{ in: rec.checkIn, out: rec.checkOut, closeReason: rec.status === "missed_checkout" ? "end_of_hours" : "manual" }] : []);
   };
   const d2 = workdaysFromNow(-2);
   fix("ACV-0007", -2, { status: "missed_checkout", checkIn: at(new Date(d2), 8 * 60 + 56), checkOut: at(new Date(d2), 18 * 60), lateMinutes: undefined, correctionId: "cor_1" });
@@ -91,6 +131,13 @@ export function seedAttendance(): AttendanceDay[] {
   fix("ACV-0003", -3, { status: "missed_checkout", checkIn: at(new Date(d3), 9 * 60 + 2), checkOut: at(new Date(d3), 18 * 60), lateMinutes: undefined, correctionId: "cor_4" });
   const d6 = workdaysFromNow(-6);
   fix("ACV-0010", -6, { status: "on_time", checkIn: at(new Date(d6), 8 * 60 + 58), checkOut: at(new Date(d6), 18 * 60 + 5), firstLogin: at(new Date(d6), 9 * 60), lateMinutes: undefined, correctionId: "cor_5" });
+  // The two approved corrections keep the original times next to the corrected ones.
+  const keepOriginal = (empId: string, wd: number, original: { checkIn: string; checkOut: string }) => {
+    const rec = out.find((d) => d.empId === empId && d.date === isoDay(workdaysFromNow(wd)));
+    if (rec?.sessions?.[0]) rec.sessions[0] = { ...rec.sessions[0], original };
+  };
+  keepOriginal("ACV-0008", -4, { checkIn: at(new Date(d4), 9 * 60 + 32), checkOut: at(new Date(d4), 18 * 60 + 12) });
+  keepOriginal("ACV-0010", -6, { checkIn: at(new Date(d6), 9 * 60 + 41), checkOut: at(new Date(d6), 18 * 60 + 5) });
   return out;
 }
 
@@ -119,6 +166,7 @@ export function seedCorrections(): AttendanceCorrection[] {
       date: isoDay(workdaysFromNow(-2)),
       original: { checkIn: day(-2, "08:56"), checkOut: day(-2, "18:00") },
       requested: { checkIn: day(-2, "08:56"), checkOut: day(-2, "18:25") },
+      sessionId: seedSessionId("ACV-0007", isoDay(workdaysFromNow(-2))),
       reason: "Forgot to check out. I left at 18:25 after the release call.",
       status: "pending",
       at: minutesAgo(60 * 20),
@@ -129,6 +177,7 @@ export function seedCorrections(): AttendanceCorrection[] {
       date: isoDay(workdaysFromNow(-4)),
       original: { checkIn: day(-4, "09:32"), checkOut: day(-4, "18:12") },
       requested: { checkIn: day(-4, "09:05"), checkOut: day(-4, "18:12") },
+      sessionId: seedSessionId("ACV-0008", isoDay(workdaysFromNow(-4))),
       reason: "Internet was down at home; I was on the stand-up call from 09:00 on my phone.",
       status: "approved",
       // Ali Raza reports to the CTO, who approves his corrections.
@@ -143,6 +192,8 @@ export function seedCorrections(): AttendanceCorrection[] {
       date: isoDay(workdaysFromNow(-1)),
       original: {},
       requested: { checkIn: day(-1, "09:00"), checkOut: day(-1, "18:10") },
+      // No session that day: the request adds the missing one.
+      addSession: true,
       reason: "I forgot to check in. I was in the Karachi office all day (login at 09:04).",
       status: "pending",
       at: minutesAgo(60 * 3),
@@ -154,6 +205,7 @@ export function seedCorrections(): AttendanceCorrection[] {
       date: isoDay(workdaysFromNow(-3)),
       original: { checkIn: day(-3, "09:02"), checkOut: day(-3, "18:00") },
       requested: { checkIn: day(-3, "09:02"), checkOut: day(-3, "19:40") },
+      sessionId: seedSessionId("ACV-0003", isoDay(workdaysFromNow(-3))),
       reason: "Forgot to check out after the evening client review in the Dadu office.",
       status: "pending",
       at: minutesAgo(60 * 6),
@@ -164,6 +216,7 @@ export function seedCorrections(): AttendanceCorrection[] {
       date: isoDay(workdaysFromNow(-6)),
       original: { checkIn: day(-6, "09:41"), checkOut: day(-6, "18:05") },
       requested: { checkIn: day(-6, "08:58"), checkOut: day(-6, "18:05") },
+      sessionId: seedSessionId("ACV-0010", isoDay(workdaysFromNow(-6))),
       reason: "The office tablet was down in the morning; I was at the bank for the salary transfer file from 08:58.",
       status: "approved",
       // Sana Malik (Finance) reports to the Director, who approves her corrections.

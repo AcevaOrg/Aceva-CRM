@@ -1,6 +1,6 @@
 "use client";
 import { toast } from "sonner";
-import { ArrowRight, Check, ClipboardCheck, Eye, X } from "lucide-react";
+import { ArrowRight, Check, ClipboardCheck, Eye, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmpChip } from "@/components/shared/emp-chip";
@@ -13,7 +13,7 @@ import { useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatRelative, formatTime } from "@/lib/dates";
 import { useCorrections, useDecideCorrection } from "../hooks";
 import { approverLabel, correctionApprover } from "../logic";
-import type { AttendanceCorrection } from "../types";
+import type { AttendanceCorrection, AttendanceSession } from "../types";
 
 export const CORRECTION_STATUS = statusMap<AttendanceCorrection["status"]>({
   pending: { label: "Waiting for manager", tone: "warning" },
@@ -21,11 +21,26 @@ export const CORRECTION_STATUS = statusMap<AttendanceCorrection["status"]>({
   rejected: { label: "Rejected", tone: "danger" },
 });
 
-/** Original (struck through) next to the requested times. The original is always kept. */
-export function CorrectionCompare({ c }: { c: AttendanceCorrection }) {
+/** Which session a request is about: "Session 2 of the day", "Adds a missing session", or nothing for an old one-row day. */
+export function correctionTargetLabel(c: Pick<AttendanceCorrection, "sessionId" | "addSession">, sessions?: AttendanceSession[]) {
+  if (c.addSession) return "Adds a missing session";
+  if (!c.sessionId) return null;
+  const n = sessions ? sessions.findIndex((s) => s.id === c.sessionId) : -1;
+  return n >= 0 ? `Fixes session ${n + 1} of the day` : "Fixes one session of the day";
+}
+
+/** Original (struck through) next to the requested times. The original is always kept. `sessions`: the day's, to name the session. */
+export function CorrectionCompare({ c, sessions }: { c: AttendanceCorrection; sessions?: AttendanceSession[] }) {
   const t = (iso?: string) => (iso ? formatTime(iso) : "—");
+  const target = correctionTargetLabel(c, sessions);
   return (
     <div className="grid gap-1.5 text-[12.5px]">
+      {target && (
+        <p className="flex items-center gap-1.5 font-medium">
+          {c.addSession && <Plus className="size-3.5" aria-hidden />}
+          {target}
+        </p>
+      )}
       {(["checkIn", "checkOut"] as const).map((k) => (
         <div key={k} className="flex items-center gap-2">
           <span className="w-20 text-muted-foreground">{k === "checkIn" ? "Check-in" : "Check-out"}</span>
@@ -120,7 +135,10 @@ export function CorrectionsPanel() {
         </section>
       )}
       <section>
-        <SectionTitle title="My requests" description="Open a day in My attendance to ask for a correction." />
+        <SectionTitle
+          title="My requests"
+          description="Open a day in My attendance to ask for a correction: pick the session to fix, or add a missing session (both times). The attendance day changes at 12:00 noon, so times from 12:00 AM to 11:59 AM belong to the morning after that day."
+        />
         <QueryState
           query={mine}
           isEmpty={(d) => d.length === 0}
