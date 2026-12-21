@@ -3,6 +3,7 @@
  * Owner: Developer A (cycle 5). Spec §9.13.
  * This file is the API contract for the module.
  */
+import type { LedgerRefView } from "@aceva/contracts";
 import type { Currency, Money } from "@/types";
 
 export type InvoiceType = "one_time" | "recurring" | "rental";
@@ -80,7 +81,30 @@ export interface Invoice {
   /** Live: the staff member reminded about it. */
   assignedTo?: string;
   recurringRuleId?: string;
+  /** PKR per unit of the invoice currency (1 for PKR). */
+  exchangeRate?: string;
+  /** What the invoice is for. */
+  description?: string;
+  /** Live: files kept with the invoice (never sent to the customer). */
+  attachments?: InvoiceAttachment[];
+  /** Live: the journal entries it was entered in. */
+  ledgerEntries?: LedgerRefView[];
+  /** The latest payment: its day and how it was paid. */
+  paidOn?: string;
+  paymentMethod?: string;
 }
+
+export interface InvoiceAttachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
+/** A draft, or an issued invoice with no ledger entry and no payment, may still be edited. */
+export const canEditInvoice = (i: Invoice) =>
+  i.status === "draft" || (["sent", "overdue"].includes(i.status) && !i.ledgerEntryNumber && Number(i.paid.amount) === 0 && Number(i.pendingPayments?.amount ?? 0) === 0);
 
 export interface Customer {
   id: string;
@@ -137,7 +161,8 @@ export interface Payment {
 
 export type SubscriptionCategory = "sales_tools" | "domains_email" | "ai" | "hosting" | "api" | "dev_tools" | "crm";
 export type SubscriptionStatus = "active" | "renewing_soon" | "cancelled" | "changed";
-export type SubscriptionPeriod = "monthly" | "quarterly" | "yearly" | "usage";
+export type SubscriptionPeriod = "monthly" | "quarterly" | "yearly" | "usage" | "custom";
+export type SubscriptionPaymentStatus = "paid" | "unpaid" | "pending";
 
 export interface SubscriptionUsage {
   metric: string;
@@ -175,6 +200,16 @@ export interface Subscription {
   usageSetup?: { metric?: string; unit?: string; limit?: number };
   /** Live: monthly cost records, newest first. */
   costs?: SubscriptionCost[];
+  description?: string;
+  startDate?: string;
+  /** For the custom period: how many months one payment covers. */
+  customMonths?: number;
+  paymentStatus?: SubscriptionPaymentStatus;
+  paymentMethod?: string;
+  /** The login, card or ledger account it belongs to. Never a card number. */
+  associatedAccount?: string;
+  /** Live: the journal entries it was entered in. */
+  ledgerEntries?: LedgerRefView[];
 }
 
 /** What a subscription cost in a month: Estimated unless backed by a bill or the provider's invoice reference. */
@@ -187,6 +222,9 @@ export interface SubscriptionCost {
   billId?: string;
   note?: string;
   updatedAt: string;
+  paymentStatus?: "paid" | "unpaid";
+  paidOn?: string;
+  paymentMethod?: string;
 }
 
 export interface SubscriptionCostInput {
@@ -195,6 +233,7 @@ export interface SubscriptionCostInput {
   currency: Currency;
   estimated: boolean;
   reference?: string;
+  paymentStatus?: "paid" | "unpaid";
 }
 
 export interface RenewalDecision {
@@ -286,6 +325,8 @@ export interface NewInvoiceInput {
   lines: Omit<InvoiceLine, "id">[];
   reminders: ReminderRule[];
   notes?: string;
+  /** What the invoice is for. */
+  description?: string;
   /** For our team only: never printed on the invoice or sent to the customer. */
   internalNotes?: string;
   /** Live: the same key sent again (a retry, a double click) returns the same draft. */

@@ -347,11 +347,6 @@ function Statements({ startMonth }: { startMonth: number }) {
                       {s.warnings.map((w, i) => (
                         <li key={`${w.code}-${w.accountId ?? i}`}>
                           {w.message}{" "}
-                          {w.code === "unmapped_account" && (
-                            <Link href="/finance/accounts" className="font-medium text-primary hover:underline">
-                              Set its statement role in the chart of accounts
-                            </Link>
-                          )}
                           {w.code === "usd_not_revalued" && (
                             <Link href="/finance/close" className="font-medium text-primary hover:underline">
                               Open the month close

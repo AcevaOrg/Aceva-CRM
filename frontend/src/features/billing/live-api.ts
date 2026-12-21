@@ -58,8 +58,28 @@ export function mapInvoice(v: BillingInvoiceView): Invoice {
     assignedTo: v.assignedToEmpId ?? undefined,
     recurringRuleId: v.recurringRuleId ?? undefined,
     cancelReason: v.cancelReason ?? undefined,
+    description: v.description ?? undefined,
+    exchangeRate: v.exchangeRate,
+    attachments: v.attachments,
+    ledgerEntries: v.ledgerEntries,
+    paidOn: v.paidOn ?? undefined,
+    paymentMethod: v.paymentMethod ?? undefined,
   };
 }
+
+/** The content of a draft, as the server takes it (create and edit). */
+const invoiceContent = (input: NewInvoiceInput) => ({
+  partyId: input.customerId,
+  periodStart: input.type === "one_time" ? undefined : day(input.periodStart),
+  issueDate: day(input.issueDate),
+  termsDays: input.termsDays,
+  currency: input.currency,
+  lines: input.lines.map((l) => ({ description: l.description, quantity: String(l.qty), unitPrice: Number(l.rate).toFixed(2) })),
+  reminderOffsets: input.reminders.map((r) => r.offsetDays),
+  description: input.description?.trim() || undefined,
+  notes: input.notes,
+  internalNotes: input.internalNotes?.trim() || undefined,
+});
 
 function mapCustomer(c: BillingCustomerView): CustomerSummary {
   return {
@@ -124,6 +144,13 @@ function mapSubscription(s: SubscriptionView): Subscription {
     alertDaysBefore: s.alertDaysBefore,
     seats: s.seats ?? undefined,
     notes: s.notes ?? undefined,
+    description: s.description ?? undefined,
+    startDate: s.startDate ?? undefined,
+    customMonths: s.customMonths ?? undefined,
+    paymentStatus: s.paymentStatus,
+    paymentMethod: s.paymentMethod ?? undefined,
+    associatedAccount: s.associatedAccount ?? undefined,
+    ledgerEntries: s.ledgerEntries,
     usageSetup: { metric: s.usageMetric ?? undefined, unit: s.usageUnit ?? undefined, limit: s.usageLimit ? Number(s.usageLimit) : undefined },
     usage: tracked
       ? {
@@ -139,7 +166,7 @@ function mapSubscription(s: SubscriptionView): Subscription {
         }
       : undefined,
     costs: s.costs.map(
-      (c): SubscriptionCost => ({ id: c.id, month: c.month, amount: M(c.amount, c.currency), estimated: c.estimated, reference: c.reference ?? undefined, billId: c.billId ?? undefined, note: c.note ?? undefined, updatedAt: c.updatedAt }),
+      (c): SubscriptionCost => ({ id: c.id, month: c.month, amount: M(c.amount, c.currency), estimated: c.estimated, reference: c.reference ?? undefined, billId: c.billId ?? undefined, note: c.note ?? undefined, updatedAt: c.updatedAt, paymentStatus: c.paymentStatus, paidOn: c.paidOn ?? undefined, paymentMethod: c.paymentMethod ?? undefined }),
     ),
   };
 }
@@ -154,8 +181,14 @@ async function subscriptions(): Promise<Subscription[]> {
 }
 
 async function invoiceList(): Promise<Invoice[]> {
-  const page = await http.get<Page<BillingInvoiceView>>("/billing/invoices", { pageSize: 200 });
-  return page.items.map(mapInvoice);
+  // Every invoice, page by page: the totals on the screen are added up from this list.
+  const all: BillingInvoiceView[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const got = await http.get<Page<BillingInvoiceView>>("/billing/invoices", { page, pageSize: 200 });
+    all.push(...got.items);
+    if (!got.items.length || all.length >= got.total) break;
+  }
+  return all.map(mapInvoice);
 }
 
 export const liveBillingApi = {
@@ -204,25 +237,40 @@ export const liveBillingApi = {
   create: async (input: NewInvoiceInput, send: boolean): Promise<Invoice> => {
     const d = await http.post<BillingInvoiceDetailView>("/billing/invoices", {
       requestKey: input.requestKey ?? uuid(),
-      partyId: input.customerId,
       kind: input.type,
       period: input.type === "one_time" ? undefined : input.period,
-      periodStart: input.type === "one_time" ? undefined : day(input.periodStart),
       periodEnd: input.type === "one_time" ? undefined : day(input.periodEnd),
-      issueDate: day(input.issueDate),
-      termsDays: input.termsDays,
-      currency: input.currency,
-      lines: input.lines.map((l) => ({ description: l.description, quantity: String(l.qty), unitPrice: Number(l.rate).toFixed(2) })),
-      reminderOffsets: input.reminders.map((r) => r.offsetDays),
-      notes: input.notes,
-      internalNotes: input.internalNotes?.trim() || undefined,
+      ...invoiceContent(input),
     });
     if (!send) return mapInvoice(d.invoice);
     const issued = await http.post<BillingInvoiceDetailView>(`/billing/invoices/${d.invoice.id}/issue`, {});
     return mapInvoice(issued.invoice);
   },
 
-  /** POST /billing/invoices/:id/issue (the ledger entry is created and waits for approval) */
+  /** PATCH /billing/invoices/:id (a draft, or an issued invoice with no entry and no payment) */
+  update: async (id: string, input: NewInvoiceInput): Promise<Invoice> => mapInvoice((await http.patch<BillingInvoiceDetailView>(`/billing/invoices/${id}`, invoiceContent(input))).invoice),
+
+  /** POST /billing/invoices/:id/payments/:paymentId/remove { reason }: mark unpaid again */
+  removePayment: async (invoiceId: string, paymentId: string, reason: string) => {
+    await http.post(`/billing/invoices/${invoiceId}/payments/${paymentId.split(":")[0]}/remove`, { reason });
+  },
+
+  /** POST /billing/invoices/:id/attachments */
+  addAttachment: async (invoiceId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    await http.upload(`/billing/invoices/${invoiceId}/attachments`, form);
+  },
+
+  /** GET /billing/invoices/:id/attachments/:attachmentId */
+  attachment: (invoiceId: string, attachmentId: string) => http.blob(`/billing/invoices/${invoiceId}/attachments/${attachmentId}`),
+
+  /** DELETE /billing/invoices/:id/attachments/:attachmentId */
+  removeAttachment: async (invoiceId: string, attachmentId: string) => {
+    await http.delete(`/billing/invoices/${invoiceId}/attachments/${attachmentId}`);
+  },
+
+  /** POST /billing/invoices/:id/issue */
   send: async (id: string) => {
     await http.post(`/billing/invoices/${id}/issue`, {});
   },
@@ -272,16 +320,31 @@ export const liveBillingApi = {
       }));
   },
 
-  /** POST /billing/subscriptions | PATCH /billing/subscriptions/:id (details only: cost, plan and renewal date change by a renewal decision) */
+  /** DELETE /billing/subscriptions/:id (the row and its history are kept) */
+  removeSubscription: async (id: string) => {
+    await http.delete(`/billing/subscriptions/${id}`);
+  },
+
+  /** DELETE /billing/subscriptions/:id/costs/:month */
+  removeSubscriptionCost: async (id: string, month: string) => {
+    await http.delete(`/billing/subscriptions/${id}/costs/${month}`);
+  },
+
+  /** POST /billing/subscriptions | PATCH /billing/subscriptions/:id (a change of plan, cost or renewal date is kept in the history) */
   saveSubscription: async (sub: Omit<Subscription, "status"> & { status?: Subscription["status"] }) => {
     const setup = {
       usageMetric: sub.usageSetup?.metric || undefined,
       usageUnit: sub.usageSetup?.unit || undefined,
       usageLimit: sub.usageSetup?.limit ? String(sub.usageSetup.limit) : undefined,
     };
-    const details = { vendor: sub.vendor, product: sub.product, category: sub.category, ownerEmpId: sub.ownerEmpId, alertDaysBefore: sub.alertDaysBefore, seats: sub.seats, notes: sub.notes, ...setup };
+    const details = {
+      vendor: sub.vendor, product: sub.product, category: sub.category, ownerEmpId: sub.ownerEmpId, alertDaysBefore: sub.alertDaysBefore, seats: sub.seats, notes: sub.notes, ...setup,
+      plan: sub.plan, cost: sub.cost.amount, period: sub.period, renewalDate: day(sub.renewalDate),
+      description: sub.description, startDate: day(sub.startDate), customMonths: sub.period === "custom" ? sub.customMonths : undefined,
+      paymentStatus: sub.paymentStatus, paymentMethod: sub.paymentMethod, associatedAccount: sub.associatedAccount,
+    };
     if (sub.id) await http.patch(`/billing/subscriptions/${sub.id}`, details);
-    else await http.post("/billing/subscriptions", { ...details, plan: sub.plan, cost: sub.cost.amount, currency: sub.cost.currency, period: sub.period, renewalDate: day(sub.renewalDate) });
+    else await http.post("/billing/subscriptions", { ...details, currency: sub.cost.currency });
   },
 
   /** POST /billing/subscriptions/:id/renewal-decision */
@@ -298,7 +361,7 @@ export const liveBillingApi = {
 
   /** PUT /billing/subscriptions/:id/costs/:month */
   setSubscriptionCost: async (id: string, input: SubscriptionCostInput) => {
-    await http.put(`/billing/subscriptions/${id}/costs/${input.month}`, { amount: Number(input.amount).toFixed(2), currency: input.currency, estimated: input.estimated, reference: input.reference || undefined });
+    await http.put(`/billing/subscriptions/${id}/costs/${input.month}`, { amount: Number(input.amount).toFixed(2), currency: input.currency, estimated: input.estimated, reference: input.reference || undefined, paymentStatus: input.paymentStatus });
   },
 
   /** Module 9 bank accounts (GET /bank-accounts) for recording a payment. */

@@ -30,7 +30,7 @@ describe("which setups use the sign-in check", () => {
 describe("a visitor with no sign-in cookie (the real system)", () => {
   it("is sent to the sign-in page from every signed-in screen, without seeing the page", () => {
     vi.stubEnv("NEXT_PUBLIC_API_MODE", "live");
-    for (const path of ["/", "/settings", "/settings/anything", "/tasks/abc", "/finance/ledger/new", "/people/ACV-0003", "/payroll/runs/1"]) {
+    for (const path of ["/", "/settings", "/settings/anything", "/tasks/abc", "/finance/ledger/new", "/people/ACV-0003", "/payroll/payslips"]) {
       expect(redirectedToLogin(proxy(request(path))), path).toBe(true);
     }
   });

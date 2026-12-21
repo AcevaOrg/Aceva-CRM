@@ -13,17 +13,15 @@ import { EmpChip } from "@/components/shared/emp-chip";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDate, pkCalendarDay } from "@/lib/dates";
 import { formatMoneyCompact } from "@/lib/format";
-import type { TaxSlab } from "@/features/payroll/types";
 import { live12 } from "../live";
 import { ALERT_LIMITS, alertRulesProblem, RETENTION_FLOORS, RETENTION_MAX_YEARS, retentionProblem } from "../live-map";
 import { ChipsEditor, NumberInput, SettingsSection } from "./settings-kit";
 import { SettingRow } from "./settings-sections-work";
 import { LiveCurrenciesSection } from "./settings-currencies-live";
 import { LiveApprovalLimitsSection, LiveFinanceYearSection } from "./settings-finance-live";
-import { LiveTaxSlabsSection } from "./settings-tax-live";
 import { LiveAlertRulesSection } from "./settings-alerts-live";
 import { LiveRetentionSection, LiveSecuritySection } from "./settings-records-live";
-import { DeferredSalesSection, TaxSlabTable } from "./settings-linked-live";
+import { DeferredSalesSection } from "./settings-linked-live";
 import { LiveSalesSettingsSection } from "./settings-sales-live";
 import { isLive } from "@/lib/api/http";
 
@@ -168,25 +166,6 @@ function MockFinanceYearSection() {
           <SettingRow label="Statement layout" hint="So the PDFs match what the auditor expects.">
             <Input value={d.reportingFramework} disabled={!can} onChange={(e) => set({ reportingFramework: e.target.value })} placeholder="For example: IFRS for SMEs" aria-label="Reporting framework" />
           </SettingRow>
-        </>
-      )}
-    </SettingsSection>
-  );
-}
-
-/* ---------------- Tax slabs ---------------- */
-
-export function TaxSlabsSection() {
-  return isLive("m8") ? <LiveTaxSlabsSection /> : <MockTaxSlabsSection />;
-}
-
-function MockTaxSlabsSection() {
-  return (
-    <SettingsSection<{ slabs: TaxSlab[] }> section="tax-slabs">
-      {(d, set, can) => (
-        <>
-          <TaxSlabTable slabs={d.slabs} onChange={(slabs) => set({ slabs })} disabled={!can} />
-          <p className="text-[12px] text-muted-foreground">Payroll uses these slabs from the next calculation. Approved runs keep the tax they were approved with.</p>
         </>
       )}
     </SettingsSection>
@@ -428,13 +407,15 @@ export function LinkSection({ icon, title, body, href, cta }: { icon: React.Reac
 }
 
 export const ChartOfAccountsLink = () => (
-  <LinkSection
-    icon={<ListTree />}
-    title="Chart of accounts"
-    body="Five groups with number codes: 1000 assets, 2000 liabilities, 3000 equity, 4000 income, 5000 expenses. The accountant signs it off before go-live."
-    href="/finance/accounts"
-    cta="Open accounts"
-  />
+  <Card>
+    <CardContent className="flex flex-wrap items-center gap-4 pt-5">
+      <span className="grid size-12 place-content-center rounded-2xl bg-muted text-muted-foreground [&_svg]:size-5"><ListTree /></span>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">Chart of accounts</p>
+        <p className="text-[13px] text-muted-foreground">Five groups with number codes: 1000 assets, 2000 liabilities, 3000 equity, 4000 income, 5000 expenses. New accounts are added with &ldquo;+ Add new account&rdquo; in any account list of the General ledger.</p>
+      </div>
+    </CardContent>
+  </Card>
 );
 
 export const SalesToolsLink = () => (

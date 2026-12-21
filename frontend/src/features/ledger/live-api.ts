@@ -74,14 +74,18 @@ const EVENT_ACTION: Record<string, EntryEvent["action"]> = {
   submitted: "submitted",
   approved: "approved",
   rejected: "rejected",
+  finalized: "finalized",
   posted: "posted",
   reversal_created: "reversed",
 };
 
 function chainOf(e: EntryView): ApprovalStep[] {
   const decided = e.status === "posted" || e.status === "reversed";
+  const prepared: ApprovalStep = { label: "Prepared", empId: e.makerEmpId, state: "done", at: e.submittedAt ?? e.createdAt };
+  // An ordinary entry finalized by the person who prepared it: there is no approval step.
+  if (e.finalizedByEmpId) return [prepared, { label: "Finalized", empId: e.finalizedByEmpId, state: "done", at: e.postedAt ?? undefined }];
   return [
-    { label: "Prepared", empId: e.makerEmpId, state: "done", at: e.submittedAt ?? e.createdAt },
+    prepared,
     {
       label: e.requiredApproverLabel ? `${e.requiredApproverLabel} approval` : "Approval",
       empId: e.approvedByEmpId ?? e.rejectedByEmpId ?? undefined,
@@ -113,6 +117,7 @@ export function mapEntry(e: EntryView): JournalEntry {
       baseCredit: l.baseCredit,
       partyId: l.partyId ?? undefined,
       empId: l.empId ?? undefined,
+      accountType: l.accountType,
     })),
     total: { amount: e.total, currency: e.currency },
     baseTotal: PKR(e.totalBase),
@@ -195,7 +200,7 @@ const mapBill = (b: BillView): Bill => ({
   date: b.billDate,
   dueDate: b.dueDate,
   description: b.description,
-  categoryAccountId: b.accountId,
+  categoryAccountId: b.accountId ?? "",
   total: { amount: b.total, currency: b.currency },
   paid: { amount: b.paid, currency: b.currency },
   status: b.status,
@@ -276,6 +281,7 @@ const entryLines = (lines: NewEntryInput["lines"]) =>
       ...(positive(l.debit) ? { debit: Number(l.debit).toFixed(2) } : { credit: Number(l.credit).toFixed(2) }),
       partyId: l.partyId || undefined,
       empId: l.empId || undefined,
+      accountType: l.accountType || undefined,
     }));
 
 async function bankAccounts(): Promise<Account[]> {
@@ -333,7 +339,7 @@ export const liveLedgerApi: Api & {
     if (input.draftId) {
       saved = await http.patch<EntryView>(`/journal-entries/${input.draftId}`, body);
       if (input.submit) saved = await http.post<EntryView>(`/journal-entries/${saved.id}/submit`);
-    } else saved = await http.post<EntryView>("/journal-entries", { ...body, submit: input.submit });
+    } else saved = await http.post<EntryView>("/journal-entries", { ...body, submit: input.submit, links: input.links?.length ? input.links : undefined, confirmDuplicate: input.confirmDuplicate || undefined });
     const { sent, failed } = await sendReceipts(`/receipts/journal-entries/${saved.id}`, input.attachments ?? []);
     if (sent) saved = await http.get<EntryView>(`/journal-entries/${saved.id}`);
     return failed.length ? { ...mapEntry(saved), filesNotSaved: failed } : mapEntry(saved);

@@ -2155,16 +2155,36 @@ model PayrollLine {
   absentDays       Int      @default(0) @map("absent_days")
   /// Things a person must look at (joined or left during the month, no pay on file...). JSON array of codes.
   flags            Json     @default("[]")
+  /// Fixed salary payroll: a short note on the line, typed by Finance while the month is open.
+  note             String?
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  run      PayrollRun @relation(fields: [runId], references: [id])
-  employee Employee   @relation(fields: [employeeId], references: [id])
+  run      PayrollRun      @relation(fields: [runId], references: [id])
+  employee Employee        @relation(fields: [employeeId], references: [id])
   payslip  Payslip?
+  payment  PayrollPayment?
 
   @@unique([runId, employeeId])
   @@index([employeeId])
   @@map("payroll_lines")
+}
+
+/// Fixed salary payroll: the record that one salary was paid. Kept apart from the line because a locked month never changes.
+/// Taking a payment back (marked paid by mistake) deletes the row; the audit log keeps who did it and why.
+model PayrollPayment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  lineId     String   @unique @map("line_id") @db.Uuid
+  paidOn     DateTime @map("paid_on") @db.Date
+  /// bank_transfer, cash, cheque or other
+  method     String
+  reference  String?
+  recordedBy String   @map("recorded_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  line PayrollLine @relation(fields: [lineId], references: [id])
+
+  @@map("payroll_payments")
 }
 
 /// Bonus or deduction lines added to a run before it is prepared (commission arrives here later from M15).
@@ -2318,6 +2338,7 @@ model LedgerAccount {
   children LedgerAccount[]    @relation("AccountParent")
   lines    JournalLine[]
   bank     BankAccountDetail?
+  financeStatementLines FinanceStatementLine[]
 
   @@index([group])
   @@index([parentId])
@@ -2472,6 +2493,11 @@ model JournalEntry {
   requiredLevel  Int?               @map("required_level")
   approvedBy     String?            @map("approved_by") @db.Uuid
   postedAt       DateTime?          @map("posted_at") @db.Timestamptz(3)
+  /// Set instead of approvedBy when the maker finalized a small entry alone (database trigger checks the limit).
+  finalizedBy    String?            @map("finalized_by") @db.Uuid
+  /// A deleted draft is hidden, not erased.
+  removedAt      DateTime?          @map("removed_at") @db.Timestamptz(3)
+  removedBy      String?            @map("removed_by") @db.Uuid
   rejectedBy     String?            @map("rejected_by") @db.Uuid
   rejectedReason String?            @map("rejected_reason")
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2489,6 +2515,7 @@ model JournalEntry {
   events     JournalEntryEvent[]
   receipts   Receipt[]
   dailyExpenses DailyExpense[]
+  links      JournalEntryLink[]
 
   @@unique([source, sourceRef, purpose])
   @@index([entryDate])
@@ -2512,6 +2539,8 @@ model JournalLine {
   baseCredit  Decimal  @default(0) @map("base_credit") @db.Decimal(14, 2)
   partyId     String?  @map("party_id") @db.Uuid
   employeeId  String?  @map("employee_id") @db.Uuid
+  /// The account type shown in the ledger for this line; null = the type of its account.
+  accountType AccountGroup? @map("account_type")
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   entry    JournalEntry        @relation(fields: [entryId], references: [id])
@@ -2557,6 +2586,8 @@ model Invoice {
   notes          String?
   /// For our team only: never on the invoice, the customer email or the invoice document (up to 2000 characters).
   internalNotes  String?   @map("internal_notes")
+  /// What the invoice is for, shown on the invoice.
+  description    String?
   journalEntryId String?   @unique @map("journal_entry_id") @db.Uuid
   cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2603,6 +2634,7 @@ model Invoice {
   assignedTo    Employee?              @relation("InvoiceAssignee", fields: [assignedToId], references: [id])
   reminders     InvoiceReminder[]
   emails        BillingCustomerEmail[]
+  attachments   Receipt[]
 
   @@unique([recurringRuleId, periodStart])
   @@index([partyId])
@@ -2618,8 +2650,8 @@ model InvoiceLine {
   quantity    Decimal @db.Decimal(12, 2)
   unitPrice   Decimal @map("unit_price") @db.Decimal(14, 2)
   amount      Decimal @db.Decimal(14, 2)
-  /// Income account credited.
-  accountId   String  @map("account_id") @db.Uuid
+  /// Income account, when one was chosen (only needed when the server posts invoices by itself).
+  accountId   String? @map("account_id") @db.Uuid
 
   invoice Invoice @relation(fields: [invoiceId], references: [id])
 
@@ -2638,8 +2670,10 @@ model Bill {
   currency       Currency  @default(PKR)
   exchangeRate   Decimal   @default(1) @map("exchange_rate") @db.Decimal(18, 6)
   total          Decimal   @db.Decimal(14, 2)
-  /// Expense (or asset) account debited.
-  accountId      String    @map("account_id") @db.Uuid
+  /// Expense (or asset) account, when one was chosen.
+  accountId      String?   @map("account_id") @db.Uuid
+  /// The expense category, in the finance person's words.
+  category       String?
   projectId      String?   @map("project_id") @db.Uuid
   description    String
   /// A longer note (up to 2000 characters, checked by the database too). Not accounting data: it can be changed any time.
@@ -2673,6 +2707,16 @@ model DailyExpense {
   invoiceSizeBytes Int?      @map("invoice_size_bytes")
   invoiceSha256    String?   @map("invoice_sha256")
   journalEntryId   String?   @map("journal_entry_id") @db.Uuid
+  /// The unique source reference, DR-2026-0001, from a database sequence.
+  number           String    @unique @default(dbgenerated("((('DR-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('daily_record_seq'::regclass))::text, 4, '0'::text))"))
+  /// 'income' or 'expense' (the table began with expenses only).
+  recordType       String    @default("expense") @map("record_type")
+  category         String?
+  description      String?
+  /// 'paid', 'unpaid' or 'pending'.
+  paymentStatus    String    @default("paid") @map("payment_status")
+  paidOn           DateTime? @map("paid_on") @db.Date
+  paymentMethod    String?   @map("payment_method")
   removedAt        DateTime? @map("removed_at") @db.Timestamptz(3)
   removedBy        String?   @map("removed_by") @db.Uuid
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2692,8 +2736,12 @@ model Payment {
   id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   direction      PaymentDirection
   partyId        String           @map("party_id") @db.Uuid
-  bankAccountId  String           @map("bank_account_id") @db.Uuid
+  bankAccountId  String?          @map("bank_account_id") @db.Uuid
   paymentDate    DateTime         @map("payment_date") @db.Date
+  /// A payment recorded by mistake is taken back, not erased.
+  removedAt      DateTime?        @map("removed_at") @db.Timestamptz(3)
+  removedBy      String?          @map("removed_by") @db.Uuid
+  removedReason  String?          @map("removed_reason")
   currency       Currency         @default(PKR)
   exchangeRate   Decimal          @default(1) @map("exchange_rate") @db.Decimal(18, 6)
   amount         Decimal          @db.Decimal(14, 2)
@@ -2737,6 +2785,7 @@ model Receipt {
   id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   billId           String?   @map("bill_id") @db.Uuid
   entryId          String?   @map("entry_id") @db.Uuid
+  invoiceId        String?   @map("invoice_id") @db.Uuid
   storageKey       String    @unique @map("storage_key")
   originalFilename String    @map("original_filename")
   mimeType         String    @map("mime_type")
@@ -2748,9 +2797,11 @@ model Receipt {
 
   bill  Bill?         @relation(fields: [billId], references: [id])
   entry JournalEntry? @relation(fields: [entryId], references: [id])
+  invoice Invoice?    @relation(fields: [invoiceId], references: [id])
 
   @@index([billId])
   @@index([entryId])
+  @@index([invoiceId])
   @@map("receipts")
 }
 
@@ -3044,6 +3095,7 @@ enum SubscriptionPeriod {
   quarterly
   yearly
   usage
+  custom
 
   @@map("subscription_period")
 }
@@ -3184,6 +3236,16 @@ model Subscription {
   usageUnit       String?            @map("usage_unit")
   usageLimit      Decimal?           @map("usage_limit") @db.Decimal(18, 4)
   notes           String?
+  description     String?
+  startDate       DateTime?          @map("start_date") @db.Date
+  /// For the 'custom' period: how many months one payment covers.
+  customMonths    Int?               @map("custom_months")
+  /// 'paid', 'unpaid' or 'pending': the current billing period, set by hand.
+  paymentStatus   String             @default("pending") @map("payment_status")
+  paymentMethod   String?            @map("payment_method")
+  associatedAccount String?          @map("associated_account")
+  removedAt       DateTime?          @map("removed_at") @db.Timestamptz(3)
+  removedBy       String?            @map("removed_by") @db.Uuid
   status          SubscriptionStatus @default(active)
   cancelledAt     DateTime?          @map("cancelled_at") @db.Timestamptz(3)
   createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -3254,6 +3316,9 @@ model SubscriptionCost {
   estimated      Boolean
   billId         String?  @map("bill_id") @db.Uuid
   reference      String?
+  paymentStatus  String    @default("unpaid") @map("payment_status")
+  paidOn         DateTime? @map("paid_on") @db.Date
+  paymentMethod  String?   @map("payment_method")
   note           String?
   enteredBy      String?  @map("entered_by") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -4992,3 +5057,70 @@ model BackupRestoreTest {
 }
 
 // ===== M12 models END =====
+
+/// A journal entry linked to the daily record, invoice, bill or subscription it was entered for. Reference only.
+model JournalEntryLink {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entryId    String   @map("entry_id") @db.Uuid
+  /// daily_record, invoice, bill or subscription.
+  recordType String   @map("record_type")
+  recordId   String   @map("record_id") @db.Uuid
+  reference  String
+  /// 'YYYY-MM' for a subscription, else empty.
+  period     String   @default("")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy  String?  @map("created_by") @db.Uuid
+
+  entry JournalEntry @relation(fields: [entryId], references: [id])
+
+  @@unique([entryId, recordType, recordId], map: "journal_entry_links_entry_record_key")
+  @@index([recordType, recordId], map: "journal_entry_links_record_idx")
+  @@map("journal_entry_links")
+}
+
+/// A financial statement the Finance Manager prepared by hand. Nothing in it is filled in by the system.
+model FinanceStatement {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// cash-flow, income, equity or balance-sheet.
+  type        String    @map("statement_type")
+  title       String
+  periodFrom  DateTime  @map("period_from") @db.Date
+  periodTo    DateTime  @map("period_to") @db.Date
+  /// draft or final. A final statement is locked until it is reopened.
+  status      String    @default("draft")
+  notes       String?
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy   String    @map("created_by") @db.Uuid
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy   String    @map("updated_by") @db.Uuid
+  finalizedAt DateTime? @map("finalized_at") @db.Timestamptz(3)
+  finalizedBy String?   @map("finalized_by") @db.Uuid
+  removedAt   DateTime? @map("removed_at") @db.Timestamptz(3)
+  removedBy   String?   @map("removed_by") @db.Uuid
+
+  lines FinanceStatementLine[]
+
+  @@index([type, periodTo], map: "finance_statements_type_period_idx")
+  @@map("finance_statements")
+}
+
+model FinanceStatementLine {
+  id            String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  statementId   String  @map("statement_id") @db.Uuid
+  position      Int
+  section       String
+  title         String
+  amount        Decimal @db.Decimal(14, 2)
+  note          String?
+  accountId     String? @map("account_id") @db.Uuid
+  journalLineId String? @map("journal_line_id") @db.Uuid
+
+  statement FinanceStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  account   LedgerAccount?   @relation(fields: [accountId], references: [id])
+
+  @@index([statementId, position], map: "finance_statement_lines_statement_idx")
+  @@index([accountId], map: "finance_statement_lines_account_idx")
+  @@index([journalLineId], map: "finance_statement_lines_journal_line_idx")
+  @@map("finance_statement_lines")
+}

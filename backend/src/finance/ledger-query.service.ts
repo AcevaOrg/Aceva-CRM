@@ -152,8 +152,9 @@ export class LedgerQueryService {
     if (!ids.length) return map;
     const field = kind === 'invoice' ? 'invoiceId' : 'billId';
     const rows = await db.paymentAllocation.findMany({
-      where: { [field]: { in: ids } },
-      select: { invoiceId: true, billId: true, amount: true, payment: { select: { journalEntryId: true } } },
+      // A payment that was taken back (recorded by mistake) counts nowhere.
+      where: { [field]: { in: ids }, payment: { removedAt: null } },
+      select: { invoiceId: true, billId: true, amount: true, payment: { select: { journalEntryId: true, paymentDate: true } } },
     });
     const entryIds = [...new Set(rows.map((r) => r.payment.journalEntryId).filter((x): x is string => !!x))];
     const today = await entryStandings(db, entryIds);
@@ -164,9 +165,36 @@ export class LedgerQueryService {
       const s = entryId ? today.get(entryId)?.standing : undefined;
       const then = entryId ? onDay.get(entryId) : undefined;
       const cur = map.get(id) ?? { paid: ZERO, committed: ZERO };
+      if (!entryId) {
+        // Recorded without a ledger entry (the manual workflow): paid from the day it was made.
+        cur.committed = cur.committed.plus(r.amount);
+        if (!asOf || dayOf(r.payment.paymentDate) <= asOf) cur.paid = cur.paid.plus(r.amount);
+        map.set(id, cur);
+        continue;
+      }
       if (then?.standing === 'posted' && (!asOf || then.day <= asOf)) cur.paid = cur.paid.plus(r.amount);
       if (s && s !== 'rejected' && s !== 'reversed') cur.committed = cur.committed.plus(r.amount);
       map.set(id, cur);
+    }
+    return map;
+  }
+
+  /** The latest payment of each document that still stands: its day and how it was paid. */
+  async lastPayments(kind: 'invoice' | 'bill', ids: string[], db: Db = this.prisma): Promise<Map<string, { paidOn: string; method: string | null }>> {
+    const map = new Map<string, { paidOn: string; method: string | null }>();
+    if (!ids.length) return map;
+    const field = kind === 'invoice' ? 'invoiceId' : 'billId';
+    const rows = await db.paymentAllocation.findMany({
+      where: { [field]: { in: ids }, payment: { removedAt: null } },
+      select: { invoiceId: true, billId: true, payment: { select: { journalEntryId: true, paymentDate: true, method: true } } },
+      orderBy: [{ payment: { paymentDate: 'desc' } }, { createdAt: 'desc' }],
+    });
+    const standings = await entryStandings(db, rows.map((r) => r.payment.journalEntryId).filter((x): x is string => !!x));
+    for (const r of rows) {
+      const id = (kind === 'invoice' ? r.invoiceId : r.billId)!;
+      if (map.has(id)) continue;
+      if (r.payment.journalEntryId && standings.get(r.payment.journalEntryId)?.standing !== 'posted') continue;
+      map.set(id, { paidOn: dayOf(r.payment.paymentDate), method: r.payment.method });
     }
     return map;
   }
@@ -177,15 +205,15 @@ export class LedgerQueryService {
     return paid.gt(0) ? 'part_paid' : 'unpaid';
   }
 
-  /** Unpaid client invoices (posted) by age since the issue date: 0-30, 31-60, 61-90, 90+ days. */
+  /** Unpaid client invoices (issued; with a ledger entry only once it is posted) by age since the issue date: 0-30, 31-60, 61-90, 90+ days. */
   async receivablesAging(date: string): Promise<AgingView> {
     const invoices = await this.prisma.invoice.findMany({
-      where: { cancelledAt: null, issueDate: { lte: dbDate(date) }, journalEntryId: { not: null } },
+      where: { cancelledAt: null, status: 'issued', issueDate: { lte: dbDate(date) } },
       include: { party: { select: { name: true } } },
       orderBy: { issueDate: 'asc' },
     });
-    const entries = await this.postedIds(invoices.map((i) => i.journalEntryId!));
-    const posted = invoices.filter((i) => entries.has(i.journalEntryId!));
+    const entries = await this.postedIds(invoices.map((i) => i.journalEntryId).filter((x): x is string => !!x));
+    const posted = invoices.filter((i) => !i.journalEntryId || entries.has(i.journalEntryId));
     // "As at" the given day: a payment dated after it does not count as paid yet.
     const paid = await this.allocationTotals('invoice', posted.map((i) => i.id), this.prisma, date);
     const buckets: AgingView['buckets'] = [
@@ -210,15 +238,15 @@ export class LedgerQueryService {
     return { date, buckets, items, total: money(total) };
   }
 
-  /** Vendor bills (posted) with an amount still to pay, earliest due first. */
+  /** Vendor bills with an amount still to pay (with a ledger entry only once it is posted), earliest due first. */
   async billsToPay(date: string): Promise<BillsDueView> {
     const bills = await this.prisma.bill.findMany({
-      where: { cancelledAt: null, journalEntryId: { not: null } },
+      where: { cancelledAt: null },
       include: { party: { select: { name: true } } },
       orderBy: { dueDate: 'asc' },
     });
-    const entries = await this.postedIds(bills.map((b) => b.journalEntryId!));
-    const posted = bills.filter((b) => entries.has(b.journalEntryId!));
+    const entries = await this.postedIds(bills.map((b) => b.journalEntryId).filter((x): x is string => !!x));
+    const posted = bills.filter((b) => !b.journalEntryId || entries.has(b.journalEntryId));
     const paid = await this.allocationTotals('bill', posted.map((b) => b.id));
     const items: BillsDueView['items'] = [];
     let total = ZERO;

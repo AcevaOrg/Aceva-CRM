@@ -113,6 +113,14 @@ export const envSchema = z.object({
    * wrong-password lockout and rate limits stay. Saved authenticator set-ups are kept, so "on" brings the codes back.
    */
   TWO_FACTOR: z.enum(['on', 'off']).default('on'),
+  /**
+   * How the finance module treats the ledger: manual | classic. Defaults to manual (docs/FINANCE-MODULE.md).
+   *  - manual: invoices, bills, payments and daily records never create journal entries; the finance person finalizes their
+   *    own entries up to the large-entry amount, and larger ones and share capital or loan entries go to the Director.
+   *  - classic: the earlier behaviour: those records post to the ledger and every entry waits for a second person. The
+   *    screens are built for manual; classic is kept for the earlier automated tests.
+   */
+  FINANCE_WORKFLOW: z.enum(['manual', 'classic']).default('manual'),
 
   /** The session cookie is only sent over HTTPS when true. Defaults to true in production. */
   COOKIE_SECURE: bool.optional(),

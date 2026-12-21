@@ -135,6 +135,18 @@ const EXPECTED: Record<string, [AuditModule, AuditCategory]> = {
   'payroll.payslip.viewed': ['Payroll', 'reveal'],
   'payroll.salary_entry.reposted': ['Payroll', 'post'],
   'payroll.tax_slabs.created': ['Settings', 'create'],
+  'payroll.month.created': ['Payroll', 'create'],
+  'payroll.month.refreshed': ['Payroll', 'edit'],
+  'payroll.month.locked': ['Payroll', 'approve'],
+  'payroll.month.reopened': ['Payroll', 'edit'],
+  'payroll.month.paid_all': ['Payroll', 'post'],
+  'payroll.line.updated': ['Payroll', 'edit'],
+  'payroll.line.removed': ['Payroll', 'delete'],
+  'payroll.line.paid': ['Payroll', 'post'],
+  'payroll.line.unpaid': ['Payroll', 'edit'],
+  'payroll.report.exported': ['Payroll', 'export'],
+  'payroll.payslip.downloaded': ['Payroll', 'reveal'],
+  'payroll.salaries.viewed': ['Payroll', 'reveal'],
   'finance.account.created': ['Ledger', 'create'],
   'finance.account.updated': ['Ledger', 'edit'],
   'finance.account.notes_updated': ['Ledger', 'edit'],
@@ -143,6 +155,22 @@ const EXPECTED: Record<string, [AuditModule, AuditCategory]> = {
   'finance.bank_number.revealed': ['Ledger', 'reveal'],
   'finance.bill.created': ['Ledger', 'create'],
   'finance.bill.notes_updated': ['Ledger', 'edit'],
+  'finance.bill.updated': ['Ledger', 'edit'],
+  'finance.bill.cancelled': ['Ledger', 'delete'],
+  'finance.invoice.updated': ['Ledger', 'edit'],
+  'finance.payment.removed': ['Ledger', 'delete'],
+  'finance.receipt.removed': ['Ledger', 'delete'],
+  'finance.entry.finalized': ['Ledger', 'post'],
+  'finance.entry.draft_deleted': ['Ledger', 'delete'],
+  'finance.entry.linked': ['Ledger', 'edit'],
+  'finance.entry.unlinked': ['Ledger', 'edit'],
+  'statements.manual.created': ['Statements', 'create'],
+  'statements.manual.updated': ['Statements', 'edit'],
+  'statements.manual.finalized': ['Statements', 'close'],
+  'statements.manual.reopened': ['Statements', 'reopen'],
+  'statements.manual.removed': ['Statements', 'delete'],
+  'billing.subscription.removed': ['Billing', 'delete'],
+  'billing.subscription.cost_removed': ['Billing', 'delete'],
   'finance.daily_expense.added': ['Ledger', 'create'],
   'finance.daily_expense.updated': ['Ledger', 'edit'],
   'finance.daily_expense.removed': ['Ledger', 'delete'],
@@ -339,10 +367,14 @@ const DELIBERATE: ReadonlyArray<string> = [
   'leave.requested', 'leave.recorded_without_approver',
   'payroll.run.calculated', 'payroll.run.prepared', 'payroll.run.reviewed', 'payroll.run.returned', 'payroll.run.paid', 'payroll.run.viewed', 'payroll.run.approved',
   'payroll.salary_entry.reposted', 'payroll.payslip.viewed',
+  'payroll.month.created', 'payroll.month.refreshed', 'payroll.month.locked', 'payroll.month.reopened', 'payroll.month.paid_all', 'payroll.line.updated',
+  'payroll.line.removed', 'payroll.line.paid', 'payroll.line.unpaid', 'payroll.report.exported', 'payroll.payslip.downloaded', 'payroll.salaries.viewed',
   'finance.entry.submitted', 'finance.entry.correction_created', 'finance.entry.owner_notified', 'finance.payment.received', 'finance.payment.made',
   'finance.period.close_requested', 'finance.rate.created', 'finance.receipt.downloaded', 'finance.sheet.view_saved', 'finance.sheet.view_updated',
   'finance.sheet.view_deleted', 'finance.statement.matched', 'finance.statement.unmatched', 'finance.bank_account.details_changed', 'finance.settings.changed',
   'statements.marked_final', 'statements.snapshot_created', 'statements.snapshot_backfilled',
+  'statements.manual.finalized', // closes the statement; the last word would call it a change
+  'finance.entry.finalized', // the maker's own finalizing posts the entry
   'backup.run.requested', 'backup.restore_test.requested', 'backup.restore_test.recorded',
   'audit.integrity.failed', // succeeded: it is the record of a failed CHECK, shown as a change (the last word would make it a refusal)
   'backup.offsite.copied', 'backup.offsite.failed', 'backup.offsite.remove_failed', // a copy made, and two failed transfers (not refusals)
@@ -529,7 +561,7 @@ describe('classifyAudit: examples of the design', () => {
 
   it('lists the known actions of a category', () => {
     expect(knownActionsOfCategory('export')).toContain('audit.exported');
-    expect(knownActionsOfCategory('reopen').sort()).toEqual(['billing.invoice.reopened', 'finance.period.reopened', 'task.reopen']);
+    expect(knownActionsOfCategory('reopen').sort()).toEqual(['billing.invoice.reopened', 'finance.period.reopened', 'statements.manual.reopened', 'task.reopen']);
     expect(knownActionsOfCategory('unlock')).toEqual(['auth.account.unlocked']);
     expect(knownActionsOfCategory('permission_change')).toContain('org.level.changed');
     expect(AUDIT_CATEGORIES.flatMap((c) => knownActionsOfCategory(c)).sort()).toEqual([...KNOWN_ACTIONS.keys()].sort());

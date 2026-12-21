@@ -40,7 +40,7 @@ export function QuickAddPartyDialog({ kind, onCreated, onClose }: { kind: Party[
     try {
       const party = await create.mutateAsync({ kind, name: name.trim(), email: email.trim() || undefined, country: "Pakistan", currency });
       await qc.invalidateQueries({ queryKey: ["ledger", "parties"] }); // the lists show it before it is selected
-      toast.success(`${party.name} added`, { description: `It is selected now. Add more details later under Clients and vendors.` });
+      toast.success(`${party.name} added`, { description: `It is selected now.` });
       onCreated(party);
       onClose();
     } catch (err) {

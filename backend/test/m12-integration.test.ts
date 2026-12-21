@@ -208,7 +208,7 @@ describe('the five parts of Module 12 in one application', () => {
   });
 
   it('the static /settings routes of the other modules still answer with their own data, next to the generic ones', async () => {
-    for (const path of ['/settings/finance', '/settings/work-schedule', '/settings/office-networks', '/settings/leave-entitlements?year=2027', '/settings/tax-slabs', '/settings/score-weights', '/settings/task-sizes', '/settings/modules/notifications']) {
+    for (const path of ['/settings/finance', '/settings/work-schedule', '/settings/office-networks', '/settings/leave-entitlements?year=2027', '/settings/score-weights', '/settings/task-sizes', '/settings/modules/notifications']) {
       const res = await get(DIRECTOR, path).expect(200);
       expect(res.body, path).not.toHaveProperty('kind');
     }
@@ -230,7 +230,7 @@ describe('the five parts of Module 12 in one application', () => {
     const handlers = (t.app.get(JobRunner) as unknown as { handlers: Map<string, unknown> }).handlers;
     expect(handlers.size).toBe(jobs.length);
     const approvals = approvalSpy.mock.calls.map((c) => c[0].key);
-    expect([...approvals].sort()).toEqual(['attendance_corrections', 'journal', 'leave', 'month_close', 'payroll', 'performance', 'sales', 'tasks']);
+    expect([...approvals].sort()).toEqual(['attendance_corrections', 'journal', 'leave', 'month_close', 'performance', 'sales', 'tasks']);
   });
 
   it('no job key is shared by two job types (a shared key would re-arm the other job)', async () => {
@@ -317,7 +317,7 @@ describe('the real answers fit the contracts', () => {
   });
 
   it('GET /settings and GET /settings/:section for the Director, the Owner and the CTO, before and after a change, and the history', async () => {
-    const owned = ['task-sizes', 'score-weights', 'tax-slabs']; // answered by their own module's route, which has its own shape
+    const owned = ['task-sizes', 'score-weights']; // answered by their own module's route, which has its own shape
     const checkAll = async () => {
       for (const who of [DIRECTOR, OWNER, CTO]) {
         const index = (await get(who, '/settings').expect(200)).body as SettingsIndexItemView[];

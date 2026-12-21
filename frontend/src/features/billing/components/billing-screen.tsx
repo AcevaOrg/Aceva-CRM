@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Can, RequireAccess } from "@/components/shared/can";
 import { DeadlineChip } from "@/components/shared/chips";
 import { DataTable, type Column } from "@/components/shared/data-table";
+import { StatCard } from "@/components/shared/metrics";
 import { useExport, useStepUp } from "@/components/shared/dialogs";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { Mono, Money } from "@/components/shared/money";
@@ -47,8 +48,8 @@ export function BillingScreen() {
   return (
     <RequireAccess permission="billing.view" mode="404">
       <PageHeader
-        title="Billing"
-        description="Customer invoices, payments and reminders. Every invoice and payment is linked to the ledger."
+        title="Invoices"
+        description="Customer invoices: what has been paid and what is still receivable, with payments and reminders."
         seal="confidential"
         actions={
           <>
@@ -114,7 +115,30 @@ export function BillingScreen() {
   );
 }
 
-const FILTERS: ("all" | InvoiceStatus)[] = ["all", "draft", "sent", "part_paid", "overdue", "paid", "cancelled"];
+type InvoiceFilter = "all" | "receivable" | InvoiceStatus;
+const FILTERS: InvoiceFilter[] = ["all", "receivable", "paid", "draft", "sent", "part_paid", "overdue", "cancelled"];
+const RECEIVABLE: InvoiceStatus[] = ["sent", "part_paid", "overdue"];
+const matches = (i: Invoice, f: InvoiceFilter) => f === "all" || (f === "receivable" ? RECEIVABLE.includes(i.status) : i.status === f);
+const filterLabel = (f: InvoiceFilter) => (f === "all" ? "All" : f === "receivable" ? "Receivable" : INVOICE_STATUS[f].label);
+
+/** Totals in PKR (a USD invoice at its own rate). Drafts and cancelled invoices are not money owed. */
+function InvoiceTotals({ invoices }: { invoices: Invoice[] }) {
+  const sum = (list: Invoice[], of: (i: Invoice) => string) => list.reduce((s, i) => s + Number(of(i)) * Number(i.currency === "PKR" ? 1 : (i.exchangeRate ?? 0)), 0);
+  const issued = invoices.filter((i) => i.status !== "draft" && i.status !== "cancelled");
+  const open = invoices.filter((i) => RECEIVABLE.includes(i.status));
+  const overdue = open.filter((i) => i.status === "overdue");
+  const notDue = open.filter((i) => i.status !== "overdue");
+  const drafts = invoices.filter((i) => i.status === "draft");
+  const count = (n: number) => `${n} invoice${n === 1 ? "" : "s"}`;
+  return (
+    <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <StatCard label="Total invoiced" value={<Money value={sum(issued, (i) => i.total.amount)} />} accent="var(--zone-finance)" hint={`${count(issued.length)} issued · ${count(drafts.length)} in draft`} />
+      <StatCard label="Total paid" value={<Money value={sum(issued, (i) => i.paid.amount)} />} accent="var(--success)" hint={`${count(issued.filter((i) => i.status === "paid").length)} paid in full`} />
+      <StatCard label="Outstanding receivables" value={<Money value={sum(open, (i) => i.balance.amount)} />} accent="var(--warning)" hint={<>Of which overdue <Money value={sum(overdue, (i) => i.balance.amount)} /></>} />
+      <StatCard label="Pending, not yet due" value={<Money value={sum(notDue, (i) => i.balance.amount)} />} accent="var(--info)" hint={count(notDue.length)} />
+    </div>
+  );
+}
 
 function nextReminder(inv: Invoice) {
   if (!["sent", "part_paid", "overdue"].includes(inv.status)) return undefined;
@@ -125,10 +149,10 @@ function InvoicesTable() {
   const q = useInvoices();
   const customers = useCustomerList();
   const router = useRouter();
-  const [status, setStatus] = useUrlState<"all" | InvoiceStatus>("status", "all");
+  const [status, setStatus] = useUrlState<InvoiceFilter>("status", "all");
   const name = React.useCallback((id: string) => customers.data?.find((c) => c.id === id)?.name ?? "—", [customers.data]);
-  const rows = (q.data ?? []).filter((i) => status === "all" || i.status === status);
-  const counts = (s: "all" | InvoiceStatus) => (q.data ?? []).filter((i) => s === "all" || i.status === s).length;
+  const rows = (q.data ?? []).filter((i) => matches(i, status));
+  const counts = (s: InvoiceFilter) => (q.data ?? []).filter((i) => matches(i, s)).length;
 
   const columns: Column<Invoice>[] = [
     {
@@ -171,6 +195,8 @@ function InvoicesTable() {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
 
   return (
+    <>
+      {q.data && <InvoiceTotals invoices={q.data} />}
     <DataTable
       rows={rows}
       loading={q.isPending}
@@ -178,7 +204,7 @@ function InvoicesTable() {
       rowKey={(i) => i.id}
       onRowClick={(i) => router.push(`/billing/invoices/${i.id}`)}
       searchable
-      searchText={(i) => `${i.number} ${name(i.customerId)} ${i.source?.dealNumber ?? ""}`}
+      searchText={(i) => `${i.number} ${name(i.customerId)} ${i.source?.dealNumber ?? ""} ${i.description ?? ""} ${i.lines.map((l) => l.description).join(" ")}`}
       searchPlaceholder="Search invoice or customer"
       initialSort={{ key: "issued", dir: "desc" }}
       rowClassName={(i) => (i.status === "overdue" ? "bg-danger/[0.04]" : undefined)}
@@ -194,14 +220,15 @@ function InvoicesTable() {
                 status === s ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground",
               )}
             >
-              {s === "all" ? "All" : INVOICE_STATUS[s].label}
+              {filterLabel(s)}
               <span className="tabular text-[11px] text-muted-foreground">{counts(s)}</span>
             </button>
           ))}
         </div>
       }
-      empty={<EmptyState compact icon={<Receipt />} title={status === "all" ? "No invoices yet" : `No ${INVOICE_STATUS[status as InvoiceStatus].label.toLowerCase()} invoices`} />}
+      empty={<EmptyState compact icon={<Receipt />} title={status === "all" ? "No invoices yet" : `No ${filterLabel(status).toLowerCase()} invoices`} />}
     />
+    </>
   );
 }
 

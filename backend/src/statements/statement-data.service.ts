@@ -617,14 +617,15 @@ export class StatementDataService {
   async receivables(db: StatementDb, asOf: string): Promise<AgingSummary> {
     assertDay(asOf, 'asOf');
     const invoices = await db.invoice.findMany({
-      where: { cancelledAt: null, issueDate: { lte: dbDate(asOf) }, journalEntryId: { not: null } },
+      where: { cancelledAt: null, status: 'issued', issueDate: { lte: dbDate(asOf) } },
       include: { party: { select: { name: true } } },
       orderBy: { issueDate: 'asc' },
     });
-    const entryIds = invoices.map((i) => i.journalEntryId!);
+    const entryIds = invoices.map((i) => i.journalEntryId).filter((x): x is string => !!x);
     const postedRows = entryIds.length ? await db.journalEntry.findMany({ where: { id: { in: entryIds }, status: 'posted' }, select: { id: true } }) : [];
     const posted = new Set(postedRows.map((r) => r.id));
-    const live = invoices.filter((i) => posted.has(i.journalEntryId!));
+    // An invoice with no ledger entry of its own (the manual workflow) is owed from the day it is issued.
+    const live = invoices.filter((i) => !i.journalEntryId || posted.has(i.journalEntryId));
     const paid = await this.ledger.allocationTotals('invoice', live.map((i) => i.id), db, asOf);
     const open: OpenInvoice[] = live.map((inv) => {
       const left = dec(inv.total).minus(paid.get(inv.id)?.paid ?? ZERO);

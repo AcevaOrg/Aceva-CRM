@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import {
   billingCustomerSchema,
@@ -11,6 +12,7 @@ import {
   entityNotesSchema,
   issueInvoiceSchema,
   recordInvoicePaymentSchema,
+  removePaymentSchema,
   renewalDecisionSchema,
   resolveDealHandoverSchema,
   stopRecurringSchema,
@@ -24,6 +26,7 @@ import {
 import type { Actor } from '../access/access.types';
 import { ClientInfo, CurrentActor, CurrentSessionId, FinanceScreen, RequirePermission, type RequestInfo } from '../access/decorators';
 import { createZodDto } from '../common/zod-validation.pipe';
+import { MAX_RECEIPT_BYTES, type UploadedFileData } from '../finance/finance-documents.service';
 import { BillingService } from './billing.service';
 import { SubscriptionsService } from './subscriptions.service';
 
@@ -34,6 +37,7 @@ class InternalNotesDto extends createZodDto(entityNotesSchema) {}
 class IssueInvoiceDto extends createZodDto(issueInvoiceSchema) {}
 class CancelInvoiceDto extends createZodDto(cancelInvoiceSchema) {}
 class RecordPaymentDto extends createZodDto(recordInvoicePaymentSchema) {}
+class RemovePaymentDto extends createZodDto(removePaymentSchema) {}
 class CustomerDto extends createZodDto(billingCustomerSchema) {}
 class UpdateCustomerDto extends createZodDto(updateBillingCustomerSchema) {}
 class StopRecurringDto extends createZodDto(stopRecurringSchema) {}
@@ -103,7 +107,7 @@ export class BillingController {
 
   @Patch('invoices/:id')
   @RequirePermission(VIEW, MANAGE)
-  @ApiOperation({ summary: 'Edit a draft' })
+  @ApiOperation({ summary: 'Edit a draft, or an issued invoice that has no ledger entry and no payments' })
   update(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: UpdateInvoiceDto, @ClientInfo() client: RequestInfo) {
     return this.billing.updateInvoice(actor, id, body, client);
   }
@@ -118,7 +122,7 @@ export class BillingController {
   @Post('invoices/:id/issue')
   @HttpCode(200)
   @RequirePermission(VIEW, MANAGE)
-  @ApiOperation({ summary: 'Issue a draft: Module 9 numbers it and submits its entry (Dr receivable / Cr income) for approval; reminders are scheduled' })
+  @ApiOperation({ summary: 'Issue a draft: it gets its number and reminders are scheduled. The books change only by a journal entry linked to it.' })
   issue(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: IssueInvoiceDto, @ClientInfo() client: RequestInfo) {
     return this.billing.issueInvoice(actor, id, body, client);
   }
@@ -134,7 +138,7 @@ export class BillingController {
   @Post('invoices/:id/cancel')
   @HttpCode(200)
   @RequirePermission(VIEW, MANAGE)
-  @ApiOperation({ summary: 'Cancel: a draft simply; a posted invoice by a reversing entry that waits for approval ("confirm again")' })
+  @ApiOperation({ summary: 'Cancel an invoice that has no payments ("confirm again" once issued). One with its own ledger entry is taken back by a reversing entry.' })
   cancel(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: CancelInvoiceDto, @CurrentSessionId() sessionId: string | null, @ClientInfo() client: RequestInfo) {
     return this.billing.cancelInvoice(actor, id, body.reason, sessionId, client);
   }
@@ -149,9 +153,59 @@ export class BillingController {
 
   @Post('invoices/:id/payments')
   @RequirePermission(VIEW, MANAGE, 'finance.entry_create')
-  @ApiOperation({ summary: 'Record a payment for the invoice (a Module 9 payment; its entry waits for approval). Never a card number.' })
+  @ApiOperation({ summary: 'Record a payment for the invoice (it counts at once; the books change only by journal entry). Never a card number.' })
   pay(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: RecordPaymentDto, @ClientInfo() client: RequestInfo) {
     return this.billing.recordPayment(actor, id, body, client);
+  }
+
+  @Post('invoices/:id/payments/:paymentId/remove')
+  @HttpCode(200)
+  @RequirePermission(VIEW, MANAGE, 'finance.entry_create')
+  @ApiOperation({ summary: 'Mark unpaid: take back a payment recorded by mistake (kept, with the reason)' })
+  removePayment(
+    @CurrentActor() actor: Actor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('paymentId', new ParseUUIDPipe()) paymentId: string,
+    @Body() body: RemovePaymentDto,
+    @ClientInfo() client: RequestInfo,
+  ) {
+    return this.billing.removePayment(actor, id, paymentId, body.reason, client);
+  }
+
+  @Post('invoices/:id/attachments')
+  @RequirePermission(VIEW, MANAGE)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_RECEIPT_BYTES + 1, files: 1 } }))
+  @ApiOperation({ summary: 'Attach a file to the invoice (PDF, PNG, JPEG, Excel or ZIP, 10 MB). Stored privately; never sent to the customer.' })
+  attach(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @UploadedFile() file: UploadedFileData | undefined, @ClientInfo() client: RequestInfo) {
+    return this.billing.addAttachment(actor, id, file, client);
+  }
+
+  @Get('invoices/:id/attachments/:attachmentId')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Download an attachment of the invoice (logged)' })
+  async attachment(
+    @CurrentActor() actor: Actor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
+    @ClientInfo() client: RequestInfo,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.billing.downloadAttachment(actor, id, attachmentId, client);
+    res.set({ 'Content-Type': file.mimeType, 'Content-Disposition': `attachment; filename="${encodeURIComponent(file.fileName)}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
+    return new StreamableFile(file.buffer);
+  }
+
+  @Delete('invoices/:id/attachments/:attachmentId')
+  @RequirePermission(VIEW, MANAGE)
+  @ApiOperation({ summary: 'Remove an attachment from the invoice (the file is kept)' })
+  removeAttachment(
+    @CurrentActor() actor: Actor,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
+    @ClientInfo() client: RequestInfo,
+  ) {
+    return this.billing.removeAttachment(actor, id, attachmentId, client);
   }
 
   @Get('invoices/:id/document')
@@ -267,6 +321,20 @@ export class SubscriptionsController {
   @RequirePermission(SUB_VIEW, SUB_MANAGE)
   update(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: UpdateSubscriptionDto, @ClientInfo() client: RequestInfo) {
     return this.subs.update(actor, id, body, client);
+  }
+
+  @Delete(':id')
+  @RequirePermission(SUB_VIEW, SUB_MANAGE)
+  @ApiOperation({ summary: 'Delete a subscription from the list (the row and its history are kept)' })
+  remove(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @ClientInfo() client: RequestInfo) {
+    return this.subs.remove(actor, id, client);
+  }
+
+  @Delete(':id/costs/:month')
+  @RequirePermission(SUB_VIEW, SUB_COST)
+  @ApiOperation({ summary: 'Remove the cost of a month (logged with the old amount)' })
+  removeCost(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Param() p: CostMonthDto, @ClientInfo() client: RequestInfo) {
+    return this.subs.removeCost(actor, id, p.month, client);
   }
 
   @Post(':id/renewal-decision')

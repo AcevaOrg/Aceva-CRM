@@ -1,5 +1,5 @@
-/** Rules behind the live Settings forms (task sizes, tax slabs, finance year). No React, so they are unit tested. */
-import { createTaxSlabSetSchema, type SizeRuleView, type TaxSlabView } from "@aceva/contracts";
+/** Rules behind the live Settings forms (task sizes, finance year). No React, so they are unit tested. */
+import type { SizeRuleView } from "@aceva/contracts";
 
 /* ---------------- Task sizes ---------------- */
 
@@ -76,45 +76,6 @@ export function planSizeUpdates(saved: SizeRuleView[], next: SizeRuleView[]): Si
     if (Object.keys(rest).length) apply(r.size, rest);
   }
   return steps;
-}
-
-/* ---------------- Tax slabs ---------------- */
-
-/** One row of the editor. Where a slab starts is not typed: it is where the one before it ends. */
-export interface SlabRow {
-  to: number | null;
-  fixed: number;
-  ratePercent: number;
-}
-
-export const emptySlabRows = (): SlabRow[] => [{ to: null, fixed: 0, ratePercent: 0 }];
-
-export const slabRows = (slabs: TaxSlabView[]): SlabRow[] =>
-  slabs.map((s) => ({ to: s.to === null ? null : Number(s.to), fixed: Number(s.fixed), ratePercent: Math.round(Number(s.rate) * 10_000) / 100 }));
-
-export const slabFrom = (rows: SlabRow[], index: number): number => (index === 0 ? 0 : (rows[index - 1].to ?? 0));
-
-export function slabRequest(rows: SlabRow[], label: string, effectiveFrom: string) {
-  return {
-    label: label.trim(),
-    effectiveFrom,
-    slabs: rows.map((r, i) => ({ from: slabFrom(rows, i).toFixed(2), to: r.to === null ? null : r.to.toFixed(2), fixed: r.fixed.toFixed(2), rate: (r.ratePercent / 100).toFixed(4) })),
-  };
-}
-
-/** The first thing wrong, or null when the server will take it. */
-export function slabProblem(rows: SlabRow[], label: string, effectiveFrom: string): string | null {
-  const negative = rows.findIndex((r) => r.fixed < 0 || (r.to !== null && r.to < 0));
-  if (negative >= 0) return `Slab ${negative + 1}: an amount cannot be negative.`;
-  const rate = rows.findIndex((r) => !(r.ratePercent >= 0 && r.ratePercent <= 100));
-  if (rate >= 0) return `Slab ${rate + 1}: the rate is from 0% to 100%.`;
-  const parsed = createTaxSlabSetSchema.safeParse(slabRequest(rows, label, effectiveFrom));
-  if (parsed.success) return null;
-  const issue = parsed.error.issues[0];
-  if (issue.path[0] === "label") return "Give these slabs a name of at least 3 characters, for example Tax year 2026-27.";
-  if (issue.path[0] === "effectiveFrom") return "Choose the date the slabs apply from.";
-  const row = typeof issue.path[1] === "number" ? `Slab ${issue.path[1] + 1}: ` : "";
-  return `${row}${issue.message}.`;
 }
 
 /* ---------------- Finance year ---------------- */

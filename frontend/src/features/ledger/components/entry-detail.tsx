@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  ArrowUpRight, Check, CircleAlert, FilePen, History, Send, Undo2, X,
+  ArrowUpRight, Check, CircleAlert, FilePen, History, Send, Trash2, Undo2, X,
 } from "lucide-react";
 import { PageHeader, SectionTitle } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,11 @@ import { Money, Mono } from "@/components/shared/money";
 import { DetailList } from "@/components/shared/pickers";
 import { ErrorState, ListSkeleton } from "@/components/shared/states";
 import { FileCard, Timeline, type TimelineItem } from "@/components/shared/timeline";
+import { financeApi, FINANCE_LIVE } from "@/features/finance/api";
+import { EntryLinks } from "@/features/finance/components/entry-links";
+import { ACCOUNT_TYPE_LABEL } from "@/features/finance/components/finance-bits";
+import { useEntryView, useFinanceAction, useFinanceDelete } from "@/features/finance/hooks";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useLookup } from "@/hooks/use-directory";
 import { useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatDateTime } from "@/lib/dates";
@@ -34,6 +39,7 @@ const EVENT: Record<EntryEvent["action"], { label: string; color: string }> = {
   submitted: { label: "Submitted for approval", color: "var(--info)" },
   approved: { label: "Approved", color: "var(--success)" },
   rejected: { label: "Sent back", color: "var(--danger)" },
+  finalized: { label: "Finalized", color: "var(--success)" },
   posted: { label: "Posted to the ledger", color: "var(--success)" },
   reversed: { label: "Reversed", color: "var(--warning)" },
   ceo_notified: { label: "CEO / Founder / Owner notified (view only)", color: "var(--warning)" },
@@ -63,6 +69,11 @@ function EntryDetail({ id }: { id: string }) {
   const reverse = useReverseEntry();
   const stepUp = useStepUp();
   const askReason = useReason();
+  // Live only: the record links, who finalized it and whether its maker may finalize it alone.
+  const view = useEntryView(FINANCE_LIVE ? id : undefined).data;
+  const finalize = useFinanceAction(financeApi.finalize);
+  const removeDraft = useFinanceDelete(financeApi.removeDraft);
+  const [deleting, setDeleting] = React.useState(false);
 
   if (q.isPending) return <ListSkeleton rows={8} className="mt-6" />;
   if (q.isError) return (q.error as { status?: number }).status === 404 ? <NotFoundBlock /> : <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -79,6 +90,8 @@ function EntryDetail({ id }: { id: string }) {
   const party = (pid?: string) => parties.data?.find((p) => p.id === pid)?.name;
   const t = lineTotals(e.lines);
   const usd = e.currency === "USD";
+  // The column is left out when no line names one, so that Debit, Credit and Type stay in view.
+  const hasParty = e.lines.some((l) => !!l.partyId);
   const baseDr = e.lines.reduce((s, l) => s + lineBase(l, e).dr, 0);
   const baseCr = e.lines.reduce((s, l) => s + lineBase(l, e).cr, 0);
   const reversalOf = all.data?.find((x) => x.id === e.reversalOf);
@@ -120,10 +133,25 @@ function EntryDetail({ id }: { id: string }) {
   };
   const doSubmit = async () => {
     try {
+      if (FINANCE_LIVE) {
+        const done = await finalize.mutateAsync(e.id);
+        if (done.status === "posted") toast.success(`${e.number} finalized`, { description: "It is in the books." });
+        else toast.success(`${e.number} sent for approval`, { description: "The Director approves this one before it is in the books." });
+        return;
+      }
       await submit.mutateAsync(e.id);
       toast.success(`${e.number} sent for approval`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't submit.");
+    }
+  };
+  const doDelete = async () => {
+    try {
+      await removeDraft.mutateAsync(e.id);
+      toast.success(`Draft ${e.number} deleted`);
+      router.push("/finance/ledger");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't delete the draft.");
     }
   };
 
@@ -144,13 +172,13 @@ function EntryDetail({ id }: { id: string }) {
     <>
       <PageHeader
         title={<span className="flex flex-wrap items-baseline gap-3"><Mono>{e.number}</Mono><span className="text-muted-foreground font-normal">·</span><span>{e.description}</span></span>}
-        back={{ href: "/finance/ledger", label: "Ledger" }}
+        back={{ href: "/finance/ledger", label: "General ledger" }}
         seal="highly"
         meta={
           <>
             <EntryStatusBadge status={e.status} rejected={e.rejected} />
             <SourceBadge source={e.source} />
-            {e.status !== "posted" && e.status !== "reversed" && !e.rejected && (
+            {e.status !== "posted" && e.status !== "reversed" && !e.rejected && !(e.status === "draft" && view?.finalizesAlone) && (
               <ApprovalChip ceoNotified={e.ceoNotified} blocked={e.blocked} serverLabel={e.requiredApproverLabel} serverLevel={e.requiredLevel} />
             )}
           </>
@@ -164,8 +192,13 @@ function EntryDetail({ id }: { id: string }) {
                     <FilePen /> Continue editing
                   </Link>
                 </Button>
-                <Button onClick={doSubmit} loading={submit.isPending}>
-                  <Send /> Submit for approval
+                {FINANCE_LIVE && isMaker && (
+                  <Button variant="ghost" onClick={() => setDeleting(true)}>
+                    <Trash2 /> Delete draft
+                  </Button>
+                )}
+                <Button onClick={doSubmit} loading={submit.isPending || finalize.isPending}>
+                  <Send /> {FINANCE_LIVE ? "Finalize" : "Submit for approval"}
                 </Button>
               </>
             )}
@@ -238,10 +271,11 @@ function EntryDetail({ id }: { id: string }) {
                 <tr>
                   <TH>Account</TH>
                   <TH>Description</TH>
-                  <TH>Client or vendor</TH>
+                  {hasParty && <TH>Client or vendor</TH>}
                   <TH className="text-right">Debit</TH>
                   <TH className="text-right">Credit</TH>
                   {usd && <TH className="text-right">PKR</TH>}
+                  <TH>Type</TH>
                 </tr>
               </THead>
               <TBody>
@@ -260,7 +294,7 @@ function EntryDetail({ id }: { id: string }) {
                         {l.description ?? "—"}
                         {l.empId && <EmpChip empId={l.empId} size="sm" className="mt-1 block" />}
                       </TD>
-                      <TD className="text-muted-foreground">{party(l.partyId) ?? "—"}</TD>
+                      {hasParty && <TD className="text-muted-foreground">{party(l.partyId) ?? "—"}</TD>}
                       <TD className="text-right">{num(l.debit) > 0 ? <Money value={{ amount: l.debit, currency: e.currency }} exact /> : ""}</TD>
                       <TD className="text-right">{num(l.credit) > 0 ? <Money value={{ amount: l.credit, currency: e.currency }} exact /> : ""}</TD>
                       {usd && (
@@ -268,14 +302,16 @@ function EntryDetail({ id }: { id: string }) {
                           {b.dr ? `Dr ${formatMoney(b.dr, { exact: true })}` : `Cr ${formatMoney(b.cr, { exact: true })}`}
                         </TD>
                       )}
+                      <TD className="text-[12.5px] text-muted-foreground">{l.accountType ? ACCOUNT_TYPE_LABEL[l.accountType] : a ? ACCOUNT_TYPE_LABEL[a.group] : ""}</TD>
                     </TR>
                   );
                 })}
                 <tr className="bg-muted/50 font-semibold">
-                  <TD colSpan={3}>Total {Math.abs(t.diff) < 0.005 ? <span className="ml-2 text-[12px] font-medium text-success">Balanced</span> : <span className="ml-2 text-[12px] text-danger">Not balanced</span>}</TD>
+                  <TD colSpan={hasParty ? 3 : 2}>Total {Math.abs(t.diff) < 0.005 ? <span className="ml-2 text-[12px] font-medium text-success">Balanced</span> : <span className="ml-2 text-[12px] text-danger">Not balanced</span>}</TD>
                   <TD className="text-right"><Money value={{ amount: t.debit.toFixed(2), currency: e.currency }} exact /></TD>
                   <TD className="text-right"><Money value={{ amount: t.credit.toFixed(2), currency: e.currency }} exact /></TD>
                   {usd && <TD className="text-right text-[12px]">{formatMoney(baseDr, { exact: true })} / {formatMoney(baseCr, { exact: true })}</TD>}
+                  <TD />
                 </tr>
               </TBody>
             </Table>
@@ -286,7 +322,7 @@ function EntryDetail({ id }: { id: string }) {
               title="Approval"
               description={
                 live
-                  ? "Approved at the level its amount needs (limits in Settings); one level up when the approver made it. The person who enters an entry can never approve it (maker-checker)."
+                  ? "An ordinary entry is finalized by the person who prepared it. A large one (limit in Settings), share capital, a loan, or undoing an entry the Director approved goes to the Director."
                   : "Prepared by Finance, approved by the Director. The person who enters an entry can never approve it (maker-checker)."
               }
             />
@@ -306,7 +342,7 @@ function EntryDetail({ id }: { id: string }) {
               {!live && e.ceoNotified && e.status !== "draft" && (
                 <ViewOnlyNote>Above PKR 500,000, or a capital or loan entry: the CEO / Founder / Owner is notified and can view it. The Director approves.</ViewOnlyNote>
               )}
-              {e.status === "draft" && !canPrepare && <ViewOnlyNote>View only. The finance person prepares and submits entries; the Director approves them.</ViewOnlyNote>}
+              {e.status === "draft" && !canPrepare && <ViewOnlyNote>View only. The finance person prepares and finalizes entries; large ones go to the Director.</ViewOnlyNote>}
             </div>
           </section>
         </div>
@@ -339,6 +375,7 @@ function EntryDetail({ id }: { id: string }) {
               </CardContent>
             </Card>
           )}
+          {view && <EntryLinks entryId={e.id} links={view.links ?? []} canEdit={canPrepare && !e.rejected} />}
           {e.attachments.length > 0 && (
             <Card>
               <CardHeader>
@@ -364,6 +401,26 @@ function EntryDetail({ id }: { id: string }) {
           </Card>
         </aside>
       </div>
+      {deleting && (
+        <Dialog open onOpenChange={(o) => !o && setDeleting(false)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>Delete this draft?</DialogTitle>
+              <DialogDescription>
+                {e.number} · {e.description}. It has never been in the books. The deletion is in the audit log.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setDeleting(false)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" loading={removeDraft.isPending} onClick={doDelete}>
+                Delete draft
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }

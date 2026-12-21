@@ -29,8 +29,11 @@ import { OutboxService } from '../events/outbox.service';
 import { badRequest, conflict, notFound } from '../finance/finance-errors';
 import { csvCell } from '../finance/finance-export.service';
 import type { DailyFailure } from './billing-failures';
-import { FinanceDocumentsService } from '../finance/finance-documents.service';
+import { FinanceDocumentsService, type UploadedFileData } from '../finance/finance-documents.service';
 import { shownStatus } from '../finance/finance-views';
+import { ALREADY_PAID, PAYMENT_WAITS, stopInvoiceFollowUps } from '../finance/invoice-paid';
+import { JournalService } from '../finance/journal.service';
+import { LedgerLinksService } from '../finance/ledger-links.service';
 import { InvoiceLifecycleService, type InvoiceLineInput } from '../finance/invoice-lifecycle.service';
 import { entryStandings, LedgerQueryService } from '../finance/ledger-query.service';
 import { MasterDataService } from '../finance/master-data.service';
@@ -46,11 +49,14 @@ type Db = Tx | PrismaService;
 export const BILLING_SETTINGS = 'billing';
 /** At most this many recurring periods are created for one rule in one run (a server that was down catches up slowly). */
 const MAX_PERIODS_PER_RUN = 12;
-/** Why a reminder was skipped for a payment: these come back if the receipt is later reversed (reopenAfterReversal). */
-export const ALREADY_PAID = 'Already paid';
-export const PAYMENT_WAITS = 'A payment is recorded and waits for approval';
+export { ALREADY_PAID, PAYMENT_WAITS };
 
-const invoiceInclude = { party: { select: { name: true } }, lines: { orderBy: { lineNo: 'asc' } }, recurringRule: { select: { period: true } } } as const satisfies Prisma.InvoiceInclude;
+const invoiceInclude = {
+  party: { select: { name: true } },
+  lines: { orderBy: { lineNo: 'asc' } },
+  recurringRule: { select: { period: true } },
+  attachments: { where: { archivedAt: null }, orderBy: { createdAt: 'asc' } },
+} as const satisfies Prisma.InvoiceInclude;
 type InvoiceRow = Prisma.InvoiceGetPayload<{ include: typeof invoiceInclude }>;
 
 export interface WonDealPayload {
@@ -84,6 +90,8 @@ export class BillingService {
     private readonly audit: AuditService,
     private readonly stepUp: StepUpService,
     private readonly clock: Clock,
+    private readonly journal: JournalService,
+    private readonly links: LedgerLinksService,
   ) {}
 
   today(): string {
@@ -111,6 +119,8 @@ export class BillingService {
 
   /** Lines with their income account: the one given, or the default income account of the billing settings. */
   private async resolveLines(db: Db, lines: Array<{ description: string; quantity: string; unitPrice: string; accountId?: string }>, s: BillingSettings): Promise<InvoiceLineInput[]> {
+    // In the manual workflow an invoice needs no account: the finance person chooses accounts in the journal entry.
+    const manual = this.journal.manualWorkflow();
     let fallback: string | null = null;
     const out: InvoiceLineInput[] = [];
     for (const l of lines) {
@@ -119,12 +129,12 @@ export class BillingService {
         if (!fallback) {
           const code = s.defaultIncomeAccountCode;
           const a = code ? await db.ledgerAccount.findUnique({ where: { code }, select: { id: true, archivedAt: true } }) : null;
-          if (!a || a.archivedAt) throw conflict('income_account_missing', 'Choose the income account of each line, or set the default income account in the billing settings.');
-          fallback = a.id;
+          if ((!a || a.archivedAt) && !manual) throw conflict('income_account_missing', 'Choose the income account of each line, or set the default income account in the billing settings.');
+          fallback = a && !a.archivedAt ? a.id : null;
         }
-        accountId = fallback;
+        accountId = fallback ?? undefined;
       }
-      out.push({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, accountId });
+      out.push({ description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, accountId: accountId ?? null });
     }
     return out;
   }
@@ -146,11 +156,13 @@ export class BillingService {
 
   async views(rows: InvoiceRow[], db: Db = this.prisma): Promise<BillingInvoiceView[]> {
     const today = this.today();
-    const [alloc, entries, emp, accounts] = await Promise.all([
+    const [alloc, entries, emp, accounts, lastPaid, refs] = await Promise.all([
       this.ledger.allocationTotals('invoice', rows.map((r) => r.id), db),
       this.entryInfo(db, rows.flatMap((r) => [r.journalEntryId, r.cancelEntryId])),
       this.empIds(rows.flatMap((r) => [r.assignedToId, r.createdBy, r.issuedBy, r.sourceDealOwnerId])),
-      db.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => r.lines.map((l) => l.accountId)))] } }, select: { id: true, code: true } }),
+      db.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => r.lines.map((l) => l.accountId)).filter((x): x is string => !!x))] } }, select: { id: true, code: true } }),
+      this.ledger.lastPayments('invoice', rows.map((r) => r.id), db),
+      this.links.refsFor('invoice', rows.map((r) => r.id), db),
     ]);
     const code = new Map(accounts.map((a) => [a.id, a.code]));
     return rows.map((r) => {
@@ -197,7 +209,15 @@ export class BillingService {
         projectId: r.projectId,
         notes: r.notes,
         internalNotes: r.internalNotes,
-        lines: r.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, quantity: dec(l.quantity).toFixed(2), unitPrice: money(l.unitPrice), amount: money(l.amount), accountId: l.accountId, accountCode: code.get(l.accountId) ?? '' })),
+        lines: r.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, quantity: dec(l.quantity).toFixed(2), unitPrice: money(l.unitPrice), amount: money(l.amount), accountId: l.accountId, accountCode: l.accountId ? (code.get(l.accountId) ?? '') : '' })),
+        description: r.description,
+        attachments: r.attachments.map((f) => ({ id: f.id, fileName: f.originalFilename, mimeType: f.mimeType, sizeBytes: f.sizeBytes, uploadedAt: f.createdAt.toISOString() })),
+        ledgerEntries: [
+          ...(r.journalEntryId && e && !(refs.get(r.id) ?? []).some((x) => x.entryId === r.journalEntryId) ? [{ entryId: r.journalEntryId, number: e.number, status: e.status }] : []),
+          ...(refs.get(r.id) ?? []),
+        ],
+        paidOn: lastPaid.get(r.id)?.paidOn ?? null,
+        paymentMethod: lastPaid.get(r.id)?.method ?? null,
       };
     });
   }
@@ -307,7 +327,8 @@ export class BillingService {
           );
           // The private note (for our team only) is saved beside the draft; the draft code itself never sees it.
           const internalNotes = dto.internalNotes?.trim() || null;
-          if (internalNotes) await tx.invoice.update({ where: { id: draft.id }, data: { internalNotes } });
+          const description = dto.description?.trim() || null;
+          if (internalNotes || description) await tx.invoice.update({ where: { id: draft.id }, data: { internalNotes, description } });
           return draft.id;
         }),
       );
@@ -323,9 +344,9 @@ export class BillingService {
     await withDbRules(() =>
       this.prisma.$transaction(async (tx) => {
         const s = await this.settingsValue(tx);
-        const current = await tx.invoice.findUnique({ where: { id }, select: { reminderOffsets: true } });
+        const current = await tx.invoice.findUnique({ where: { id }, select: { reminderOffsets: true, status: true } });
         if (!current) throw notFound('Invoice');
-        await this.lifecycle.updateDraftTx(
+        await this.lifecycle.updateTx(
           tx,
           actor.id,
           id,
@@ -345,6 +366,13 @@ export class BillingService {
         );
         // Not given = the private note stays; blank = it is cleared (the draft edit above replaces the customer note).
         if (dto.internalNotes !== undefined) await tx.invoice.update({ where: { id }, data: { internalNotes: dto.internalNotes.trim() || null } });
+        if (dto.description !== undefined) await tx.invoice.update({ where: { id }, data: { description: dto.description.trim() || null } });
+        // An issued invoice that was changed: its reminders follow the new due date.
+        if (current.status === 'issued') {
+          const inv = await tx.invoice.findUniqueOrThrow({ where: { id } });
+          await tx.invoiceReminder.deleteMany({ where: { invoiceId: id, status: { in: ['scheduled', 'skipped'] }, customerEmailId: null } });
+          await this.scheduleReminders(tx, id, dayOf(inv.dueDate), inv.reminderOffsets, dayOf(inv.issueDate));
+        }
       }),
     );
     return this.invoiceDetail(id);
@@ -382,9 +410,20 @@ export class BillingService {
         if (!inv.assignedToId) await tx.invoice.update({ where: { id }, data: { assignedToId: actor.id } });
         await this.scheduleReminders(tx, id, issued.dueDate, inv.reminderOffsets, issued.issueDate);
         await this.outbox.emit({ type: 'billing.invoice.issued', actor: actor.empId, payload: { invoiceNumber: issued.number, dueDate: issued.dueDate, sourceDealNumber: inv.sourceDealNumber } }, tx);
+        // No approval will follow an invoice without its own entry, so its email is queued now.
+        if (!issued.entryNumber) await this.queueOnIssue(tx, id, actor.id);
       }),
     );
     return this.invoiceDetail(id);
+  }
+
+  private async queueOnIssue(tx: Tx, invoiceId: string, actorId: string): Promise<void> {
+    const s = await this.settingsValue(tx);
+    if (!s.customerEmails.enabled || !s.customerEmails.fromAddress) return;
+    const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { party: { select: { email: true } } } });
+    if (!inv.party.email) return;
+    if (!(await this.queueInvoiceEmail(tx, inv.id, inv.party.email, actorId))) return;
+    await this.audit.record({ actorId, action: 'billing.invoice.email_queued', targetType: 'invoice', targetId: inv.number, details: { trigger: 'issued' } }, tx);
   }
 
   /** One reminder row per reminder day and audience. A day already past when the invoice is issued is recorded as skipped. */
@@ -435,7 +474,7 @@ export class BillingService {
       if (!inv) throw notFound('Invoice');
       if (inv.status !== 'issued') throw conflict('invalid_transition', 'Only an issued invoice can be emailed');
       const entry = inv.journalEntryId ? await tx.journalEntry.findUnique({ where: { id: inv.journalEntryId }, select: { status: true } }) : null;
-      if (entry?.status !== 'posted') throw conflict('entry_not_approved', 'The invoice is emailed to the client only after its ledger entry is approved.');
+      if (inv.journalEntryId && entry?.status !== 'posted') throw conflict('entry_not_approved', 'The invoice is emailed to the client only after its ledger entry is approved.');
       const s = await this.settingsValue(tx);
       if (!s.customerEmails.enabled || !s.customerEmails.fromAddress) throw conflict('customer_emails_off', 'Customer emails are switched off in the billing settings. Print the invoice and send it yourself, or ask the Director to set up the sending address.');
       if (!inv.party.email) throw conflict('no_client_email', 'The client has no email address');
@@ -462,8 +501,36 @@ export class BillingService {
 
   /** The reminders and emails still waiting for an invoice are not sent (paid or cancelled). */
   async stopFollowUps(tx: Tx, invoiceId: string, reason: string): Promise<void> {
-    await tx.invoiceReminder.updateMany({ where: { invoiceId, status: 'scheduled' }, data: { status: 'skipped', reason } });
-    await tx.billingCustomerEmail.updateMany({ where: { invoiceId, status: 'pending' }, data: { status: 'skipped', note: reason } });
+    await stopInvoiceFollowUps(tx, invoiceId, reason);
+  }
+
+  /** "Mark unpaid": takes back a payment of this invoice that was recorded by mistake. */
+  async removePayment(actor: Actor, id: string, paymentId: string, reason: string, client: RequestInfo): Promise<BillingInvoiceDetailView> {
+    const mine = await this.prisma.paymentAllocation.findFirst({ where: { invoiceId: id, paymentId }, select: { id: true } });
+    if (!mine) throw notFound('Payment');
+    await this.docs.removePayment(actor, paymentId, reason, client);
+    return this.invoiceDetail(id);
+  }
+
+  async addAttachment(actor: Actor, id: string, file: UploadedFileData | undefined, client: RequestInfo): Promise<BillingInvoiceDetailView> {
+    await this.docs.uploadReceipt(actor, { invoiceId: id }, file, client);
+    return this.invoiceDetail(id);
+  }
+
+  private async ownAttachment(id: string, attachmentId: string): Promise<void> {
+    const found = await this.prisma.receipt.findFirst({ where: { id: attachmentId, invoiceId: id, archivedAt: null }, select: { id: true } });
+    if (!found) throw notFound('Attachment');
+  }
+
+  async downloadAttachment(actor: Actor, id: string, attachmentId: string, client: RequestInfo): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
+    await this.ownAttachment(id, attachmentId);
+    return this.docs.downloadReceipt(actor, attachmentId, client);
+  }
+
+  async removeAttachment(actor: Actor, id: string, attachmentId: string, client: RequestInfo): Promise<BillingInvoiceDetailView> {
+    await this.ownAttachment(id, attachmentId);
+    await this.docs.removeReceipt(actor, attachmentId, client);
+    return this.invoiceDetail(id);
   }
 
   /**
@@ -472,6 +539,7 @@ export class BillingService {
    * day passed stay skipped; one whose client email was already queued is left as it is).
    */
   async reopenAfterReversal(tx: Tx, invoice: { id: string; number: string }, reversalNumber: string): Promise<void> {
+    // (A payment with no ledger entry is taken back through reopenInvoice instead.)
     const { count: wasPaid } = await tx.invoice.updateMany({ where: { id: invoice.id, paidEventAt: { not: null } }, data: { paidEventAt: null } });
     const { count: restored } = await tx.invoiceReminder.updateMany({
       where: { invoiceId: invoice.id, status: 'skipped', reason: { in: [ALREADY_PAID, PAYMENT_WAITS] }, customerEmailId: null, scheduledFor: { gte: dbDate(this.today()) } },
@@ -541,13 +609,13 @@ export class BillingService {
 
   async paymentViews(where: { invoiceId?: string; partyId?: string } = {}): Promise<BillingPaymentView[]> {
     const rows = await this.prisma.paymentAllocation.findMany({
-      where: { invoiceId: where.invoiceId ?? { not: null }, ...(where.partyId ? { payment: { partyId: where.partyId } } : {}) },
+      where: { invoiceId: where.invoiceId ?? { not: null }, payment: { removedAt: null, ...(where.partyId ? { partyId: where.partyId } : {}) } },
       include: { invoice: { select: { number: true } }, payment: true },
       orderBy: [{ payment: { paymentDate: 'desc' } }, { createdAt: 'desc' }],
     });
     const [entries, banks, emp] = await Promise.all([
       this.entryInfo(this.prisma, rows.map((r) => r.payment.journalEntryId)),
-      this.prisma.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.payment.bankAccountId))] } }, select: { id: true, name: true } }),
+      this.prisma.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.payment.bankAccountId).filter((x): x is string => !!x))] } }, select: { id: true, name: true } }),
       this.empIds(rows.map((r) => r.payment.createdBy)),
     ]);
     const bank = new Map(banks.map((b) => [b.id, b.name]));
@@ -564,7 +632,7 @@ export class BillingService {
         method: r.payment.method,
         reference: r.payment.reference,
         notes: r.payment.notes,
-        bankAccountName: bank.get(r.payment.bankAccountId) ?? '',
+        bankAccountName: r.payment.bankAccountId ? (bank.get(r.payment.bankAccountId) ?? '') : '',
         entryNumber: e?.number ?? null,
         entryStatus: e?.status ?? null,
         recordedByEmpId: r.payment.createdBy ? (emp.get(r.payment.createdBy) ?? null) : null,
@@ -585,7 +653,7 @@ export class BillingService {
     const invoices = await this.prisma.invoice.findMany({ where: { partyId: { in: parties.map((p) => p.id) }, status: 'issued' }, select: { id: true, partyId: true, total: true } });
     const alloc = await this.ledger.allocationTotals('invoice', invoices.map((i) => i.id));
     // The latest receipt of each client, leaving out the ones that were rejected or reversed.
-    const receipts = await this.prisma.payment.findMany({ where: { direction: 'received', partyId: { in: parties.map((p) => p.id) } }, select: { partyId: true, paymentDate: true, journalEntryId: true }, orderBy: { paymentDate: 'desc' } });
+    const receipts = await this.prisma.payment.findMany({ where: { direction: 'received', removedAt: null, partyId: { in: parties.map((p) => p.id) } }, select: { partyId: true, paymentDate: true, journalEntryId: true }, orderBy: { paymentDate: 'desc' } });
     const standings = await entryStandings(this.prisma, receipts.map((r) => r.journalEntryId).filter((x): x is string => !!x));
     const last = new Map<string, Date>();
     for (const r of receipts) {
@@ -659,7 +727,7 @@ export class BillingService {
     const [rows, received, rate, s, dealsNeedingClient] = await Promise.all([
       this.prisma.invoice.findMany({ where: { status: { in: ['issued', 'draft'] } }, include: invoiceInclude, orderBy: { dueDate: 'asc' } }),
       this.prisma.paymentAllocation.findMany({
-        where: { invoiceId: { not: null }, payment: { direction: 'received', paymentDate: { gte: dbDate(`${months[0]}-01`) } } },
+        where: { invoiceId: { not: null }, payment: { direction: 'received', removedAt: null, paymentDate: { gte: dbDate(`${months[0]}-01`) } } },
         select: { amount: true, payment: { select: { paymentDate: true, exchangeRate: true, journalEntryId: true } } },
       }),
       this.prisma.exchangeRate.findFirst({ where: { currency: 'USD' }, orderBy: { rateDate: 'desc' } }),
@@ -673,7 +741,7 @@ export class BillingService {
     const open = live.filter((v) => v.status !== 'paid');
     const overdue = open.filter((v) => v.status === 'overdue');
     const collectedIn = (m: string) =>
-      sum(received.filter((r) => standings.get(r.payment.journalEntryId ?? '')?.standing === 'posted' && monthOf(dayOf(r.payment.paymentDate)) === m).map((r) => round2(dec(r.amount).times(r.payment.exchangeRate))));
+      sum(received.filter((r) => (!r.payment.journalEntryId || standings.get(r.payment.journalEntryId)?.standing === 'posted') && monthOf(dayOf(r.payment.paymentDate)) === m).map((r) => round2(dec(r.amount).times(r.payment.exchangeRate))));
     const billedIn = (m: string) => sum(live.filter((v) => monthOf(v.issueDate) === m).map((v) => base(v, v.total)));
     return {
       billedThisMonth: money(billedIn(month)),

@@ -4,8 +4,8 @@
  */
 import type { LucideIcon } from "lucide-react";
 import {
-  Activity, Bell, BookOpen, Building2, CalendarCheck, CalendarClock, CalendarDays, ChartColumn, CreditCard, Gauge, KeyRound,
-  House, Inbox, Landmark, ListTodo, ListTree, Lock, Megaphone, MessagesSquare, Network, Plug, Receipt, Repeat,
+  Activity, Bell, BookOpen, CalendarCheck, CalendarClock, CalendarDays, ChartColumn, CreditCard, Gauge, KeyRound,
+  House, Inbox, ListTodo, Lock, Megaphone, MessagesSquare, Network, Plug, Receipt, Repeat,
   ScrollText, Settings, Sheet, SquareKanban, Sunrise, Target, UserRound, Users, Wallet, Contact, FileText, ChartLine,
 } from "lucide-react";
 import type { Zone } from "@/types";
@@ -81,17 +81,16 @@ export const NAV: NavSection[] = [
     zone: "finance",
     label: "Finance",
     items: [
-      { label: "Ledger", href: "/finance/ledger", icon: BookOpen, zone: "finance", module: "M9", permission: "finance.view", keywords: ["journal", "entry", "double entry"] },
-      { label: "Accounts", href: "/finance/accounts", icon: ListTree, zone: "finance", module: "M9", permission: "finance.view", keywords: ["chart of accounts", "coa"] },
-      { label: "Clients and vendors", href: "/finance/parties", icon: Building2, zone: "finance", module: "M9", permission: "finance.view" },
-      { label: "Bills and expenses", href: "/finance/bills", icon: Receipt, zone: "finance", module: "M9", permission: "finance.view" },
-      { label: "Banking", href: "/finance/banking", icon: Landmark, zone: "finance", module: "M9", permission: "finance.view", keywords: ["reconcile", "transfer", "bank"] },
-      { label: "Month close", href: "/finance/close", icon: Lock, zone: "finance", module: "M9", permission: "finance.close" },
-      { label: "Statements", href: "/finance/statements", icon: FileText, zone: "finance", module: "M10", permission: "statements.view", needs: ["m10"], keywords: ["balance sheet", "income", "cash flow", "equity"] },
-      { label: "Spreadsheet", href: "/finance/sheet", icon: Sheet, zone: "finance", module: "M11", permission: "sheet.view", needs: ["m11"], keywords: ["grid", "excel"] },
-      { label: "Insights", href: "/finance/insights", icon: ChartColumn, zone: "finance", module: "M11", permission: "insights.view", needs: ["m11"], keywords: ["graphs", "charts"] },
-      { label: "Billing", href: "/billing", icon: CreditCard, zone: "finance", module: "M13", permission: "billing.view", keywords: ["invoice", "payment", "customer"] },
+      // The finance sections, in the order the company set them out (docs/FINANCE-MODULE.md); supporting screens follow.
+      { label: "Daily records", href: "/finance/daily-records", icon: CalendarDays, zone: "finance", module: "M9", permission: "finance.view", keywords: ["expense", "income", "daily", "cash book"] },
+      { label: "General ledger", href: "/finance/ledger", icon: BookOpen, zone: "finance", module: "M9", permission: "finance.view", keywords: ["journal", "entry", "double entry", "debit", "credit"] },
+      { label: "Financial statements", href: "/finance/statements", icon: FileText, zone: "finance", module: "M10", permission: "statements.view", needs: ["m9", "m10"], keywords: ["balance sheet", "income", "cash flow", "equity"] },
+      { label: "Invoices", href: "/billing", icon: CreditCard, zone: "finance", module: "M13", permission: "billing.view", keywords: ["billing", "receivable", "payment", "customer"] },
+      { label: "Bills", href: "/finance/bills", icon: Receipt, zone: "finance", module: "M9", permission: "finance.view", keywords: ["payable", "vendor", "expense"] },
       { label: "Subscriptions", href: "/billing/subscriptions", icon: Repeat, zone: "finance", module: "M13", permission: "subscriptions.view", keywords: ["renewal", "apollo", "domain"] },
+      { label: "Insights", href: "/finance/insights", icon: ChartColumn, zone: "finance", module: "M11", permission: "insights.view", needs: ["m9", "m11"], keywords: ["dashboard", "graphs", "charts"] },
+      { label: "Month close", href: "/finance/close", icon: Lock, zone: "finance", module: "M9", permission: "finance.close" },
+      { label: "Spreadsheet", href: "/finance/sheet", icon: Sheet, zone: "finance", module: "M11", permission: "sheet.view", needs: ["m11"], keywords: ["grid", "excel"] },
     ],
   },
   {

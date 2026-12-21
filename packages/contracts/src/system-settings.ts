@@ -27,7 +27,7 @@ import { clockTimeSchema } from './shared';
 
 // ----------------------------------------------------------------------------------------------------------------- sections
 
-/** The 18 sections of the Settings screen, in the screen's order (`SettingsSectionKey` of the mock). */
+/** The 17 sections of the Settings screen, in the screen's order (`SettingsSectionKey` of the mock). */
 export const SETTINGS_SECTION_KEYS = [
   'company',
   'schedule',
@@ -40,7 +40,6 @@ export const SETTINGS_SECTION_KEYS = [
   'finance-year',
   'chart-of-accounts',
   'account-roles',
-  'tax-slabs',
   'security',
   'alert-rules',
   'sales',
@@ -105,7 +104,6 @@ export const SETTINGS_SECTIONS = [
   { key: 'finance-year', kind: 'linked', viewPermission: ['finance.view'], linkedTo: { module: 'Finance', endpoint: '/settings/finance', screen: '/settings?section=finance-year' }, starred: false },
   { key: 'chart-of-accounts', kind: 'linked', viewPermission: ['finance.view'], linkedTo: { module: 'Finance', endpoint: '/accounts', screen: '/finance/accounts' }, starred: false },
   { key: 'account-roles', kind: 'linked', viewPermission: ['finance.view'], linkedTo: { module: 'Finance', endpoint: '/settings/finance/account-roles', screen: '/settings?section=account-roles' }, starred: true },
-  { key: 'tax-slabs', kind: 'linked', viewPermission: ['payroll.view', 'finance.view'], linkedTo: { module: 'Payroll', endpoint: '/settings/tax-slabs', screen: '/settings?section=tax-slabs' }, starred: false },
   { key: 'security', kind: 'view', viewPermission: [], linkedTo: null, starred: true },
   { key: 'alert-rules', kind: 'stored', viewPermission: [], linkedTo: null, starred: true },
   // `sales.all` too: the Owner views every section but does not hold `sales.targets` (the sales-manager duty does)

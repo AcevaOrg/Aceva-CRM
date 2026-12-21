@@ -23,7 +23,7 @@ import { missingRoleMessage } from './account-role-message';
 const LABELS: Record<CloseChecklistItemView['key'], string> = {
   entries_posted: 'All entries posted',
   bank_reconciled: 'Bank reconciled',
-  payroll_posted: 'Payroll posted',
+  payroll_posted: 'Payroll posted or locked',
   usd_revalued: 'USD revalued',
   trial_balance: 'Trial balance balanced',
   daily_expenses: 'Daily expenses recorded',
@@ -56,16 +56,19 @@ export class PeriodsService {
     const from = dbDate(firstDayOfMonth(month));
     const to = dbDate(lastDayOfMonth(month));
     const inMonth = { entryDate: { gte: from, lte: to } };
-    const [notPosted, recon, payroll, revaluation, totals, preview, daily] = await Promise.all([
+    const [notPosted, recon, payrollEntries, payrollLocked, revaluation, totals, preview, daily] = await Promise.all([
       this.prisma.journalEntry.count({ where: { ...inMonth, status: { in: ['draft', 'pending_approval'] } } }),
       this.recon.unmatchedInMonth(month),
       this.prisma.journalEntry.count({ where: { ...inMonth, source: 'payroll', status: 'posted' } }),
+      // The fixed salary payroll posts nothing by itself: a locked payroll month of this month counts as done.
+      this.prisma.payrollRun.count({ where: { month, stage: 'approved' } }),
       // A reversed revaluation does not count: the month still needs a revaluation.
       this.prisma.journalEntry.count({ where: { source: 'revaluation', sourceRef: month, status: 'posted', reversedBy: { none: { status: { not: 'rejected' } } } } }),
       this.ledger.postedTotals(lastDayOfMonth(month)),
       this.usdBalances(month),
       this.daily.countForMonth(month),
     ]);
+    const payroll = payrollEntries + payrollLocked;
     const noUsd = preview.every((r) => r.foreign.isZero() && r.bookBase.isZero());
     // Only a month that has daily expenses gets this item. It must be done before the close: a closed month takes no entry.
     const dailyItem: CloseChecklistItemView[] = daily.total
@@ -80,7 +83,7 @@ export class PeriodsService {
         done: recon.unmatched === 0,
         detail: recon.total === 0 ? 'No statement lines imported for this month' : recon.unmatched === 0 ? `All ${recon.total} statement lines matched` : `${recon.unmatched} of ${recon.total} statement lines not matched`,
       },
-      { key: 'payroll_posted', label: LABELS.payroll_posted, done: payroll > 0, detail: payroll > 0 ? 'The salary entry is posted' : 'No posted payroll entry dated in this month' },
+      { key: 'payroll_posted', label: LABELS.payroll_posted, done: payroll > 0, detail: payrollEntries > 0 ? 'The salary entry is posted' : payrollLocked > 0 ? 'The payroll of this month is locked' : 'No posted salary entry and no locked payroll for this month' },
       {
         key: 'usd_revalued',
         label: LABELS.usd_revalued,

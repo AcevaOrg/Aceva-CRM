@@ -1,7 +1,7 @@
 import { containsCardNumber } from './card';
 import { z } from 'zod';
 import { empIdSchema } from './events';
-import { financeNoteSchema, type EntryStatus } from './ledger';
+import { financeNoteSchema, type EntryStatus, type LedgerRefView } from './ledger';
 import { currencySchema, daySchema, decisionReasonSchema, moneySchema, monthSchema, pageQuerySchema, pkrOnlyDefaultSchema, positiveMoneySchema, rateSchema } from './shared';
 
 /**
@@ -61,6 +61,8 @@ const invoiceFields = {
   termsDays: z.number().int().min(0).max(365),
   currency: currencySchema.default('PKR'),
   projectId: uuid.optional(),
+  /** What the invoice is for (shown on it). */
+  description: optionalText(2000),
   notes: optionalText(1000),
   /** For our team only: never on the invoice, the invoice document or any email to the customer. */
   internalNotes: financeNoteSchema.optional(),
@@ -105,7 +107,7 @@ export { containsCardNumber, looksLikeCardNumber } from './card';
 export const recordInvoicePaymentSchema = z
   .object({
     requestKey: uuid,
-    bankAccountId: uuid,
+    bankAccountId: uuid.optional(),
     date: daySchema,
     amount: positiveMoneySchema,
     method: paymentMethodSchema,
@@ -179,8 +181,17 @@ export interface BillingInvoiceView {
   notes: string | null;
   /** For our team only; null when there is none. Never printed on the invoice or sent to the customer. */
   internalNotes: string | null;
-  lines: { lineNo: number; description: string; quantity: string; unitPrice: string; amount: string; accountId: string; accountCode: string }[];
+  lines: { lineNo: number; description: string; quantity: string; unitPrice: string; amount: string; accountId: string | null; accountCode: string }[];
+  description?: string | null;
+  attachments?: { id: string; fileName: string; mimeType: string; sizeBytes: number; uploadedAt: string }[];
+  /** The journal entries it was entered in. */
+  ledgerEntries?: LedgerRefView[];
+  /** The latest payment: its day and how it was paid. */
+  paidOn?: string | null;
+  paymentMethod?: string | null;
 }
+/** POST /billing/payments/:id/remove and POST /payments/:id/remove: take back a payment recorded by mistake. */
+export const removePaymentSchema = z.object({ reason: z.string().trim().min(3, 'Say why').max(300) }).strict();
 
 export interface BillingPaymentView {
   id: string;
@@ -318,7 +329,9 @@ export interface BillingOverviewView {
 // ------------------------------------------------------------------------------------------------ subscriptions
 
 export const subscriptionCategorySchema = z.enum(['sales_tools', 'domains_email', 'ai', 'hosting', 'api', 'dev_tools', 'crm']);
-export const subscriptionPeriodSchema = z.enum(['monthly', 'quarterly', 'yearly', 'usage']);
+export const subscriptionPeriodSchema = z.enum(['monthly', 'quarterly', 'yearly', 'usage', 'custom']);
+export const subscriptionPaymentStatusSchema = z.enum(['paid', 'unpaid', 'pending']);
+export type SubscriptionPaymentStatus = z.infer<typeof subscriptionPaymentStatusSchema>;
 
 const decimalSchema = z.string().trim().regex(/^\d{1,12}(\.\d{1,4})?$/, 'A number looks like 1500 or 12.5');
 
@@ -339,11 +352,19 @@ export const subscriptionSchema = z
     usageUnit: optionalText(40),
     usageLimit: decimalSchema.refine((v) => Number(v) > 0, 'The limit must be more than zero').optional(),
     notes: optionalText(1000),
+    description: optionalText(2000),
+    startDate: daySchema.optional(),
+    /** For the custom period: how many months one payment covers. */
+    customMonths: z.number().int().min(1).max(120).optional(),
+    paymentStatus: subscriptionPaymentStatusSchema.optional(),
+    paymentMethod: optionalText(40),
+    /** The login, card or ledger account it belongs to. Never a card number. */
+    associatedAccount: optionalText(160).refine((v) => !v || !containsCardNumber(v), 'Never enter a card number. Write only its last 4 digits.'),
   })
   .strict();
 export type SubscriptionInput = z.infer<typeof subscriptionSchema>;
-/** PATCH /billing/subscriptions/:id: details only. Renewing, changing the plan or cost, and cancelling are renewal decisions. */
-export const updateSubscriptionSchema = subscriptionSchema.omit({ cost: true, currency: true, renewalDate: true, plan: true }).partial().strict();
+/** PATCH /billing/subscriptions/:id. A change of plan, cost or renewal date is also kept in the history. */
+export const updateSubscriptionSchema = subscriptionSchema.omit({ currency: true }).partial().strict();
 
 export const renewalDecisionSchema = z
   .object({
@@ -381,6 +402,9 @@ export const subscriptionCostSchema = z
     billId: uuid.optional(),
     reference: optionalText(120),
     note: optionalText(500),
+    paymentStatus: z.enum(['paid', 'unpaid']).optional(),
+    paidOn: daySchema.optional(),
+    paymentMethod: optionalText(40),
   })
   .strict();
 
@@ -409,6 +433,9 @@ export interface SubscriptionCostView {
   note: string | null;
   enteredByEmpId: string | null;
   updatedAt: string;
+  paymentStatus?: 'paid' | 'unpaid';
+  paidOn?: string | null;
+  paymentMethod?: string | null;
 }
 
 export interface RenewalEventView {
@@ -451,6 +478,16 @@ export interface SubscriptionView {
   /** near_limit (80 % or more of the limit) or unusual (the latest rise is more than 1.5x the earlier average). */
   usageFlag: 'near_limit' | 'unusual' | null;
   costs: SubscriptionCostView[];
+  description?: string | null;
+  startDate?: string | null;
+  customMonths?: number | null;
+  paymentStatus?: SubscriptionPaymentStatus;
+  paymentMethod?: string | null;
+  associatedAccount?: string | null;
+  /** The cost per month and per year worked out from the plan; null for usage-based plans. */
+  monthlyCost?: string | null;
+  annualCost?: string | null;
+  ledgerEntries?: LedgerRefView[];
 }
 
 // ------------------------------------------------------------------------------------------------ settings

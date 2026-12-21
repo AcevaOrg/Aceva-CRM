@@ -19,12 +19,8 @@ import type {
   SettingsStoredRecordView,
   SettingsViewRecordView,
   SizeRuleView,
-  TaxSlabsResponse,
   UpdateSizeRuleRequest,
 } from "@aceva/contracts";
-import { currentTaxSlabs, setTaxSlabs } from "@/features/payroll/api";
-import { livePayrollApi } from "@/features/payroll/live-api";
-import type { TaxSlab } from "@/features/payroll/types";
 import { watermarkFromCsv } from "@/features/statements/export-name";
 import type { ExportedFile } from "@/components/shared/dialogs";
 import { http, isLive } from "@/lib/api/http";
@@ -236,7 +232,6 @@ export const settingsApi = {
       requireSectionView(section);
       const rec = settingsTable().find((s) => s.section === section);
       if (!rec) notFound("Settings section");
-      if (section === "tax-slabs") return { ...rec, values: { slabs: currentTaxSlabs() } };
       return rec;
     }, { delay: 120 });
   },
@@ -256,12 +251,10 @@ export const settingsApi = {
       if (!reason || reason.trim().length < 3) throw new ApiError("validation", "A reason is required.");
       const rec = settingsTable().find((s) => s.section === section);
       if (!rec) notFound("Settings section");
-      const before = section === "tax-slabs" ? { slabs: currentTaxSlabs() } : rec.values;
-      const changes: AuditChange[] = diffValues(before, values);
+      const changes: AuditChange[] = diffValues(rec.values, values);
       rec.values = structuredClone(values);
       rec.updatedAt = new Date().toISOString();
       rec.updatedBy = v.employee.empId;
-      if (section === "tax-slabs") setTaxSlabs(values.slabs as TaxSlab[]);
       appendAudit({ empId: v.employee.empId, module: "Settings", action: "edit", recordType: "settings", recordId: section, summary: `Changed ${sectionMeta(section).label.toLowerCase()}`, changes, reason });
       return rec;
     });
@@ -347,11 +340,6 @@ export const linkedSettingsApi = {
   finance: () => http.get<FinanceSettingsView>("/settings/finance"),
   /** PUT /settings/finance (the Director, with a reason and "confirm again": the whole record) */
   saveFinance: (body: FinanceSettingsView & { reason: string }) => http.put<FinanceSettingsView>("/settings/finance", body),
-
-  /** GET /settings/tax-slabs (Module 8: the version in force and every earlier version) */
-  taxSlabs: () => http.get<TaxSlabsResponse>("/settings/tax-slabs"),
-  /** POST /settings/tax-slabs (a NEW version with the day it takes effect; the Director; audited) */
-  addTaxSlabs: (slabs: TaxSlab[], version: { effectiveFrom: string; label: string }) => livePayrollApi.saveTaxSlabs(slabs, version),
 };
 
 /* ---------------- Backups ---------------- */

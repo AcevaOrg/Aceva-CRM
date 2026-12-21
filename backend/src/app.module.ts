@@ -70,7 +70,7 @@ import { StatementsModule } from './statements/statements.module';
     BackupModule,
     DashboardModule,
     // MUST stay LAST: its generic `GET /settings/:section` would swallow the static `/settings/*` routes of the other
-    // modules (finance, work-schedule, office-networks, leave-entitlements, tax-slabs, score-weights, task-sizes) if Nest
+    // modules (finance, work-schedule, office-networks, leave-entitlements, score-weights, task-sizes) if Nest
     // registered it before them. Routes are matched in the order the modules are registered.
     SettingsAdminModule,
   ],

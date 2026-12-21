@@ -2,7 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { ActivityAlertsService } from '../../activity/activity-alerts.service';
 import { ActivityService } from '../../activity/activity.service';
 import { BackupService } from '../../backup/backup.service';
-import { PayrollRunsService } from '../../payroll/payroll-runs.service';
+import { PayrollMonthsService } from '../../payroll/payroll-months.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { HomeWidgetProvider } from '../home-widget';
 import { backupSummaryData, chainData, onlineNowData, payrollStageData, securityAlertsData } from '../rules/widget-data';
@@ -21,7 +21,7 @@ export class SystemWidgets {
   constructor(
     private readonly alerts: ActivityAlertsService,
     private readonly activity: ActivityService,
-    private readonly payroll: PayrollRunsService,
+    private readonly payroll: PayrollMonthsService,
     private readonly prisma: PrismaService,
     @Optional() private readonly backups?: BackupService,
   ) {}
@@ -38,11 +38,8 @@ export class SystemWidgets {
 
       widget('online_now', async (actor) => onlineNowData(await this.activity.online(actor))),
 
-      // `PayrollRunsService.list()` is newest month first. Only the stage fields are copied: the totals it also holds stay behind.
-      widget('payroll_stage', async () => {
-        const [newest] = await this.payroll.list();
-        return payrollStageData(newest ?? null);
-      }),
+      // Only where the newest month stands is read (no totals, no person): open, locked, or every salary paid.
+      widget('payroll_stage', async () => payrollStageData(await this.payroll.newestForWidget())),
     ];
     const backups = this.backups;
     if (backups) {

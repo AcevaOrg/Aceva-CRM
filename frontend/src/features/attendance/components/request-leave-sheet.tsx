@@ -152,7 +152,7 @@ export function RequestLeaveSheet({ open, onOpenChange }: { open: boolean; onOpe
                 {bal && (
                   <p className={cn("text-[13px]", after !== null && after < 0 ? "font-medium text-danger" : "text-muted-foreground")}>
                     {after === null
-                      ? `Unpaid: ${days} day${days === 1 ? "" : "s"} deducted in payroll.`
+                      ? `Unpaid: ${days} day${days === 1 ? "" : "s"} for Finance to deduct in payroll if it applies.`
                       : after < 0
                         ? `Only ${bal.remaining} ${bal.leaveType.name.toLowerCase()} days left.`
                         : `You'll have ${after} of ${bal.total} ${bal.leaveType.name.toLowerCase()} days left.`}

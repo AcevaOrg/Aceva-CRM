@@ -17,6 +17,7 @@ import {
   createRateSchema,
   createTransferSchema,
   dailyExpenseSchema,
+  dailyRecordListQuerySchema,
   documentListQuerySchema,
   entityNotesSchema,
   financeSettingsSchema,
@@ -29,6 +30,8 @@ import {
   rateQuerySchema,
   recordDailyExpensesSchema,
   rejectSchema,
+  removePaymentSchema,
+  updateBillSchema,
   reopenSchema,
   reportRangeQuerySchema,
   revaluationSchema,
@@ -66,6 +69,8 @@ class CreateRateDto extends createZodDto(createRateSchema) {}
 class CreateInvoiceDto extends createZodDto(createInvoiceSchema) {}
 class DocumentListQueryDto extends createZodDto(documentListQuerySchema) {}
 class CreateBillDto extends createZodDto(createBillSchema) {}
+class UpdateBillDto extends createZodDto(updateBillSchema) {}
+class RemovePaymentDto extends createZodDto(removePaymentSchema) {}
 class CreatePaymentDto extends createZodDto(createPaymentSchema) {}
 class PaymentListQueryDto extends createZodDto(pageQuerySchema.extend({ partyId: z.uuid().optional(), direction: z.enum(['received', 'made']).optional() })) {}
 class CreateTransferDto extends createZodDto(createTransferSchema) {}
@@ -88,6 +93,7 @@ class MonthParamDto extends createZodDto(z.object({ month: monthSchema })) {}
 class EntityNotesDto extends createZodDto(entityNotesSchema) {}
 class DailyExpenseDto extends createZodDto(dailyExpenseSchema) {}
 class DailyExpenseQueryDto extends createZodDto(z.object({ month: monthSchema.optional() })) {}
+class DailyRecordListDto extends createZodDto(dailyRecordListQuerySchema) {}
 class RecordDailyExpensesDto extends createZodDto(recordDailyExpensesSchema) {}
 
 const VIEW = 'finance.view';
@@ -306,9 +312,24 @@ export class BillsController {
 
   @Post()
   @RequirePermission(VIEW, CREATE)
-  @ApiOperation({ summary: 'Create a bill: its entry (Dr expense / Cr payable) is created and submitted for approval' })
+  @ApiOperation({ summary: 'Record a bill. It reaches the books only when a journal entry is written and linked to it.' })
   create(@CurrentActor() actor: Actor, @Body() body: CreateBillDto, @ClientInfo() client: RequestInfo) {
     return this.docs.createBill(actor, body, client);
+  }
+
+  @Patch(':id')
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Change a bill that has no payments' })
+  update(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: UpdateBillDto, @ClientInfo() client: RequestInfo) {
+    return this.docs.updateBill(actor, id, body, client);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Delete a bill that has no payments (kept as cancelled, with the reason)' })
+  cancel(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: ReasonDto, @ClientInfo() client: RequestInfo) {
+    return this.docs.cancelBill(actor, id, body.reason, client);
   }
 
   @Put(':id/notes')
@@ -351,9 +372,16 @@ export class ReceiptsController {
     res.set({ 'Content-Type': file.mimeType, 'Content-Disposition': `attachment; filename="${encodeURIComponent(file.fileName)}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' });
     return new StreamableFile(file.buffer);
   }
+
+  @Delete(':id')
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Remove an attachment from the lists (the file is kept)' })
+  remove(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @ClientInfo() client: RequestInfo) {
+    return this.docs.removeReceipt(actor, id, client);
+  }
 }
 
-/** Everyday costs, written down one by one and added to the books once per month. */
+/** Daily records: everyday money in and out, written down one by one. Recording one never posts anything. */
 @ApiTags('finance')
 @FinanceScreen()
 @Controller('daily-expenses')
@@ -365,6 +393,20 @@ export class DailyExpensesController {
   @ApiOperation({ summary: 'The daily expenses of a month (default: this month), its total and whether it is in the books. ?month=YYYY-MM' })
   month(@Query() query: DailyExpenseQueryDto) {
     return this.daily.month(query.month);
+  }
+
+  @Get('records')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'Daily records of a date range with totals. ?from&to&type=income|expense&status=paid|unpaid|pending&category&q' })
+  records(@Query() query: DailyRecordListDto) {
+    return this.daily.records(query);
+  }
+
+  @Get('months')
+  @RequirePermission(VIEW)
+  @ApiOperation({ summary: 'One summary per month that has records, newest first (a finished month: its closing summary)' })
+  months() {
+    return this.daily.months();
   }
 
   @Post()
@@ -435,9 +477,17 @@ export class PaymentsController {
 
   @Post()
   @RequirePermission(VIEW, CREATE)
-  @ApiOperation({ summary: 'Payment received (Dr bank / Cr receivable) or made (Dr payable / Cr bank), allocated to invoices or bills; waits for approval' })
+  @ApiOperation({ summary: 'Record a payment received or made, allocated to invoices or bills. It counts at once; the books change only by journal entry.' })
   create(@CurrentActor() actor: Actor, @Body() body: CreatePaymentDto, @ClientInfo() client: RequestInfo) {
     return this.docs.createPayment(actor, body, client);
+  }
+
+  @Post(':id/remove')
+  @HttpCode(200)
+  @RequirePermission(VIEW, CREATE)
+  @ApiOperation({ summary: 'Take back a payment recorded by mistake (kept, with the reason; the document is open again)' })
+  remove(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: RemovePaymentDto, @ClientInfo() client: RequestInfo) {
+    return this.docs.removePayment(actor, id, body.reason, client);
   }
 
   @Put(':id/notes')

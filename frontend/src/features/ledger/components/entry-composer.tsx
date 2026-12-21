@@ -1,22 +1,29 @@
 "use client";
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CornerDownLeft, Lock, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { SegmentedControl } from "@/components/ui/controls";
+import { NativeSelect, SegmentedControl } from "@/components/ui/controls";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { Tip } from "@/components/ui/overlays";
 import { SelectWithAdd } from "@/components/ui/select-with-add";
 import { RequireAccess } from "@/components/shared/can";
+
 import { EmployeeSelect } from "@/components/shared/pickers";
 import { ListSkeleton } from "@/components/shared/states";
 import { FileCard } from "@/components/shared/timeline";
+import type { LinkableRecordView, LinkedRecordType } from "@aceva/contracts";
+import { ACCOUNT_TYPE_LABEL } from "@/features/finance/components/finance-bits";
+import { financeApi } from "@/features/finance/api";
+import { useLinkable } from "@/features/finance/hooks";
 import { useLookup } from "@/hooks/use-directory";
+import { ApiError } from "@/lib/api/mock";
 import { useCan, useViewer } from "@/lib/auth/viewer";
 import { isLive } from "@/lib/api/http";
 import { attachmentProblem, RECEIPT_ACCEPT, RECEIPT_EXTENSIONS } from "@/lib/attachments";
@@ -28,7 +35,7 @@ import type { Attachment, Currency } from "@/types";
 import { useAccounts, useEntry, useFinanceProjects, useParties, usePeriods, useRates, useSaveEntry } from "../hooks";
 import { stashReceiptFile } from "../live-api";
 import { openReceipt } from "../open-receipt";
-import type { JournalEntry, Party } from "../types";
+import type { AccountGroup, JournalEntry, Party } from "../types";
 import { approverFor, balanceCheck, ceoNotified, CEO_NOTIFY_ABOVE, DIRECTOR_MADE_IT, monthKeyOf, num, round2, touchesCapitalOrLoan } from "../logic";
 import { AccountPicker } from "./account-picker";
 import { BalanceMeter } from "./balance-meter";
@@ -43,9 +50,13 @@ interface DraftLine {
   credit: string;
   partyId: string;
   empId: string;
+  /** "" = the account's own type. */
+  accountType: AccountGroup | "";
 }
 
-const blank = (): DraftLine => ({ key: uid("l"), accountId: "", description: "", debit: "", credit: "", partyId: "", empId: "" });
+const blank = (): DraftLine => ({ key: uid("l"), accountId: "", description: "", debit: "", credit: "", partyId: "", empId: "", accountType: "" });
+
+const RECORD_TYPES: LinkedRecordType[] = ["daily_record", "invoice", "bill", "subscription"];
 
 function todayYmd() {
   const d = new Date();
@@ -63,10 +74,16 @@ export function EntryComposerScreen() {
 function EntryComposer() {
   const params = useSearchParams();
   const editId = params.get("edit") ?? undefined;
+  // "Make entry" on a daily record, invoice, bill or subscription: ?from=type:id:reference
+  const [fromType, fromId, fromRef] = (params.get("from") ?? "").split(":");
+  const type = isLive("m9") && !editId && RECORD_TYPES.includes(fromType as LinkedRecordType) ? (fromType as LinkedRecordType) : undefined;
   const existing = useEntry(editId);
+  const records = useLinkable(type ?? "daily_record", fromRef ?? "", !!type);
   if (editId && existing.isPending) return <ListSkeleton rows={8} />;
+  if (type && records.isPending) return <ListSkeleton rows={8} />;
   const draft = existing.data?.status === "draft" ? existing.data : undefined;
-  return <ComposerForm key={draft?.id ?? "new"} draft={draft} notEditable={existing.data && !draft ? existing.data : undefined} />;
+  const source = type ? records.data?.find((r) => r.type === type && r.id === fromId) : undefined;
+  return <ComposerForm key={draft?.id ?? source?.id ?? "new"} draft={draft} source={source} notEditable={existing.data && !draft ? existing.data : undefined} />;
 }
 
 function toYmd(iso: string) {
@@ -74,7 +91,7 @@ function toYmd(iso: string) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditable?: JournalEntry }) {
+function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; notEditable?: JournalEntry; source?: LinkableRecordView }) {
   const router = useRouter();
   const viewer = useViewer();
   const lookup = useLookup();
@@ -84,6 +101,9 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
   const periods = usePeriods();
   const rates = useRates();
   const save = useSaveEntry();
+  const qc = useQueryClient();
+  // Set when the server says the record is already in another entry: the person decides whether to link it twice.
+  const [duplicate, setDuplicate] = React.useState<{ message: string; send: boolean } | null>(null);
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed);
   const canAdd = useCan("finance.entry_create");
   // "+ Add new…" in the project list, and in a line's client or vendor list (the kind is asked first: kind null = not chosen yet).
@@ -93,8 +113,8 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
   const [addingAccount, setAddingAccount] = React.useState<{ lineKey: string; typed: string } | null>(null);
 
   // A loaded draft initialises the form once (the component is keyed by the draft id).
-  const [date, setDate] = React.useState(() => (draft ? toYmd(draft.date) : todayYmd()));
-  const [description, setDescription] = React.useState(draft?.description ?? "");
+  const [date, setDate] = React.useState(() => (draft ? toYmd(draft.date) : source && source.date <= todayYmd() ? source.date : todayYmd()));
+  const [description, setDescription] = React.useState(draft?.description ?? (source ? `${source.title} (${source.reference})` : ""));
   const [notes, setNotes] = React.useState(draft?.notes ?? "");
   const [projectId, setProjectId] = React.useState(draft?.projectId ?? "");
   const [currency, setCurrency] = React.useState<Currency>(draft?.currency ?? "PKR");
@@ -109,8 +129,15 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
           credit: num(l.credit) ? String(num(l.credit)) : "",
           partyId: l.partyId ?? "",
           empId: l.empId ?? "",
+          accountType: l.accountType ?? "",
         }))
-      : [blank(), blank()],
+      : source
+        ? // The amounts are filled in; the person chooses the accounts.
+          [
+            { ...blank(), debit: String(num(source.amount)) },
+            { ...blank(), credit: String(num(source.amount)) },
+          ]
+        : [blank(), blank()],
   );
   const [attachments, setAttachments] = React.useState<Attachment[]>(draft?.attachments ?? []);
   const [tried, setTried] = React.useState(false);
@@ -165,7 +192,22 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
     }
   };
 
-  const submit = async (send: boolean) => {
+  // A file picked here but not saved yet is only dropped from the list. A saved one is taken off the draft on the server.
+  const removeAttachment = async (id: string, stored: boolean) => {
+    if (stored) {
+      try {
+        await financeApi.removeReceipt(id);
+        // Marked old without reloading now, so that what is typed but not saved stays on the form.
+        qc.invalidateQueries({ queryKey: ["ledger"], refetchType: "none" });
+        toast.success("File removed from the draft");
+      } catch (e) {
+        return toast.error(e instanceof Error ? e.message : "Couldn't remove the file.");
+      }
+    }
+    setAttachments((x) => x.filter((y) => y.id !== id));
+  };
+
+  const submit = async (send: boolean, confirmDuplicate = false): Promise<unknown> => {
     setTried(true);
     if (!description.trim()) return toast.error("Add a description for the entry.");
     if (send && !check.ok) return toast.error(check.problems[0] ?? "The entry isn't balanced yet.");
@@ -187,18 +229,26 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
           credit: (num(l.credit) || 0).toFixed(2),
           partyId: l.partyId || undefined,
           empId: l.empId || undefined,
+          accountType: l.accountType || undefined,
         })),
+        links: source ? [{ type: source.type, id: source.id }] : undefined,
+        confirmDuplicate,
       });
-      toast.success(send ? `${entry.number} sent for approval` : `${entry.number} saved as a draft`, {
-        description: send
-          ? live
-            ? `It needs ${entry.requiredApproverLabel ?? "an approver"} approval (level ${entry.requiredLevel ?? "?"} or higher).`
-            : `It goes to ${lookup.employee(entry.approverEmpId)?.name ?? "the Director"} (Director) for approval.${entry.ceoNotified ? " The CEO / Founder / Owner is notified." : ""}`
-          : "You can finish it later from the ledger.",
+      const posted = send && entry.status === "posted";
+      toast.success(posted ? `${entry.number} finalized` : send ? `${entry.number} sent for approval` : `${entry.number} saved as a draft`, {
+        description: posted
+          ? "It is in the books. A mistake is corrected with a reversing entry."
+          : send
+            ? live
+              ? `It needs ${entry.requiredApproverLabel ?? "the Director's"} approval before it is in the books.`
+              : `It goes to ${lookup.employee(entry.approverEmpId)?.name ?? "the Director"} (Director) for approval.${entry.ceoNotified ? " The CEO / Founder / Owner is notified." : ""}`
+            : "You can finish it later from the ledger.",
       });
       if (entry.filesNotSaved) toast.warning("The entry is saved, but a file wasn't attached", { description: entry.filesNotSaved.join(" ") });
       router.push(`/finance/ledger/${entry.id}`);
     } catch (err) {
+      // The record is already in another entry: it is linked twice only when the person says so.
+      if (err instanceof ApiError && err.code === "already_posted" && !confirmDuplicate) return setDuplicate({ message: err.message, send });
       toast.error(err instanceof Error ? err.message : "Couldn't save the entry.");
     }
   };
@@ -209,7 +259,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
     <>
       <PageHeader
         title={editing ? `Edit draft ${editing.number}` : "New journal entry"}
-        description="Debits must equal credits before the entry can be submitted. Press Enter in any line to add another."
+        description={live ? "Debits must equal credits before the entry can be finalized; a draft may be unbalanced. Press Enter in any line to add another." : "Debits must equal credits before the entry can be submitted. Press Enter in any line to add another."}
         back={{ href: editing ? `/finance/ledger/${editing.id}` : "/finance/ledger", label: editing ? editing.number : "Ledger" }}
         seal="highly"
       />
@@ -218,6 +268,16 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
         <p className="mb-4 rounded-lg border border-warning/40 bg-warning/12 px-3 py-2 text-[13px]">
           {notEditable.number} is {notEditable.status.replace("_", " ")}, so it can&apos;t be edited. This form starts a new entry instead.
         </p>
+      )}
+
+      {source && (
+        <div className="mb-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-[13px]">
+          Entry for <span className="font-medium">{source.reference}</span> · {source.title} · {formatMoney(Number(source.amount), { exact: true })}. It is linked when you save. Choose the accounts and check
+          the amounts.
+          {source.postedIn.length > 0 && (
+            <span className="block text-warning">Already in {source.postedIn.map((p) => p.number).join(", ")}. Saving again asks you to confirm.</span>
+          )}
+        </div>
       )}
 
       <div className="grid gap-5 pb-40">
@@ -275,7 +335,24 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
                 <li key={l.key} className="grid gap-2 px-4 py-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.5fr)_minmax(140px,1fr)_130px_130px_minmax(150px,1fr)_minmax(150px,1fr)_40px] xl:items-center">
                   <div className="sm:col-span-2 xl:col-span-1">
                     <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground xl:hidden">Line {i + 1}</span>
-                    <AccountPicker id={`acct-${l.key}`} accounts={accounts} value={l.accountId} onChange={(id) => update(l.key, { accountId: id })} invalid={lineInvalid} onAdd={canAdd ? (typed) => setAddingAccount({ lineKey: l.key, typed }) : undefined} />
+                    <AccountPicker id={`acct-${l.key}`} accounts={accounts} value={l.accountId} onChange={(id) => update(l.key, { accountId: id, accountType: "" })} invalid={lineInvalid} onAdd={canAdd ? (typed) => setAddingAccount({ lineKey: l.key, typed }) : undefined} />
+                    {live && l.accountId && (
+                      <label className="mt-1 flex items-center gap-2 text-[11.5px] text-muted-foreground">
+                        Type
+                        <NativeSelect
+                          aria-label={`Line ${i + 1} account type`}
+                          className="w-32 [&_select]:h-7 [&_select]:text-[12px]"
+                          value={l.accountType || (accounts.find((a) => a.id === l.accountId)?.group ?? "")}
+                          onChange={(e) => update(l.key, { accountType: e.target.value as AccountGroup })}
+                        >
+                          {Object.entries(ACCOUNT_TYPE_LABEL).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </label>
+                    )}
                   </div>
                   <Input value={l.description} onChange={(e) => update(l.key, { description: e.target.value })} onKeyDown={onEnter} placeholder="Optional" aria-label={`Line ${i + 1} description`} className="sm:col-span-2 xl:col-span-1" />
                   <Input inputMode="decimal" value={l.debit} onChange={(e) => update(l.key, { debit: e.target.value.replace(/[^\d.]/g, "") })} onKeyDown={onEnter} placeholder="Debit" aria-label={`Line ${i + 1} debit`} className="text-right font-mono" />
@@ -346,16 +423,14 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
           {attachments.length > 0 && (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {attachments.map((a) => {
-                // A file already on the server can be opened; it is kept with the entry, never removed.
+                // A file already on the server can be opened, and taken off while the entry is still a draft (the server keeps it).
                 const stored = live && !!draft?.attachments.some((x) => x.id === a.id);
                 return (
                   <div key={a.id} className="relative">
                     <FileCard file={a} onOpen={stored ? () => openReceipt(a) : undefined} />
-                    {!stored && (
-                      <button className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted" onClick={() => setAttachments((x) => x.filter((y) => y.id !== a.id))} aria-label={`Remove ${a.fileName}`}>
-                        <X className="size-3.5" />
-                      </button>
-                    )}
+                    <button type="button" className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted" onClick={() => removeAttachment(a.id, stored)} aria-label={`Remove ${a.fileName}`}>
+                      <X className="size-3.5" />
+                    </button>
                   </div>
                 );
               })}
@@ -371,8 +446,8 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
           <div className="grid min-w-0 flex-1 gap-1 text-[12.5px]">
             {live ? (
               <span className="text-muted-foreground">
-                {check.debit > 0 ? `${formatMoney(baseTotal, { exact: true })}${capital ? " · share capital or loan (Owner approval)" : ""} · ` : ""}
-                The approver level is set by the server from the PKR amount when you submit (limits in Settings); never the person who made it.
+                {check.debit > 0 ? `${formatMoney(baseTotal, { exact: true })}${capital ? " · share capital or loan" : ""} · ` : ""}
+                Finalizing puts an ordinary entry in the books at once. A large one (limit in Settings), share capital or a loan goes to the Director first.
               </span>
             ) : route.blocked ? (
               <span className="text-danger">{DIRECTOR_MADE_IT}</span>
@@ -401,7 +476,7 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
             <Tip content={!check.ok ? (check.problems[0] ?? "Balance the entry first") : undefined}>
               <span>
                 <Button onClick={() => submit(true)} disabled={!check.ok || locked || route.blocked || save.isPending} loading={save.isPending && !!save.variables?.submit}>
-                  <Send /> Submit for approval
+                  <Send /> {live ? "Finalize" : "Submit for approval"}
                 </Button>
               </span>
             </Tip>
@@ -409,6 +484,30 @@ function ComposerForm({ draft, notEditable }: { draft?: JournalEntry; notEditabl
         </div>
       </div>
 
+      {duplicate && (
+        <Dialog open onOpenChange={(o) => !o && setDuplicate(null)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>This record is already in the ledger</DialogTitle>
+              <DialogDescription>{duplicate.message}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDuplicate(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setDuplicate(null);
+                  void submit(duplicate.send, true);
+                }}
+              >
+                Make a second entry
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
       {addingProject && <QuickAddProjectDialog onCreated={(project) => setProjectId(project.id)} onClose={() => setAddingProject(false)} />}
       {addingParty && addingParty.kind === null && <PartyKindDialog onChoose={(kind) => setAddingParty({ lineKey: addingParty.lineKey, kind })} onClose={() => setAddingParty(null)} />}
       {addingAccount && (

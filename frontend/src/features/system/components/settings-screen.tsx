@@ -17,7 +17,7 @@ import { AccountRolesSection } from "./settings-roles-live";
 import { ProtectedBadge, RecentChanges, useSectionAccess } from "./settings-kit";
 import {
   AlertRulesSection, ApprovalLimitsSection, ChartOfAccountsLink, CurrenciesSection, FinanceYearSection, RetentionSection,
-  SalesRulesSection, SalesToolsLink, SecuritySection, TaxSlabsSection,
+  SalesRulesSection, SalesToolsLink, SecuritySection,
 } from "./settings-sections-control";
 import { CompanySection, HolidaysSection, LeaveTypesSection, ScheduleSection, ScoreWeightsSection, TaskSizesSection } from "./settings-sections-work";
 
@@ -39,7 +39,6 @@ const PANELS: Record<SettingsSectionKey, React.ComponentType> = {
   "finance-year": FinanceYearSection,
   "chart-of-accounts": ChartOfAccountsLink,
   "account-roles": AccountRolesSection,
-  "tax-slabs": TaxSlabsSection,
   security: SecuritySection,
   "alert-rules": AlertRulesSection,
   retention: RetentionSection,

@@ -54,7 +54,12 @@ describe('daily expenses', () => {
     const tea = await add(`${lastMonth}-05`, 'Tea and biscuits', '1200');
     taxiId = taxi.id;
     teaId = tea.id;
-    expect(tea).toEqual({ id: teaId, date: `${lastMonth}-05`, title: 'Tea and biscuits', amount: '1200.00', invoice: null });
+    // An entry with only a date, a title and an amount is a paid expense of that day, in no ledger entry.
+    expect(tea).toEqual({
+      id: teaId, date: `${lastMonth}-05`, title: 'Tea and biscuits', amount: '1200.00', invoice: null,
+      number: expect.stringMatching(/^DR-\d{4}-\d{4}$/), type: 'expense', category: null, description: null,
+      paymentStatus: 'paid', paidOn: `${lastMonth}-05`, paymentMethod: null, ledgerEntries: [],
+    });
 
     const view = await getMonth(lastMonth);
     expect(view).toMatchObject({ month: lastMonth, state: 'ready', total: '1850.50', entryId: null, rejectedReason: null, unrecordedMonths: [lastMonth] });
