@@ -237,7 +237,7 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
       const posted = send && entry.status === "posted";
       toast.success(posted ? `${entry.number} finalized` : send ? `${entry.number} sent for approval` : `${entry.number} saved as a draft`, {
         description: posted
-          ? "It is in the books. A mistake is corrected with a reversing entry."
+          ? "It is in the books. Open it if you need to edit or delete it."
           : send
             ? live
               ? `It needs ${entry.requiredApproverLabel ?? "the Director's"} approval before it is in the books.`

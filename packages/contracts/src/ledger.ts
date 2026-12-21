@@ -415,6 +415,8 @@ export interface EntryView {
   finalizedByEmpId?: string | null;
   /** For a draft of the caller: finalizing posts it at once (false: it goes to the Director). */
   finalizesAlone?: boolean;
+  /** The caller made it and may open it again, to change or delete it. */
+  canChange?: boolean;
   /** The records it was entered for. */
   links?: EntryLinkView[];
   lines: EntryLineView[];

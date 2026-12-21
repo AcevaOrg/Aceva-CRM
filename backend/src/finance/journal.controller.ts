@@ -93,9 +93,25 @@ export class JournalController {
     return this.journal.reverse(actor, id, body.reason, body.date, client);
   }
 
+  @Post(':id/reopen')
+  @HttpCode(200)
+  @RequirePermission('finance.view', 'finance.entry_create')
+  @ApiOperation({ summary: 'Open your own finalized or waiting entry again to change it (a draft until finalized again). Reason required.' })
+  reopen(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: RejectEntryDto, @ClientInfo() client: RequestInfo) {
+    return this.journal.reopen(actor, id, body.reason, client);
+  }
+
+  @Post(':id/delete')
+  @HttpCode(200)
+  @RequirePermission('finance.view', 'finance.entry_create')
+  @ApiOperation({ summary: 'Delete your own finalized or waiting entry: it leaves the books; the record is kept. Reason required.' })
+  removeEntry(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @Body() body: RejectEntryDto, @ClientInfo() client: RequestInfo) {
+    return this.journal.removeEntry(actor, id, body.reason, client);
+  }
+
   @Delete(':id')
   @RequirePermission('finance.view', 'finance.entry_create')
-  @ApiOperation({ summary: 'Delete a draft (only its maker). Posted entries are reversed, never deleted.' })
+  @ApiOperation({ summary: 'Delete a draft (only its maker).' })
   removeDraft(@CurrentActor() actor: Actor, @Param('id', new ParseUUIDPipe()) id: string, @ClientInfo() client: RequestInfo) {
     return this.journal.removeDraft(actor, id, client);
   }

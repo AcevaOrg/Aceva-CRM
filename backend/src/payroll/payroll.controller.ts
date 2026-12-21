@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -8,12 +8,14 @@ import {
   payPayrollSchema,
   payrollReportQuerySchema,
   reopenPayrollMonthSchema,
+  setFixedSalarySchema,
   unpayPayrollLineSchema,
   updatePayrollLineSchema,
 } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
-import { ClientInfo, CurrentActor, FinanceScreen, RequestInfo, RequirePermission } from '../access/decorators';
+import { ClientInfo, CurrentActor, CurrentSessionId, FinanceScreen, RequestInfo, RequirePermission } from '../access/decorators';
 import { createZodDto } from '../common/zod-validation.pipe';
+import { PeopleService } from '../people/people.service';
 import { PayrollDocumentsService, type PayrollFile } from './payroll-documents.service';
 import { PayrollMonthsService } from './payroll-months.service';
 
@@ -21,6 +23,7 @@ class CreateMonthDto extends createZodDto(createPayrollMonthSchema) {}
 class UpdateLineDto extends createZodDto(updatePayrollLineSchema) {}
 class ReopenDto extends createZodDto(reopenPayrollMonthSchema) {}
 class PayDto extends createZodDto(payPayrollSchema) {}
+class SetSalaryDto extends createZodDto(setFixedSalarySchema) {}
 class UnpayDto extends createZodDto(unpayPayrollLineSchema) {}
 class MonthParamDto extends createZodDto(z.object({ month: monthSchema })) {}
 class ReportQueryDto extends createZodDto(payrollReportQuerySchema) {}
@@ -36,7 +39,7 @@ function send(res: Response, file: PayrollFile): StreamableFile | string {
  * Fixed salary payroll. Highly confidential: every management route is a finance screen (10-minute idle limit; a refused
  * permission answers 404). One payroll per month: open (editable), locked (frozen, salaries can be marked paid), paid.
  * Reading, the PDF payslips and the report need payroll.view (Finance, Director, Owner); changing anything needs payroll.prepare
- * (the Finance duty). Fixed salaries themselves are set in People by the Director, never here.
+ * (the Finance duty). The Finance duty sets fixed salaries here (never its own); the Director sets them in People.
  */
 @ApiTags('payroll')
 @Controller('payroll')
@@ -44,6 +47,7 @@ export class PayrollController {
   constructor(
     private readonly months: PayrollMonthsService,
     private readonly documents: PayrollDocumentsService,
+    private readonly people: PeopleService,
   ) {}
 
   @Get('months')
@@ -57,9 +61,17 @@ export class PayrollController {
   @Get('salaries')
   @FinanceScreen()
   @RequirePermission('payroll.view')
-  @ApiOperation({ summary: "Everyone's fixed monthly salary (audited sensitive view). Salaries are changed in People by the Director" })
+  @ApiOperation({ summary: "Everyone's fixed monthly salary (audited sensitive view)" })
   salaries(@CurrentActor() actor: Actor, @ClientInfo() client: RequestInfo) {
     return this.months.salaries(actor, client);
+  }
+
+  @Put('salaries/:empId')
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: "Set one employee's fixed monthly salary (never your own; password confirmed again; reason logged)" })
+  setSalary(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Param('empId') empId: string, @Body() body: SetSalaryDto, @ClientInfo() client: RequestInfo) {
+    return this.people.setFixedSalary(actor, empId, body, client, sessionId);
   }
 
   @Get('me')

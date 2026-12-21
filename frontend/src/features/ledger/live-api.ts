@@ -77,6 +77,7 @@ const EVENT_ACTION: Record<string, EntryEvent["action"]> = {
   finalized: "finalized",
   posted: "posted",
   reversal_created: "reversed",
+  reopened: "reopened",
 };
 
 function chainOf(e: EntryView): ApprovalStep[] {

@@ -85,7 +85,7 @@ function LedgerBook() {
     <>
       <PageHeader
         title="General ledger"
-        description="Journal entries, typed in by hand. Debits and credits must be equal before an entry is finalized; a finalized entry is corrected with a reversing entry, never edited."
+        description="Journal entries, typed in by hand. Debits and credits must be equal before an entry is finalized. Open an entry to edit or delete it."
         seal="highly"
         actions={
           <>

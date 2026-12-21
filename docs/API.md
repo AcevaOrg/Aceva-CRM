@@ -445,7 +445,8 @@ yet answers `none`.
 | `POST /payroll/months/:month/pay-all` `{paidOn, method, reference?}` | `payroll.prepare` | Marks every salary of the locked month that is not paid yet. 409 `nothing_to_pay` |
 | `GET /payroll/months/:month/report?format=pdf\|csv` | `payroll.view` | The monthly report with totals and one row per employee (PDF default, CSV opens safely in a spreadsheet). Audited. 404 for a month without payroll |
 | `GET /payroll/months/:month/lines/:lineId/payslip` | `payroll.view` | One employee's payslip as a PDF (locked months only, 409 `month_open`). Audited |
-| `GET /payroll/salaries` | `payroll.view` | Everyone's fixed monthly salary (`null` = none set). Audited. Salaries are set in People by the Director (`PATCH /employees/:empId/pay`, `people.manage_pay`, never one's own, confirm again) |
+| `GET /payroll/salaries` | `payroll.view` | Everyone's fixed monthly salary (`null` = none set). Audited. The Director can also set them in People (`PATCH /employees/:empId/pay`, `people.manage_pay`, never one's own, confirm again) |
+| `PUT /payroll/salaries/:empId` `{salary, reason}` | `payroll.prepare` | Sets one fixed salary and nothing else of the pay details. Never one's own (403); confirm again (`403 step_up_required`); 400 `employee_left`, `nothing_to_change`. Audit `employee.pay.updated` without the amount; the old value is kept in the profile history |
 | `GET /payroll/me` | `payroll.view_own` | The signed-in person's payslips of locked months, newest first (`status` locked or paid) |
 | `GET /payroll/me/:month/payslip` | `payroll.view_own` | The own payslip as a PDF; a month that is still open answers 404 |
 
@@ -966,6 +967,8 @@ are optional on them. `POST /daily-expenses/months/:month/record` answers `409 m
 | `POST /journal-entries {..., lines[].accountType?, links?, confirmDuplicate?, submit?}` | `finance.entry_create` | A draft may be unbalanced; `submit` finalizes it |
 | `POST /journal-entries/:id/submit` | `finance.entry_create` | Finalize: posts at once, or waits for the Director (above the large-entry amount, share capital or loan lines, reversal of an approved entry) |
 | `DELETE /journal-entries/:id` | the maker | Drafts only; the row is kept, hidden |
+| `POST /journal-entries/:id/reopen {reason}` | `finance.entry_create`, the maker | A posted or waiting hand-made entry goes back to draft (history event `reopened` keeps what it said). `403 not_maker`; `409 already_reversed`, `already_corrected`, `period_closed`, `entry_matched`, `invalid_transition` |
+| `POST /journal-entries/:id/delete {reason}` | `finance.entry_create`, the maker | The same checks; the entry is opened and removed in one step. The row is kept, hidden |
 | `GET /journal-entries/linkable?type=daily_record\|invoice\|bill\|subscription&q` | `finance.view` | Records to link, with the entries that already hold them |
 | `POST /journal-entries/:id/links {type, id, confirmDuplicate?}`, `DELETE /journal-entries/:id/links/:linkId` | `finance.entry_create` | A record already in another entry: `409 already_posted` until confirmed |
 | `GET /daily-expenses/records?from&to&type&status&category&q` | `finance.view` | `{ from, to, items, totals }` |

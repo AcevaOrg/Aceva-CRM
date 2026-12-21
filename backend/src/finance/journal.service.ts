@@ -16,7 +16,7 @@ import { dayOf, dbDate, firstDayOfMonth, lastDayOfMonth, monthOf, pkDate } from 
 import { OutboxService } from '../events/outbox.service';
 import type { AccountGroup, Currency, JournalSource, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { DIRECTOR_LEVEL, labelFor, levelCovers, mayFinalizeAlone, ownerNotice, requiredApprovalLevel } from './approval-tier';
+import { DIRECTOR_LEVEL, labelFor, levelCovers, mayFinalizeAlone, ownerNotice, REOPENABLE_SOURCES, requiredApprovalLevel } from './approval-tier';
 import { badRequest, conflict, forbidden, notFound } from './finance-errors';
 import { FinanceViews } from './finance-views';
 import { LedgerLinksService } from './ledger-links.service';
@@ -332,12 +332,14 @@ export class JournalService {
     if (!this.manualWorkflow() || e.makerId !== actorId) return false;
     // A corrected copy cannot post before its original's reversal: it waits for approval like that reversal does.
     if (e.correctsId && !(await db.journalEntry.findFirst({ where: { reversalOfId: e.correctsId, status: 'posted' }, select: { id: true } }))) return false;
+    // An entry the Director once approved (and was opened again) goes back to the Director.
+    const approvedBefore = await db.journalEntryEvent.findFirst({ where: { entryId: e.id, action: 'approved' }, select: { id: true } });
     return mayFinalizeAlone({
       source: e.source,
       totalBase: dec(e.totalBase),
       largeAbove: await this.stepUpAbove(db),
       touchesCapitalOrLoan: e.lines.some((l) => l.account.requiresOwnerApproval || l.account.statementRole === 'share_capital' || l.account.statementRole === 'loan'),
-      undoesApprovedEntry: !!e.reversalOf?.approvedBy,
+      undoesApprovedEntry: !!e.reversalOf?.approvedBy || !!approvedBefore,
     });
   }
 
@@ -403,18 +405,78 @@ export class JournalService {
         if (!e || e.removedAt) throw notFound('Entry');
         if (e.status !== 'draft') throw conflict('invalid_transition', 'Only a draft can be deleted; a posted entry is reversed instead');
         if (e.makerId !== actor.id) throw forbidden('not_maker', 'Only the person who made this draft can delete it');
-        await this.assertOpen(tx, dayOf(e.entryDate));
-        await tx.journalEntryLink.deleteMany({ where: { entryId: id } });
-        const { count } = await tx.journalEntry.updateMany({
-          where: { id, status: 'draft' },
-          data: { status: 'rejected', removedAt: this.clock.now(), removedBy: actor.id, rejectedBy: actor.id, rejectedReason: 'Draft deleted', updatedBy: actor.id },
-        });
-        if (count === 0) throw conflict('state_changed', 'This entry changed meanwhile; reload it');
-        await tx.journalEntryEvent.create({ data: { entryId: id, action: 'deleted', actorId: actor.id } });
-        await this.audit.record({ actorId: actor.id, action: 'finance.entry.draft_deleted', targetType: 'journal_entry', targetId: e.number, ...client }, tx);
+        await this.removeTx(tx, actor, e, client);
       }),
     );
     return { deleted: true };
+  }
+
+  /** Turns a draft into the hidden, rejected entry that a deleted entry is. */
+  private async removeTx(tx: Prisma.TransactionClient, actor: Actor, e: { id: string; number: string; entryDate: Date }, client: RequestInfo, reason?: string): Promise<void> {
+    await this.assertOpen(tx, dayOf(e.entryDate));
+    await tx.journalEntryLink.deleteMany({ where: { entryId: e.id } });
+    const { count } = await tx.journalEntry.updateMany({
+      where: { id: e.id, status: 'draft' },
+      data: { status: 'rejected', removedAt: this.clock.now(), removedBy: actor.id, rejectedBy: actor.id, rejectedReason: reason ? `Deleted: ${reason}` : 'Draft deleted', updatedBy: actor.id },
+    });
+    if (count === 0) throw conflict('state_changed', 'This entry changed meanwhile; reload it');
+    await tx.journalEntryEvent.create({ data: { entryId: e.id, action: 'deleted', actorId: actor.id, note: reason ?? null } });
+    await this.audit.record({ actorId: actor.id, action: reason ? 'finance.entry.deleted' : 'finance.entry.draft_deleted', targetType: 'journal_entry', targetId: e.number, reason, ...client }, tx);
+  }
+
+  /**
+   * Manual workflow: the maker opens a finalized (or waiting) entry again, so it can be changed. It becomes a draft: out of the
+   * books until it is finalized again. The figures it had are kept in its history.
+   */
+  async reopen(actor: Actor, id: string, reason: string, client: RequestInfo): Promise<EntryView> {
+    await withDbRules(() => this.prisma.$transaction(async (tx) => void (await this.reopenTx(tx, actor, id, reason.trim(), client))));
+    return this.view(actor, id);
+  }
+
+  /** Deletes a finalized (or waiting) entry: opened again and removed in one step, so it is never left half done. */
+  async removeEntry(actor: Actor, id: string, reason: string, client: RequestInfo): Promise<{ deleted: true }> {
+    await withDbRules(() =>
+      this.prisma.$transaction(async (tx) => {
+        const e = await this.reopenTx(tx, actor, id, reason.trim(), client);
+        await this.removeTx(tx, actor, e, client, reason.trim());
+      }),
+    );
+    return { deleted: true };
+  }
+
+  private async reopenTx(tx: Prisma.TransactionClient, actor: Actor, id: string, reason: string, client: RequestInfo) {
+    const e = await tx.journalEntry.findUnique({
+      where: { id },
+      include: {
+        lines: { orderBy: { lineNo: 'asc' }, include: { account: { select: { code: true, name: true } } } },
+        reversedBy: { where: { status: { not: 'rejected' } }, take: 1, select: { number: true } },
+      },
+    });
+    if (!e || e.removedAt) throw notFound('Entry');
+    if (e.status !== 'posted' && e.status !== 'pending_approval') throw conflict('invalid_transition', 'Only a finalized entry, or one waiting for approval, can be opened again');
+    if (e.makerId !== actor.id) throw forbidden('not_maker', 'Only the person who made this entry can change or delete it');
+    if (!this.manualWorkflow() || !REOPENABLE_SOURCES.includes(e.source)) throw conflict('invalid_transition', 'An entry created by the system cannot be changed by hand; reverse it instead');
+    if (e.reversedBy.length > 0) throw conflict('already_reversed', `${e.reversedBy[0].number} reverses this entry; delete that one first`);
+    if (e.reversalOfId) {
+      const copy = await tx.journalEntry.findFirst({ where: { correctsId: e.reversalOfId, status: { not: 'rejected' } }, select: { number: true } });
+      if (copy) throw conflict('already_corrected', `This reversal cancels the entry that was already corrected by ${copy.number}`, { correctedBy: copy.number });
+    }
+    await this.assertOpen(tx, dayOf(e.entryDate));
+    if (await tx.bankStatementLine.count({ where: { matchedLineId: { in: e.lines.map((l) => l.id) } } })) {
+      throw conflict('entry_matched', 'This entry is matched to a bank statement line; unmatch it first');
+    }
+
+    const was = e.lines.map((l) => `${l.account.code} ${l.account.name} ${dec(l.debit).gt(0) ? `Dr ${money(l.debit)}` : `Cr ${money(l.credit)}`}`).join(', ');
+    const note = `${reason}. It was: ${dayOf(e.entryDate)}, ${e.description}, ${e.currency}: ${was}`.slice(0, 2000);
+    const { count } = await tx.journalEntry.updateMany({
+      where: { id, status: e.status },
+      data: { status: 'draft', finalizedBy: null, approvedBy: null, postedAt: null, submittedAt: null, requiredLevel: null, updatedBy: actor.id },
+    });
+    if (count === 0) throw conflict('state_changed', 'This entry changed meanwhile; reload it');
+    await tx.journalEntryEvent.create({ data: { entryId: id, action: 'reopened', actorId: actor.id, note } });
+    // No amounts in the audit log: what the entry said is in its own history.
+    await this.audit.record({ actorId: actor.id, action: 'finance.entry.reopened', targetType: 'journal_entry', targetId: e.number, reason, details: { was: e.status }, ...client }, tx);
+    return e;
   }
 
   async update(actor: Actor, id: string, dto: Omit<ManualEntryDto, 'submit'>, client: RequestInfo): Promise<EntryView> {

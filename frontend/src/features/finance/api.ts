@@ -88,6 +88,10 @@ export const financeApi = {
   entry: (id: string) => http.get<EntryView>(`/journal-entries/${id}`),
   finalize: (id: string) => http.post<EntryView>(`/journal-entries/${id}/submit`),
   removeDraft: (id: string) => http.delete(`/journal-entries/${id}`),
+  /** Your own finalized or waiting entry goes back to draft, to be changed. */
+  reopenEntry: (input: { id: string; reason: string }) => http.post(`/journal-entries/${input.id}/reopen`, { reason: input.reason }),
+  /** Your own finalized or waiting entry leaves the books for good. */
+  deleteEntry: (input: { id: string; reason: string }) => http.post(`/journal-entries/${input.id}/delete`, { reason: input.reason }),
   linkable: (type: LinkedRecordType, q?: string) => http.get<LinkableRecordView[]>("/journal-entries/linkable", { type, q }),
   addLink: (entryId: string, type: LinkedRecordType, id: string, confirmDuplicate?: boolean) =>
     http.post<EntryView>(`/journal-entries/${entryId}/links`, { type, id, ...(confirmDuplicate ? { confirmDuplicate } : {}) }),

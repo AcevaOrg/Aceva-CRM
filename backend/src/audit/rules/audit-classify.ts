@@ -273,6 +273,8 @@ const TABLE: ReadonlyArray<readonly [string, AuditCategory, string]> = [
   ['finance.receipt.removed', 'delete', 'Removed an attachment ({id})'],
   ['finance.entry.finalized', 'post', 'Finalized journal entry {id}'],
   ['finance.entry.draft_deleted', 'delete', 'Deleted draft journal entry {id}'],
+  ['finance.entry.reopened', 'reopen', 'Opened journal entry {id} again to change it'],
+  ['finance.entry.deleted', 'delete', 'Deleted finalized journal entry {id}'],
   ['finance.entry.linked', 'edit', 'Linked a record to journal entry {id}'],
   ['finance.entry.unlinked', 'edit', 'Removed a record link from journal entry {id}'],
   ['statements.manual.created', 'create', 'Started a prepared financial statement ({id})'],

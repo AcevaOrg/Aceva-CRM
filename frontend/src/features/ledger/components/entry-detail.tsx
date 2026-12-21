@@ -42,6 +42,7 @@ const EVENT: Record<EntryEvent["action"], { label: string; color: string }> = {
   finalized: { label: "Finalized", color: "var(--success)" },
   posted: { label: "Posted to the ledger", color: "var(--success)" },
   reversed: { label: "Reversed", color: "var(--warning)" },
+  reopened: { label: "Opened again", color: "var(--warning)" },
   ceo_notified: { label: "CEO / Founder / Owner notified (view only)", color: "var(--warning)" },
   blocked: { label: "Blocked (maker-checker)", color: "var(--danger)" },
 };
@@ -74,6 +75,10 @@ function EntryDetail({ id }: { id: string }) {
   const finalize = useFinanceAction(financeApi.finalize);
   const removeDraft = useFinanceDelete(financeApi.removeDraft);
   const [deleting, setDeleting] = React.useState(false);
+  // Your own finalized (or waiting) entry: open it again to change it, or delete it.
+  const reopen = useFinanceAction(financeApi.reopenEntry);
+  const removeReason = React.useRef("");
+  const removeEntry = useFinanceDelete((entryId: string) => financeApi.deleteEntry({ id: entryId, reason: removeReason.current }));
 
   if (q.isPending) return <ListSkeleton rows={8} className="mt-6" />;
   if (q.isError) return (q.error as { status?: number }).status === 404 ? <NotFoundBlock /> : <ErrorState error={q.error} onRetry={() => q.refetch()} />;
@@ -118,7 +123,7 @@ function EntryDetail({ id }: { id: string }) {
   const doReverse = async () => {
     const reason = await askReason({
       title: `Reverse ${e.number}`,
-      description: "Posted entries are never edited or deleted. A reversing draft is created that cancels this one; it goes through normal approval. Then enter the correct entry.",
+      description: "This keeps the entry and cancels it with a second one, so both stay in the ledger. A reversing draft is created; finalize it like any entry.",
       confirmLabel: "Create reversing draft",
       options: ["Entered twice", "Wrong account", "Wrong amount", "Wrong period", "Other"],
     });
@@ -152,6 +157,42 @@ function EntryDetail({ id }: { id: string }) {
       router.push("/finance/ledger");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't delete the draft.");
+    }
+  };
+
+  const doEdit = async () => {
+    const reason = await askReason({
+      title: `Edit ${e.number}`,
+      description: "It becomes a draft and is out of the books until you finalize it again. Your reason and what the entry said before are kept in its history.",
+      confirmLabel: "Open for editing",
+      minLength: 5,
+      placeholder: "For example: Wrong amount entered",
+    });
+    if (!reason) return;
+    try {
+      await reopen.mutateAsync({ id: e.id, reason });
+      router.push(`/finance/ledger/new?edit=${e.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't open the entry.");
+    }
+  };
+  const doRemove = async () => {
+    const reason = await askReason({
+      title: `Delete ${e.number}`,
+      description: `${e.description}. It leaves the books and the ledger list. The record and your reason are kept in the audit log.`,
+      confirmLabel: "Delete entry",
+      destructive: true,
+      minLength: 5,
+      placeholder: "For example: Entered twice",
+    });
+    if (!reason) return;
+    removeReason.current = reason;
+    try {
+      await removeEntry.mutateAsync(e.id);
+      toast.success(`${e.number} deleted`);
+      router.push("/finance/ledger");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't delete the entry.");
     }
   };
 
@@ -209,6 +250,18 @@ function EntryDetail({ id }: { id: string }) {
                 </Button>
                 <Button onClick={doApprove} loading={approve.isPending}>
                   <Check /> Approve and post
+                </Button>
+              </>
+            )}
+            {view?.canChange && (
+              <>
+                {e.source === "manual" && (
+                  <Button variant="outline" onClick={doEdit} loading={reopen.isPending}>
+                    <FilePen /> Edit
+                  </Button>
+                )}
+                <Button variant="ghost" onClick={doRemove} loading={removeEntry.isPending}>
+                  <Trash2 /> Delete
                 </Button>
               </>
             )}

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { daySchema, decisionReasonSchema, moneySchema, monthSchema } from './shared';
+import { daySchema, decisionReasonSchema, moneySchema, monthSchema, positiveMoneySchema } from './shared';
 
 /**
  * Fixed salary payroll: request schemas (validated by the server with createZodDto) and response types, shared with the website.
@@ -39,6 +39,18 @@ export const updatePayrollLineSchema = z
 export type UpdatePayrollLineRequest = z.infer<typeof updatePayrollLineSchema>;
 
 /** Opening a locked month again needs a reason (kept in the audit log). Refused once any salary is marked paid. */
+/**
+ * One employee's fixed monthly salary, set from Payroll by the Finance duty. Only the salary: bank details and allowances are
+ * refused here, they stay with the Director on the person's Pay tab.
+ */
+export const setFixedSalarySchema = z
+  .object({
+    salary: positiveMoneySchema.refine((v) => Number(v) <= 9_999_999_999, 'That amount is too large'),
+    reason: decisionReasonSchema,
+  })
+  .strict();
+export type SetFixedSalaryRequest = z.infer<typeof setFixedSalarySchema>;
+
 export const reopenPayrollMonthSchema = z.object({ reason: decisionReasonSchema });
 export type ReopenPayrollMonthRequest = z.infer<typeof reopenPayrollMonthSchema>;
 

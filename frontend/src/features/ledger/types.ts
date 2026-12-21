@@ -89,7 +89,7 @@ export interface JournalLine {
 export interface EntryEvent {
   at: string;
   by: string;
-  action: "created" | "edited" | "submitted" | "approved" | "rejected" | "finalized" | "posted" | "reversed" | "ceo_notified" | "blocked";
+  action: "created" | "edited" | "submitted" | "approved" | "rejected" | "finalized" | "posted" | "reversed" | "reopened" | "ceo_notified" | "blocked";
   note?: string;
 }
 
