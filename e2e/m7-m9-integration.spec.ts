@@ -30,9 +30,11 @@ const SLABS = {
 
 test.describe.configure({ mode: 'serial' });
 
+// Skipped: the old payroll (runs, approval chain, tax slabs, automatic salary entry in the ledger) was replaced by the fixed salary payroll.
+
 let entryId = '';
 
-test('M3 -> M7 -> M8: pay on file, the run is calculated (the attendance month stays open), prepared, and approved by the Director (locking the month)', async ({ playwright }) => {
+test.skip('M3 -> M7 -> M8: pay on file, the run is calculated (the attendance month stays open), prepared, and approved by the Director (locking the month)', async ({ playwright }) => {
   // Real timing: two "confirm again" steps by the Director, each waiting for a fresh authenticator code (never reused).
   test.setTimeout(120_000);
   const director = await apiAs(playwright, DIRECTOR);
@@ -77,7 +79,7 @@ test('M3 -> M7 -> M8: pay on file, the run is calculated (the attendance month s
   }
 });
 
-test('M8 -> M9: the run screen and the ledger screen show the same balanced salary entry', async ({ browser, playwright }) => {
+test.skip('M8 -> M9: the run screen and the ledger screen show the same balanced salary entry', async ({ browser, playwright }) => {
   const fin = await apiAs(playwright, FINANCE);
   const entry = await (await fin.get(`/journal-entries/${entryId}`)).json();
   expect(entry.status).toBe('pending_approval');
@@ -93,7 +95,7 @@ test('M8 -> M9: the run screen and the ledger screen show the same balanced sala
   await context.close();
 });
 
-test('M9: the Director approves the salary entry whatever its amount (D26), never the preparer, and the employee sees the payslip', async ({ browser, playwright }) => {
+test.skip('M9: the Director approves the salary entry whatever its amount (D26), never the preparer, and the employee sees the payslip', async ({ browser, playwright }) => {
   test.setTimeout(120_000); // two "confirm again" steps, each waiting for a fresh authenticator code
   const fin = await apiAs(playwright, FINANCE);
   const entry = await (await fin.get(`/journal-entries/${entryId}`)).json();

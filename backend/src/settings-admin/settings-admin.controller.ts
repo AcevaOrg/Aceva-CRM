@@ -10,7 +10,7 @@ class HistoryQueryDto extends createZodDto(settingsHistoryQuerySchema) {}
 
 /**
  * The generic settings routes (Module 12). `SettingsAdminModule` is imported LAST in `AppModule`, so the static `/settings/...` routes
- * of the other modules (finance, work-schedule, office-networks, leave-entitlements, tax-slabs, score-weights, task-sizes) are
+ * of the other modules (finance, work-schedule, office-networks, leave-entitlements, score-weights, task-sizes) are
  * registered first and are never swallowed by `GET /settings/:section`. A test boots the app and requests every one of them.
  *
  * Every route here is `@Authenticated()` and the service decides, because a caller who may not see a section gets 404 (not 403), the

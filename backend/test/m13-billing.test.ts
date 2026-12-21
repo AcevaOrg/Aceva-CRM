@@ -557,6 +557,7 @@ describe('M13 subscriptions, renewals, usage and costs', () => {
     const byFinance = (await fin().post(`${API}/billing/subscriptions`).send({ ...body, vendor: 'Namecheap', product: 'Domain', renewalDate: addDays(today, 200) }).expect(201)).body;
     expect(byFinance).toMatchObject({ vendor: 'Namecheap', cost: '98.00', currency: 'PKR' });
     await t.as(CEO).post(`${API}/billing/subscriptions`).send(body).expect(404);
+    await fin().post(`${API}/billing/subscriptions`).send({ ...body, currency: 'USD' }).expect(400); // the register is in PKR
     // Subscription costs are kept in PKR only: another currency is refused, and leaving it out means PKR.
     await t.as(DIRECTOR).post(`${API}/billing/subscriptions`).send({ ...body, currency: 'USD' }).expect(400);
     await t.as(DIRECTOR).post(`${API}/billing/subscriptions`).send({ ...body, currency: 'EUR' }).expect(400);

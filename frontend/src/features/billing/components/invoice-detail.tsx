@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Ban, BellOff, BookOpen, Check, Clock, Download, HandCoins, Mail, Printer, Repeat, RotateCcw, Send, Sparkles } from "lucide-react";
+import { Ban, BellOff, BookOpen, Check, Clock, Download, HandCoins, Mail, Paperclip, Pencil, Printer, Repeat, RotateCcw, Send, Sparkles, Undo2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,9 +29,14 @@ import { ApiError } from "@/lib/api/mock";
 import { useCan, useViewer } from "@/lib/auth/viewer";
 import { formatDate, formatDateTime, pkCalendarDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { useBankAccounts, useCancelInvoice, useConfirmCustomer, useEmailInvoice, useInvoice, useRecordPayment, useRestoreInvoice, useSaveInvoiceInternalNotes, useSendInvoice, useStopRecurring } from "../hooks";
+import { FileCard } from "@/components/shared/timeline";
+import { viewFile } from "@/components/shared/file-viewer";
+import { LedgerCell, ledgerStays } from "@/features/finance/components/finance-bits";
+import { attachmentProblem, RECEIPT_ACCEPT, RECEIPT_EXTENSIONS } from "@/lib/attachments";
+import { billingApi } from "../api";
+import { useAddAttachment, useBankAccounts, useCancelInvoice, useConfirmCustomer, useEmailInvoice, useInvoice, useRecordPayment, useRemoveAttachment, useRemovePayment, useRestoreInvoice, useSaveInvoiceInternalNotes, useSendInvoice, useStopRecurring } from "../hooks";
 import { PAYMENT_METHOD, previewInvoiceOf, reminderLabel } from "../logic";
-import type { Invoice, InvoiceDetail as InvoiceDetailData, PaymentMethod, ReminderEvent } from "../types";
+import { canEditInvoice, type Invoice, type InvoiceDetail as InvoiceDetailData, type Payment, type PaymentMethod, type ReminderEvent } from "../types";
 import { InvoiceStatusBadge, InvoiceTypeLabel, ViewOnlyNote } from "./bits";
 import { InvoicePreview } from "./invoice-preview";
 
@@ -59,6 +64,8 @@ function InvoiceDetailBody({ id }: { id: string }) {
   const confirmClient = useConfirmCustomer();
   const saveInternalNotes = useSaveInvoiceInternalNotes();
   const canEditInvoices = useCan("billing.manage");
+  const canRecordMoney = useCan("finance.entry_create");
+  const removePayment = useRemovePayment();
   const stepUp = useStepUp();
   const askReason = useReason();
   const exportData = useExport();
@@ -86,17 +93,19 @@ function InvoiceDetailBody({ id }: { id: string }) {
   const onSend = async () => {
     try {
       await send.mutateAsync(inv.id);
-      if (LIVE) toast.success("Invoice issued", { description: "Its ledger entry waits for approval. The client is emailed only once the entry is approved (when customer emails are set up)." });
+      if (LIVE) toast.success("Invoice issued", { description: "It now counts as receivable until it is marked paid. Reminders are scheduled." });
       else toast.success(`${inv.number} sent to ${customer.name}`, { description: `Emailed to ${customer.email || "the customer"}. Reminders are scheduled.` });
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't send the invoice.");
     }
   };
   const onCancel = async () => {
-    const reason = await askReason({ title: `Cancel ${inv.number}`, description: "The invoice is kept with a Cancelled status; nothing is deleted. A reason is required.", confirmLabel: "Cancel invoice", destructive: true });
+    // An invoice the system booked itself is reversed by cancelling it; one booked by hand keeps its entries as they are.
+    const booked = !!inv.ledgerEntryNumber;
+    const reason = await askReason({ title: `Cancel ${inv.number}`, description: `The invoice is kept with a Cancelled status; nothing is deleted. A reason is required.${booked ? "" : ledgerStays(inv.ledgerEntries)}`, confirmLabel: "Cancel invoice", destructive: true });
     if (!reason) return;
-    // Cancelling an issued invoice reverses money: the server asks for the password again.
-    if (LIVE && inv.status !== "draft" && !(await stepUp({ action: `Cancel ${inv.number}`, detail: "A reversing entry is made; it waits for approval." }))) return;
+    // The server asks for the password again before an issued invoice is cancelled.
+    if (LIVE && inv.status !== "draft" && !(await stepUp({ action: `Cancel ${inv.number}`, detail: booked ? "A reversing entry is made; it waits for approval." : "A cancelled invoice cannot be restored afterwards." }))) return;
     try {
       await cancel.mutateAsync({ id: inv.id, reason });
       toast.success(`${inv.number} cancelled`, { description: LIVE && inv.ledgerEntryStatus === "posted" ? "A reversing entry waits for approval. Scheduled reminders were stopped." : "Scheduled reminders were stopped." });
@@ -130,6 +139,21 @@ function InvoiceDetailBody({ id }: { id: string }) {
     }
   };
   const invoiceEmailed = !!inv.emailedAt || (q.data.emails ?? []).some((e) => e.kind === "invoice" && e.status !== "skipped" && e.status !== "failed");
+  const onMarkUnpaid = async (p: Payment) => {
+    const reason = await askReason({
+      title: `Mark ${formatMoney(p.amount, { exact: true })} unpaid`,
+      description: "Use this for a payment recorded by mistake. It is taken off the invoice and kept in the history.",
+      confirmLabel: "Mark unpaid",
+      destructive: true,
+    });
+    if (!reason) return;
+    try {
+      await removePayment.mutateAsync({ invoiceId: inv.id, paymentId: p.id, reason });
+      toast.success("Payment taken back");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't take the payment back.");
+    }
+  };
 
   return (
     <>
@@ -174,7 +198,14 @@ function InvoiceDetailBody({ id }: { id: string }) {
                   <RotateCcw /> Restore
                 </Button>
               )}
-              {LIVE && open && !invoiceEmailed && inv.ledgerEntryStatus === "posted" && (
+              {canEditInvoice(inv) && (
+                <Button variant="outline" asChild>
+                  <Link href={`/billing/invoices/new?edit=${inv.id}`}>
+                    <Pencil /> Edit
+                  </Link>
+                </Button>
+              )}
+              {LIVE && open && !invoiceEmailed && (inv.ledgerEntryStatus === "posted" || !inv.ledgerEntryNumber) && (
                 <Button variant="outline" onClick={onEmail} loading={emailInvoice.isPending}>
                   <Mail /> Email to client
                 </Button>
@@ -252,6 +283,13 @@ function InvoiceDetailBody({ id }: { id: string }) {
                 <span className="text-[12.5px] text-muted-foreground">of {formatMoney(inv.total, { exact: true })}</span>
               </div>
               <Progress value={paid} max={total || 1} barClassName={inv.status === "paid" ? "bg-success" : inv.status === "overdue" ? "bg-danger" : "bg-zone-finance"} label="Paid so far" />
+              {inv.description && <p className="whitespace-pre-wrap break-words text-[13px]">{inv.description}</p>}
+              {inv.status === "paid" && inv.paidOn && (
+                <p className="text-[12.5px] text-muted-foreground">
+                  Paid on {formatDate(inv.paidOn)}
+                  {inv.paymentMethod ? ` by ${(PAYMENT_METHOD[inv.paymentMethod as PaymentMethod] ?? inv.paymentMethod).toLowerCase()}` : ""}.
+                </p>
+              )}
               <p className="text-[12.5px] text-muted-foreground">
                 {inv.status === "paid"
                   ? "Paid in full."
@@ -283,7 +321,7 @@ function InvoiceDetailBody({ id }: { id: string }) {
             <CardHeader>
               <div>
                 <CardTitle>Payments</CardTitle>
-                <CardDescription>{LIVE ? "Each payment is a ledger entry; it counts once approved." : "Each payment is posted to the ledger."}</CardDescription>
+                <CardDescription>{LIVE ? "A payment counts when it is recorded. The books change only by a journal entry." : "Each payment is posted to the ledger."}</CardDescription>
               </div>
             </CardHeader>
             <CardContent>
@@ -312,7 +350,14 @@ function InvoiceDetailBody({ id }: { id: string }) {
                           </Link>
                         )}
                       </div>
-                      <Money value={p.amount} exact className="text-[13px]" />
+                      <div className="grid justify-items-end gap-1">
+                        <Money value={p.amount} exact className="text-[13px]" />
+                        {!p.ledgerEntryNumber && canEditInvoices && canRecordMoney && (
+                          <Button size="sm" variant="ghost" className="h-7 px-2 text-[12px]" onClick={() => onMarkUnpaid(p)}>
+                            <Undo2 /> Mark unpaid
+                          </Button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -344,12 +389,19 @@ function InvoiceDetailBody({ id }: { id: string }) {
             </CardContent>
           </Card>
 
+          {LIVE && <Attachments invoice={inv} canManage={canEditInvoices} />}
+
           <Card>
             <CardHeader>
               <CardTitle>Ledger</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-2 text-[13px]">
-              {inv.ledgerEntryNumber ? (
+              {LIVE && inv.status !== "draft" ? (
+                <div className="grid gap-1.5">
+                  <LedgerCell type="invoice" id={inv.id} reference={inv.number} entries={inv.ledgerEntries} canEnter={inv.status !== "cancelled"} />
+                  {!inv.ledgerEntries?.length && <p className="text-[12.5px] text-muted-foreground">Nothing is posted by itself. Make the journal entry when you book it.</p>}
+                </div>
+              ) : inv.ledgerEntryNumber ? (
                 <p className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">Invoice entry</span>
                   <Link href="/finance/ledger" className="inline-flex items-center gap-1 text-primary hover:underline">
@@ -358,9 +410,7 @@ function InvoiceDetailBody({ id }: { id: string }) {
                 </p>
               ) : (
                 <p className="text-muted-foreground">
-                  {LIVE
-                    ? "A draft is not in the ledger. Issuing it creates its entry (Dr Accounts receivable, Cr Income), which waits for approval."
-                    : "Posted to the ledger when the invoice is sent (Dr Accounts receivable, Cr Revenue)."}
+                  {LIVE ? "A draft is not in the ledger." : "Posted to the ledger when the invoice is sent (Dr Accounts receivable, Cr Revenue)."}
                 </p>
               )}
               {inv.ledgerEntryStatus && (
@@ -387,6 +437,75 @@ function InvoiceDetailBody({ id }: { id: string }) {
 
       {payOpen && <RecordPaymentDialog invoice={inv} onClose={() => setPayOpen(false)} />}
     </>
+  );
+}
+
+/** Files kept with the invoice: the signed copy, a purchase order, proof of payment. Never sent to the customer. */
+function Attachments({ invoice, canManage }: { invoice: Invoice; canManage: boolean }) {
+  const add = useAddAttachment();
+  const remove = useRemoveAttachment();
+  const input = React.useRef<HTMLInputElement>(null);
+  const files = invoice.attachments ?? [];
+  if (!files.length && !canManage) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Attachments</CardTitle>
+          <CardDescription>PDF, photo, Excel or ZIP, up to 10 MB. Never sent to the customer.</CardDescription>
+        </div>
+        {canManage && (
+          <Button size="sm" variant="outline" onClick={() => input.current?.click()} loading={add.isPending}>
+            <Paperclip /> Attach
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent className="grid gap-2">
+        <input
+          ref={input}
+          type="file"
+          accept={RECEIPT_ACCEPT}
+          className="hidden"
+          aria-label="Attach a file to the invoice"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            const problem = attachmentProblem(file, RECEIPT_EXTENSIONS);
+            if (problem) return void toast.error(problem);
+            try {
+              await add.mutateAsync({ invoiceId: invoice.id, file });
+              toast.success("File attached");
+            } catch (err) {
+              toast.error(err instanceof ApiError ? err.message : "Couldn't attach the file.");
+            }
+          }}
+        />
+        {!files.length && <p className="text-[13px] text-muted-foreground">No files yet.</p>}
+        {files.map((f) => (
+          <div key={f.id} className="relative">
+            <FileCard file={f} onOpen={() => viewFile({ fileName: f.fileName, mimeType: f.mimeType, sizeBytes: f.sizeBytes, load: () => billingApi.attachment(invoice.id, f.id) })} />
+            {canManage && (
+              <button
+                type="button"
+                className="absolute right-2 top-2 rounded p-1 text-muted-foreground hover:bg-muted"
+                aria-label={`Remove ${f.fileName}`}
+                onClick={async () => {
+                  try {
+                    await remove.mutateAsync({ invoiceId: invoice.id, attachmentId: f.id });
+                    toast.success("File removed from the invoice");
+                  } catch (err) {
+                    toast.error(err instanceof ApiError ? err.message : "Couldn't remove the file.");
+                  }
+                }}
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -445,7 +564,7 @@ function LiveExtras({ data }: { data: InvoiceDetailData }) {
         <CardHeader>
           <div>
             <CardTitle>Emails to the client</CardTitle>
-            <CardDescription>Sent from the address in the billing settings, only after the invoice&apos;s ledger entry is approved. Nothing is sent while customer emails are off.</CardDescription>
+            <CardDescription>Sent from the address in the billing settings. Nothing is sent while customer emails are off.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
@@ -500,10 +619,10 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
   const onSubmit = handleSubmit(async (v) => {
     if (Number(v.amount) > balance + 0.005) return toast.error(`That's more than the balance (${formatMoney(balance, { currency: invoice.currency, exact: true })}).`);
     const bank = bankAccountId || accounts[0]?.id;
-    if (LIVE && !bank) return toast.error(`No ${invoice.currency} bank account is set up in the ledger.`);
     try {
       await record.mutateAsync({ id: invoice.id, input: { date: new Date(`${v.date}T12:00`).toISOString(), amount: v.amount, method: v.method as PaymentMethod, reference: v.reference.trim() || undefined, notes: v.notes.trim() || undefined, bankAccountId: bank, requestKey } });
-      if (LIVE) toast.success("Payment recorded", { description: "Its ledger entry waits for approval. The invoice counts it as paid once it is approved." });
+      if (LIVE && invoice.ledgerEntryNumber) toast.success("Payment recorded", { description: "Its ledger entry waits for approval. The invoice counts it as paid once it is approved." });
+      else if (LIVE) toast.success("Payment recorded", { description: "It counts on the invoice now. Make the journal entry when you book it." });
       else toast.success("Payment recorded", { description: after <= 0.005 ? `${invoice.number} is now paid. Remaining reminders were cancelled.` : `Balance now ${formatMoney(after, { currency: invoice.currency, exact: true })}.` });
       onClose();
     } catch (e) {

@@ -17,7 +17,7 @@ export const systemKeys = {
   integrity: ["system", "audit-integrity"] as const,
   settings: (section: SettingsSectionKey) => ["system", "settings", section] as const,
   settingsHistory: (section: SettingsSectionKey) => ["system", "settings-history", section] as const,
-  /** The live panels of the sections other modules own (task sizes, rates, tax slabs, security rules). */
+  /** The live panels of the sections other modules own (task sizes, rates, security rules). */
   linked: (name: string) => ["system", "settings-linked", name] as const,
   weights: ["system", "weights"] as const,
   backup: ["system", "backup"] as const,
@@ -132,7 +132,6 @@ export function useSaveSettings() {
       settingsApi.save(section, values, reason, version),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["system"] });
-      qc.invalidateQueries({ queryKey: ["payroll", "tax-slabs"] });
     },
   });
 }

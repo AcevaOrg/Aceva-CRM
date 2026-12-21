@@ -6,7 +6,7 @@ import { resetTestDatabase } from './helpers/reset-db';
 
 /**
  * Route-table test for the generic settings routes (Module 12). `GET /settings/:section` must not swallow the static `/settings/...`
- * routes that other modules already own: finance, work-schedule, office-networks, leave-entitlements, tax-slabs, score-weights,
+ * routes that other modules already own: finance, work-schedule, office-networks, leave-entitlements, score-weights,
  * task-sizes. Nest registers routes in the order the modules are imported, and `SettingsAdminModule` is imported last. This file proves it
  * two ways: the order of the real router table, and a request to every old route that only its own controller could answer.
  */
@@ -18,7 +18,7 @@ const FINANCE = 'ACV-0010';
 const API = '/api/v1';
 
 /** The static one-segment settings routes the modules owned before Module 12 (verified with `grep @Controller('settings`). */
-const KNOWN_STATIC = ['finance', 'work-schedule', 'office-networks', 'leave-entitlements', 'tax-slabs', 'score-weights', 'task-sizes'];
+const KNOWN_STATIC = ['finance', 'work-schedule', 'office-networks', 'leave-entitlements', 'score-weights', 'task-sizes'];
 
 let t: TestApp;
 
@@ -158,13 +158,6 @@ describe('every old settings route still reaches its own controller', () => {
     expect((await t.as(DEV).get(`${API}/settings/leave-entitlements?year=2027`).expect(403)).body.code).toBe('forbidden');
   });
 
-  it('/settings/tax-slabs (M8): the Director reads the slab versions, not a descriptor; a developer gets the module\'s own 403', async () => {
-    const res = await t.as(DIRECTOR).get(`${API}/settings/tax-slabs`).expect(200);
-    expect(res.body).not.toHaveProperty('kind');
-    expect((await t.as(DEV).get(`${API}/settings/tax-slabs`)).status).toBe(403);
-    await t.as(DEV).post(`${API}/settings/tax-slabs`).send({}).expect(403);
-  });
-
   it('/settings/score-weights (M6): the Director reads the versions; a developer gets 403 (the generic handler says 404)', async () => {
     const res = await t.as(DIRECTOR).get(`${API}/settings/score-weights`).expect(200);
     expect(res.body).not.toHaveProperty('kind');
@@ -194,7 +187,7 @@ describe('every old settings route still reaches its own controller', () => {
   });
 
   it('the generic names still answer next to the old routes: GET /settings lists, GET /settings/company reads, history reads', async () => {
-    expect(((await t.as(DIRECTOR).get(`${API}/settings`).expect(200)).body as unknown[]).length).toBe(18);
+    expect(((await t.as(DIRECTOR).get(`${API}/settings`).expect(200)).body as unknown[]).length).toBe(17);
     expect((await t.as(DIRECTOR).get(`${API}/settings/company`).expect(200)).body).toMatchObject({ kind: 'stored', section: 'company' });
     expect((await t.as(DIRECTOR).get(`${API}/settings/company/history`).expect(200)).body).toEqual({ section: 'company', items: [] });
   });

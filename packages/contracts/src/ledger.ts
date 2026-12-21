@@ -245,6 +245,44 @@ export interface ExchangeRateView {
 
 // ----------------------------------------------------------------------------------------------------------- journal entries
 
+/** The records a journal entry can be linked to, for traceability. Linking never posts anything. */
+export const linkedRecordTypeSchema = z.enum(['daily_record', 'invoice', 'bill', 'subscription']);
+export type LinkedRecordType = z.infer<typeof linkedRecordTypeSchema>;
+export const recordLinkSchema = z.object({ type: linkedRecordTypeSchema, id: uuid }).strict();
+export type RecordLinkInput = z.infer<typeof recordLinkSchema>;
+/** POST /journal-entries/:id/links. `confirmDuplicate` links a record that is already in another entry. */
+export const addEntryLinkSchema = z.object({ type: linkedRecordTypeSchema, id: uuid, confirmDuplicate: z.boolean().optional() }).strict();
+export type AddEntryLinkInput = z.infer<typeof addEntryLinkSchema>;
+export const linkableQuerySchema = z.object({ type: linkedRecordTypeSchema, q: z.string().trim().max(100).optional() });
+
+export interface EntryLinkView {
+  id: string;
+  type: LinkedRecordType;
+  recordId: string;
+  /** DR-2026-0001, INV-..., BILL-..., SUB-... */
+  reference: string;
+  /** 'YYYY-MM' for a subscription, else empty. */
+  period: string;
+  title: string;
+}
+
+/** A journal entry a record is already in. */
+export interface LedgerRefView {
+  entryId: string;
+  number: string;
+  status: EntryStatus;
+}
+
+export interface LinkableRecordView {
+  type: LinkedRecordType;
+  id: string;
+  reference: string;
+  title: string;
+  date: string;
+  amount: string;
+  postedIn: LedgerRefView[];
+}
+
 export const entryLineSchema = z
   .object({
     accountId: uuid,
@@ -253,6 +291,8 @@ export const entryLineSchema = z
     credit: sideSchema,
     partyId: uuid.optional(),
     empId: empIdSchema.optional(),
+    /** The account type shown in the ledger for this line. Missing = the type of the account. */
+    accountType: accountGroupSchema.optional(),
   })
   .refine((l) => (Number(l.debit ?? 0) > 0) !== (Number(l.credit ?? 0) > 0), { message: 'A line has a debit or a credit (one of them, more than zero)' });
 
@@ -266,10 +306,14 @@ export const createEntrySchema = z.object({
   /** USD only: PKR per 1 USD. Missing = the saved rate for the entry date. */
   exchangeRate: rateSchema.optional(),
   lines: z.array(entryLineSchema).min(2, 'An entry needs at least two lines').max(200),
-  /** Also submit it for approval in the same step. */
+  /** Also finalize it in the same step (large entries go to the Director for approval). */
   submit: z.boolean().optional(),
+  /** Records this entry was entered for. */
+  links: z.array(recordLinkSchema).max(20).optional(),
+  /** Link a record even though another entry already holds it. */
+  confirmDuplicate: z.boolean().optional(),
 });
-export const updateEntrySchema = createEntrySchema.omit({ submit: true });
+export const updateEntrySchema = createEntrySchema.omit({ submit: true, links: true, confirmDuplicate: true });
 
 export const reverseEntrySchema = z.object({ reason: decisionReasonSchema, date: daySchema.optional() });
 export const approveEntrySchema = z.object({ note: optionalText(500) });
@@ -283,6 +327,11 @@ export const entryListQuerySchema = pageQuerySchema.extend({
   projectId: uuid.optional(),
   /** Only entries waiting for the caller's approval. */
   awaitingMe: z.enum(['true', 'false']).optional(),
+  /** Entry dates, inclusive. */
+  from: daySchema.optional(),
+  to: daySchema.optional(),
+  /** Entries with a line of this account type. */
+  accountType: accountGroupSchema.optional(),
   q: z.string().trim().max(100).optional(),
 });
 
@@ -300,6 +349,8 @@ export interface EntryLineView {
   partyId: string | null;
   partyName: string | null;
   empId: string | null;
+  /** The type shown in the ledger: the one chosen for the line, else the account's. */
+  accountType?: AccountGroup;
 }
 
 export interface EntryEventView {
@@ -360,6 +411,12 @@ export interface EntryView {
   correctedByNumber?: string | null;
   /** A corrected copy cannot be approved before its original's reversal is posted: the number of that reversal (null = nothing to wait for). */
   approvalWaitsForNumber?: string | null;
+  /** Set when the maker finalized it alone (no second approval was needed). */
+  finalizedByEmpId?: string | null;
+  /** For a draft of the caller: finalizing posts it at once (false: it goes to the Director). */
+  finalizesAlone?: boolean;
+  /** The records it was entered for. */
+  links?: EntryLinkView[];
   lines: EntryLineView[];
   events: EntryEventView[];
   receipts: ReceiptView[];
@@ -384,7 +441,7 @@ export const invoiceLineSchema = z
     unitPrice: moneySchema,
     ...accountRef,
   })
-  .refine((l) => !!l.accountId !== !!l.accountCode, { message: 'Choose the income account of the line' });
+  .refine((l) => !(l.accountId && l.accountCode), { message: 'Give the income account of the line once' });
 
 export const createInvoiceSchema = z
   .object({
@@ -394,6 +451,8 @@ export const createInvoiceSchema = z
     currency: currencySchema.default('PKR'),
     exchangeRate: rateSchema.optional(),
     projectId: uuid.optional(),
+    /** What the invoice is for (shown on it). */
+    description: optionalText(2000),
     notes: optionalText(1000),
     /** For our team only: never on the invoice or in anything sent to the customer. */
     internalNotes: financeNoteSchema.optional(),
@@ -431,7 +490,11 @@ export interface InvoiceView {
   entryId: string | null;
   entryNumber: string | null;
   entryStatus: EntryStatus | null;
-  lines: { lineNo: number; description: string; quantity: string; unitPrice: string; amount: string; accountId: string; accountCode: string }[];
+  lines: { lineNo: number; description: string; quantity: string; unitPrice: string; amount: string; accountId: string | null; accountCode: string }[];
+  description?: string | null;
+  paidOn?: string | null;
+  paymentMethod?: string | null;
+  ledgerEntries?: LedgerRefView[];
 }
 
 export const createBillSchema = z
@@ -447,9 +510,26 @@ export const createBillSchema = z
     notes: financeNoteSchema.optional(),
     vendorRef: optionalText(80),
     total: positiveMoneySchema,
+    /** The expense category, in the finance person's words. */
+    category: optionalText(80),
   })
-  .refine((v) => !!v.accountId !== !!v.accountCode, { message: 'Choose the expense account', path: ['accountId'] })
+  .refine((v) => !(v.accountId && v.accountCode), { message: 'Give the expense account once', path: ['accountId'] })
   .refine((v) => v.dueDate >= v.billDate, { message: 'The due date cannot be before the bill date', path: ['dueDate'] });
+/** PATCH /bills/:id: the whole bill as it should now read (a bill with payments cannot change). */
+export const updateBillSchema = z
+  .object({
+    partyId: uuid,
+    billDate: daySchema,
+    dueDate: daySchema,
+    description: text(300),
+    notes: financeNoteSchema.optional(),
+    vendorRef: optionalText(80),
+    total: positiveMoneySchema,
+    category: optionalText(80),
+  })
+  .strict()
+  .refine((v) => v.dueDate >= v.billDate, { message: 'The due date cannot be before the bill date', path: ['dueDate'] });
+export type UpdateBillInput = z.infer<typeof updateBillSchema>;
 
 export interface BillView {
   id: string;
@@ -466,7 +546,8 @@ export interface BillView {
   paid: string;
   open: string;
   status: 'unpaid' | 'part_paid' | 'paid';
-  accountId: string;
+  /** null when no account was chosen (the manual workflow). */
+  accountId: string | null;
   accountCode: string;
   projectId: string | null;
   description: string;
@@ -476,18 +557,87 @@ export interface BillView {
   entryNumber: string | null;
   entryStatus: EntryStatus | null;
   receipts: ReceiptView[];
+  category?: string | null;
+  /** The latest payment: its day and how it was paid. */
+  paidOn?: string | null;
+  paymentMethod?: string | null;
+  ledgerEntries?: LedgerRefView[];
 }
 
 // ----------------------------------------------------------------------------------------------------------- daily expenses
 
 /** One everyday cost: what it was, how much (PKR) and the day it was spent. The invoice file is a separate, optional upload. */
+export const dailyRecordTypeSchema = z.enum(['income', 'expense']);
+export type DailyRecordType = z.infer<typeof dailyRecordTypeSchema>;
+export const dailyPaymentStatusSchema = z.enum(['paid', 'unpaid', 'pending']);
+export type DailyPaymentStatus = z.infer<typeof dailyPaymentStatusSchema>;
+
 export const dailyExpenseSchema = z
   .object({
     date: daySchema,
     title: text(200).refine((s) => !containsCardNumber(s), CARD_NUMBER_IN_NOTE_MESSAGE),
     amount: positiveMoneySchema,
+    /** Missing = expense. */
+    type: dailyRecordTypeSchema.optional(),
+    category: optionalText(80),
+    description: financeNoteSchema.optional(),
+    /** Missing = paid. */
+    paymentStatus: dailyPaymentStatusSchema.optional(),
+    /** The day it was paid or received; missing = the record's day, when paid. */
+    paidOn: daySchema.optional(),
+    paymentMethod: optionalText(40),
   })
   .strict();
+
+export const dailyRecordListQuerySchema = z.object({
+  from: daySchema,
+  to: daySchema,
+  type: dailyRecordTypeSchema.optional(),
+  status: dailyPaymentStatusSchema.optional(),
+  category: z.string().trim().max(80).optional(),
+  /** Words in the title, description, category or number. */
+  q: z.string().trim().max(100).optional(),
+});
+export type DailyRecordListQuery = z.infer<typeof dailyRecordListQuerySchema>;
+
+export interface DailyRecordTotals {
+  count: number;
+  income: string;
+  expense: string;
+  /** Income minus expense. */
+  net: string;
+  /** Income already received. */
+  received: string;
+  /** Expenses already paid. */
+  paymentsMade: string;
+  /** Expenses still to pay (unpaid and pending). */
+  payable: string;
+  /** Income still to receive (unpaid and pending). */
+  receivable: string;
+}
+
+export interface DailyRecordCategoryTotal {
+  category: string;
+  type: DailyRecordType;
+  total: string;
+}
+
+export interface DailyRecordListView {
+  from: string;
+  to: string;
+  items: DailyExpenseView[];
+  totals: DailyRecordTotals;
+}
+
+export interface DailyRecordMonthSummary {
+  month: string;
+  /** The month is over, so these are its closing figures. */
+  finished: boolean;
+  /** The month is closed in the ledger (records can no longer change). */
+  closed: boolean;
+  totals: DailyRecordTotals;
+  byCategory: DailyRecordCategoryTotal[];
+}
 export type DailyExpenseInput = z.infer<typeof dailyExpenseSchema>;
 
 /** Adding a finished month to the books: which expense account it was, and the account the money was paid from. */
@@ -501,6 +651,16 @@ export interface DailyExpenseView {
   amount: string;
   /** null when no invoice was added. */
   invoice: { fileName: string; mimeType: string; sizeBytes: number } | null;
+  /** The unique source reference, DR-2026-0001. */
+  number: string;
+  type: DailyRecordType;
+  category: string | null;
+  description: string | null;
+  paymentStatus: DailyPaymentStatus;
+  paidOn: string | null;
+  paymentMethod: string | null;
+  /** The journal entries it was entered in (by hand; recording never posts). */
+  ledgerEntries: LedgerRefView[];
 }
 
 /**
@@ -530,7 +690,8 @@ export const paymentAllocationSchema = z
 export const createPaymentSchema = z.object({
   direction: z.enum(['received', 'made']),
   partyId: uuid,
-  bankAccountId: uuid,
+  /** Optional: only needed when the server posts payments by itself. */
+  bankAccountId: uuid.optional(),
   paymentDate: daySchema,
   amount: positiveMoneySchema,
   /** USD bank accounts only. Missing = the saved rate for the payment date. */
@@ -547,7 +708,8 @@ export interface PaymentView {
   direction: 'received' | 'made';
   partyId: string;
   partyName: string;
-  bankAccountId: string;
+  /** null for a payment recorded without a bank account (the manual workflow). */
+  bankAccountId: string | null;
   bankAccountName: string;
   paymentDate: string;
   currency: 'PKR' | 'USD';

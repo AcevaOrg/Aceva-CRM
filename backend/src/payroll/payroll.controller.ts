@@ -1,284 +1,192 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
 import {
-  addPayrollItemSchema,
-  createPayrollAdjustmentSchema,
-  createPayrollRunSchema,
-  createSalaryAdvanceSchema,
-  createTaxSlabSetSchema,
-  empIdSchema,
-  markPayrollPaidSchema,
+  createPayrollMonthSchema,
   monthSchema,
-  returnPayrollRunSchema,
+  payPayrollSchema,
+  payrollReportQuerySchema,
+  reopenPayrollMonthSchema,
+  unpayPayrollLineSchema,
+  updatePayrollLineSchema,
 } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
-import { Authenticated, ClientInfo, CurrentActor, CurrentSessionId, FinanceScreen, RequestInfo, RequirePermission } from '../access/decorators';
+import { ClientInfo, CurrentActor, FinanceScreen, RequestInfo, RequirePermission } from '../access/decorators';
 import { createZodDto } from '../common/zod-validation.pipe';
-import { AdvancesService } from './advances.service';
-import { PayrollRunsService } from './payroll-runs.service';
-import { PayslipsService } from './payslips.service';
-import { TaxSlabsService } from './tax-slabs.service';
+import { PayrollDocumentsService, type PayrollFile } from './payroll-documents.service';
+import { PayrollMonthsService } from './payroll-months.service';
 
-class CreateRunDto extends createZodDto(createPayrollRunSchema) {}
-class AddItemDto extends createZodDto(addPayrollItemSchema) {}
-class ReturnRunDto extends createZodDto(returnPayrollRunSchema) {}
-class MarkPaidDto extends createZodDto(markPayrollPaidSchema) {}
-class CreateAdjustmentDto extends createZodDto(createPayrollAdjustmentSchema) {}
-class CreateAdvanceDto extends createZodDto(createSalaryAdvanceSchema) {}
-class CreateTaxSlabsDto extends createZodDto(createTaxSlabSetSchema) {}
-class MonthFilterDto extends createZodDto(z.object({ month: monthSchema.optional() })) {}
-class EmpFilterDto extends createZodDto(z.object({ empId: empIdSchema.optional() })) {}
+class CreateMonthDto extends createZodDto(createPayrollMonthSchema) {}
+class UpdateLineDto extends createZodDto(updatePayrollLineSchema) {}
+class ReopenDto extends createZodDto(reopenPayrollMonthSchema) {}
+class PayDto extends createZodDto(payPayrollSchema) {}
+class UnpayDto extends createZodDto(unpayPayrollLineSchema) {}
 class MonthParamDto extends createZodDto(z.object({ month: monthSchema })) {}
-class EmpParamDto extends createZodDto(z.object({ empId: empIdSchema })) {}
+class ReportQueryDto extends createZodDto(payrollReportQuerySchema) {}
+
+function send(res: Response, file: PayrollFile): StreamableFile | string {
+  res.setHeader('Content-Type', file.contentType);
+  res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+  res.setHeader('Cache-Control', 'no-store');
+  return typeof file.body === 'string' ? file.body : new StreamableFile(file.body);
+}
 
 /**
- * Module 8 management screens (plan section 12). Highly confidential (plan section 16): every route is a finance screen
- * (10-minute idle limit; a refused permission answers 404).
+ * Fixed salary payroll. Highly confidential: every management route is a finance screen (10-minute idle limit; a refused
+ * permission answers 404). One payroll per month: open (editable), locked (frozen, salaries can be marked paid), paid.
+ * Reading, the PDF payslips and the report need payroll.view (Finance, Director, Owner); changing anything needs payroll.prepare
+ * (the Finance duty). Fixed salaries themselves are set in People by the Director, never here.
  */
 @ApiTags('payroll')
 @Controller('payroll')
 export class PayrollController {
   constructor(
-    private readonly runs: PayrollRunsService,
-    private readonly advances: AdvancesService,
+    private readonly months: PayrollMonthsService,
+    private readonly documents: PayrollDocumentsService,
   ) {}
 
-  @Get('runs')
+  @Get('months')
   @FinanceScreen()
   @RequirePermission('payroll.view')
-  @ApiOperation({ summary: 'Payroll runs, newest month first, with totals and the ledger entry status' })
+  @ApiOperation({ summary: 'Every month that has a payroll, newest first, with its status and totals' })
   list() {
-    return this.runs.list();
+    return this.months.list();
   }
 
-  @Post('runs')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @ApiOperation({ summary: 'Start the run for a month (Finance). One run per month: PR-YYYY-MM' })
-  create(@CurrentActor() actor: Actor, @Body() body: CreateRunDto, @ClientInfo() client: RequestInfo) {
-    return this.runs.create(actor, body.month, client);
-  }
-
-  @Get('runs/:id')
+  @Get('salaries')
   @FinanceScreen()
   @RequirePermission('payroll.view')
-  @ApiOperation({ summary: 'One run (by id or PR-YYYY-MM): stage, totals, who prepared, reviewed and approved it, warnings' })
-  get(@Param('id') id: string) {
-    return this.runs.get(id);
+  @ApiOperation({ summary: "Everyone's fixed monthly salary (audited sensitive view). Salaries are changed in People by the Director" })
+  salaries(@CurrentActor() actor: Actor, @ClientInfo() client: RequestInfo) {
+    return this.months.salaries(actor, client);
   }
-
-  @Get('runs/:id/lines')
-  @FinanceScreen()
-  @RequirePermission('payroll.view')
-  @ApiOperation({ summary: 'The run with every salary line and its bonus/deduction items (audited sensitive view)' })
-  lines(@CurrentActor() actor: Actor, @Param('id') id: string, @ClientInfo() client: RequestInfo) {
-    return this.runs.lines(actor, id, client);
-  }
-
-  @Post('runs/:id/calculate')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'Lock the month in attendance (Module 7) and calculate every salary. Allowed again until prepared' })
-  calculate(@CurrentActor() actor: Actor, @Param('id') id: string, @ClientInfo() client: RequestInfo) {
-    return this.runs.calculate(actor, id, client);
-  }
-
-  @Post('runs/:id/items')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @ApiOperation({ summary: 'Add a bonus or deduction line for one employee (before the run is prepared; a calculated run is recalculated)' })
-  addItem(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: AddItemDto, @ClientInfo() client: RequestInfo) {
-    return this.runs.addItem(actor, id, body, client);
-  }
-
-  @Delete('runs/:id/items/:itemId')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @HttpCode(204)
-  @ApiOperation({ summary: 'Remove a manual bonus or deduction line (before the run is prepared)' })
-  async deleteItem(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('itemId', new ParseUUIDPipe()) itemId: string, @ClientInfo() client: RequestInfo) {
-    await this.runs.deleteItem(actor, id, itemId, client);
-  }
-
-  @Post('runs/:id/prepare')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'Finance prepares the calculated draft and sends it to the Director' })
-  prepare(@CurrentActor() actor: Actor, @Param('id') id: string, @ClientInfo() client: RequestInfo) {
-    return this.runs.prepare(actor, id, client);
-  }
-
-  @Post('runs/:id/review')
-  @FinanceScreen()
-  @RequirePermission('payroll.review')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'The Director reviews a prepared run (never the preparer)' })
-  review(@CurrentActor() actor: Actor, @Param('id') id: string, @ClientInfo() client: RequestInfo) {
-    return this.runs.review(actor, id, client);
-  }
-
-  @Post('runs/:id/approve')
-  @FinanceScreen()
-  @RequirePermission('payroll.approve')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'The Director approves a prepared run (confirm again; never the preparer), the Owner only a run the Director prepared. Issues payslips and creates the salary entry' })
-  approve(@CurrentActor() actor: Actor, @CurrentSessionId() sessionId: string | null, @Param('id') id: string, @ClientInfo() client: RequestInfo) {
-    return this.runs.approve(actor, sessionId, id, client);
-  }
-
-  @Post('runs/:id/return')
-  @FinanceScreen()
-  @RequirePermission('payroll.view')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'Send a prepared or reviewed run back to Finance with a reason (Director or CEO)' })
-  returnRun(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: ReturnRunDto, @ClientInfo() client: RequestInfo) {
-    return this.runs.returnRun(actor, id, body.reason, client);
-  }
-
-  @Post('runs/:id/mark-paid')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'Record the bank transfer: a payment entry clears salary payable (once per approved run)' })
-  markPaid(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() body: MarkPaidDto, @ClientInfo() client: RequestInfo) {
-    return this.runs.markPaid(actor, id, body, client);
-  }
-
-  @Post('runs/:id/repost-salary-entry')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'The ledger rejected the salary entry: create it again (only after a rejection)' })
-  repostSalaryEntry(@CurrentActor() actor: Actor, @Param('id') id: string, @ClientInfo() client: RequestInfo) {
-    return this.runs.repostSalaryEntry(actor, id, client);
-  }
-
-  @Get('runs/:id/bank-sheet')
-  @FinanceScreen()
-  @RequirePermission('payroll.export')
-  @ApiOperation({ summary: 'Bank transfer sheet (CSV, highly confidential, confirm again, logged). Approved runs only' })
-  async bankSheet(
-    @CurrentActor() actor: Actor,
-    @CurrentSessionId() sessionId: string | null,
-    @Param('id') id: string,
-    @ClientInfo() client: RequestInfo,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const sheet = await this.runs.bankSheet(actor, sessionId, id, client);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${sheet.fileName}"`);
-    res.setHeader('Cache-Control', 'no-store');
-    return sheet.csv;
-  }
-
-  @Get('adjustments')
-  @FinanceScreen()
-  @RequirePermission('payroll.view')
-  @ApiOperation({ summary: 'Adjustments (fixes to approved runs), optionally for one target month' })
-  adjustments(@Query() query: MonthFilterDto) {
-    return this.runs.listAdjustments(query.month);
-  }
-
-  @Post('adjustments')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @ApiOperation({ summary: 'Fix a mistake in an approved run through a later month (never by editing the approved run)' })
-  createAdjustment(@CurrentActor() actor: Actor, @Body() body: CreateAdjustmentDto, @ClientInfo() client: RequestInfo) {
-    return this.runs.createAdjustment(actor, body, client);
-  }
-
-  @Get('advances/me')
-  @RequirePermission('payroll.view_own')
-  @ApiOperation({ summary: 'My own salary advances and what remains to repay' })
-  myAdvances(@CurrentActor() actor: Actor) {
-    return this.advances.mine(actor);
-  }
-
-  @Get('advances')
-  @FinanceScreen()
-  @RequirePermission('payroll.view')
-  @ApiOperation({ summary: 'Salary advances (optionally one person) with repayments and the payout entry status' })
-  listAdvances(@Query() query: EmpFilterDto) {
-    return this.advances.list(query.empId);
-  }
-
-  @Post('advances')
-  @FinanceScreen()
-  @RequirePermission('payroll.prepare')
-  @ApiOperation({ summary: 'Record a salary advance; its payout entry waits for ledger approval, repayments start once it is posted' })
-  createAdvance(@CurrentActor() actor: Actor, @Body() body: CreateAdvanceDto, @ClientInfo() client: RequestInfo) {
-    return this.advances.create(actor, body, client);
-  }
-}
-
-/** Payslips: everyone sees their own; other people's need payroll.view (404 otherwise, audited). */
-@ApiTags('payslips')
-@Controller('payslips')
-export class PayslipsController {
-  constructor(private readonly payslips: PayslipsService) {}
 
   @Get('me')
   @RequirePermission('payroll.view_own')
-  @ApiOperation({ summary: 'My payslips, newest first' })
+  @ApiOperation({ summary: 'My payslips (locked months only), newest first' })
   mine(@CurrentActor() actor: Actor) {
-    return this.payslips.mine(actor);
+    return this.months.mine(actor);
   }
 
-  @Get('me/:month')
+  @Get('me/:month/payslip')
   @RequirePermission('payroll.view_own')
-  @ApiOperation({ summary: 'My payslip for a month: earnings, deductions, net, year-to-date net' })
-  mineFor(@CurrentActor() actor: Actor, @Param() params: MonthParamDto) {
-    return this.payslips.mineFor(actor, params.month);
+  @ApiOperation({ summary: 'My payslip for a month as a PDF (404 until the month is locked)' })
+  async myPayslip(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @ClientInfo() client: RequestInfo, @Res({ passthrough: true }) res: Response) {
+    return send(res, await this.documents.myPayslip(actor, params.month, client));
   }
 
-  @Get('employees/:empId')
+  @Get('months/:month')
   @FinanceScreen()
   @RequirePermission('payroll.view')
-  @ApiOperation({ summary: "Someone's payslips (finance and management; audited)" })
-  forEmployee(@CurrentActor() actor: Actor, @Param() params: EmpParamDto, @ClientInfo() client: RequestInfo) {
-    return this.payslips.forEmployee(actor, params.empId, client);
+  @ApiOperation({ summary: 'One month with every employee line (audited sensitive view). A month without a payroll answers status "none"' })
+  detail(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @ClientInfo() client: RequestInfo) {
+    return this.months.detail(actor, params.month, client);
   }
 
-  @Get(':id')
-  @Authenticated()
-  @ApiOperation({ summary: 'One payslip: own, or anyone with payroll.view (audited); 404 otherwise' })
-  byId(@CurrentActor() actor: Actor, @Param('id') id: string, @ClientInfo() client: RequestInfo) {
-    return this.payslips.byId(actor, id, client);
+  @Post('months')
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Open the payroll of a month: one line per employee who has a fixed salary' })
+  create(@CurrentActor() actor: Actor, @Body() body: CreateMonthDto, @ClientInfo() client: RequestInfo) {
+    return this.months.create(actor, body, client);
   }
 
-  @Get(':id/document')
-  @Authenticated()
-  @ApiOperation({ summary: 'The printable payslip (HTML until a PDF library is approved), same rules as GET /payslips/:id' })
-  async document(@CurrentActor() actor: Actor, @Param('id') id: string, @ClientInfo() client: RequestInfo, @Res({ passthrough: true }) res: Response) {
-    const html = await this.payslips.document(actor, id, client);
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
-    return html;
-  }
-}
-
-/** Income tax slabs (Settings; plan section 12). */
-@ApiTags('settings')
-@Controller('settings/tax-slabs')
-export class TaxSlabsController {
-  constructor(private readonly taxSlabs: TaxSlabsService) {}
-
-  @Get()
-  @Authenticated()
-  @ApiOperation({ summary: 'The tax slab version in force and every earlier version (payroll.view or settings.view)' })
-  list(@CurrentActor() actor: Actor) {
-    return this.taxSlabs.list(actor);
+  @Post('months/:month/refresh')
+  @HttpCode(200)
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Open month: add employees who are missing and bring fixed salaries up to what People holds today' })
+  refresh(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @ClientInfo() client: RequestInfo) {
+    return this.months.refresh(actor, params.month, client);
   }
 
-  @Post()
-  @RequirePermission('settings.manage')
-  @ApiOperation({ summary: 'Enter a NEW version of the yearly tax slabs (contiguous, increasing, rate 0..1); audited' })
-  create(@CurrentActor() actor: Actor, @Body() body: CreateTaxSlabsDto, @ClientInfo() client: RequestInfo) {
-    return this.taxSlabs.create(actor, body, client);
+  @Post('months/:month/lock')
+  @HttpCode(200)
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Lock the month: the lines are frozen and salaries can be marked paid' })
+  lock(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @ClientInfo() client: RequestInfo) {
+    return this.months.lock(actor, params.month, client);
+  }
+
+  @Post('months/:month/reopen')
+  @HttpCode(200)
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Open a locked month again (reason kept). Refused while any salary in it is marked paid' })
+  reopen(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @Body() body: ReopenDto, @ClientInfo() client: RequestInfo) {
+    return this.months.reopen(actor, params.month, body.reason, client);
+  }
+
+  @Patch('months/:month/lines/:lineId')
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Set the optional advance salary, income tax and other deductions (and a note) of one employee. Open month only' })
+  updateLine(
+    @CurrentActor() actor: Actor,
+    @Param() params: MonthParamDto,
+    @Param('lineId', ParseUUIDPipe) lineId: string,
+    @Body() body: UpdateLineDto,
+    @ClientInfo() client: RequestInfo,
+  ) {
+    return this.months.updateLine(actor, params.month, lineId, body, client);
+  }
+
+  @Delete('months/:month/lines/:lineId')
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Take an employee out of an open month' })
+  removeLine(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @Param('lineId', ParseUUIDPipe) lineId: string, @ClientInfo() client: RequestInfo) {
+    return this.months.removeLine(actor, params.month, lineId, client);
+  }
+
+  @Post('months/:month/lines/:lineId/pay')
+  @HttpCode(200)
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Mark one salary paid (date, method, reference). Locked month only' })
+  pay(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @Param('lineId', ParseUUIDPipe) lineId: string, @Body() body: PayDto, @ClientInfo() client: RequestInfo) {
+    return this.months.pay(actor, params.month, lineId, body, client);
+  }
+
+  @Post('months/:month/lines/:lineId/unpay')
+  @HttpCode(200)
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Take a payment record back (marked paid by mistake). Reason kept' })
+  unpay(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @Param('lineId', ParseUUIDPipe) lineId: string, @Body() body: UnpayDto, @ClientInfo() client: RequestInfo) {
+    return this.months.unpay(actor, params.month, lineId, body.reason, client);
+  }
+
+  @Post('months/:month/pay-all')
+  @HttpCode(200)
+  @FinanceScreen()
+  @RequirePermission('payroll.prepare')
+  @ApiOperation({ summary: 'Mark every salary of a locked month that is not paid yet' })
+  payAll(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @Body() body: PayDto, @ClientInfo() client: RequestInfo) {
+    return this.months.payAll(actor, params.month, body, client);
+  }
+
+  @Get('months/:month/report')
+  @FinanceScreen()
+  @RequirePermission('payroll.view')
+  @ApiOperation({ summary: 'The monthly payroll report as a PDF (default) or CSV (logged)' })
+  async report(@CurrentActor() actor: Actor, @Param() params: MonthParamDto, @Query() query: ReportQueryDto, @ClientInfo() client: RequestInfo, @Res({ passthrough: true }) res: Response) {
+    return send(res, await this.documents.report(actor, params.month, query.format, client));
+  }
+
+  @Get('months/:month/lines/:lineId/payslip')
+  @FinanceScreen()
+  @RequirePermission('payroll.view')
+  @ApiOperation({ summary: "One employee's payslip as a PDF (logged). Locked month only" })
+  async payslip(
+    @CurrentActor() actor: Actor,
+    @Param() params: MonthParamDto,
+    @Param('lineId', ParseUUIDPipe) lineId: string,
+    @ClientInfo() client: RequestInfo,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return send(res, await this.documents.payslip(actor, params.month, lineId, client));
   }
 }

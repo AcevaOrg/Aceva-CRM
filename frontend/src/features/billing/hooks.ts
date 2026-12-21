@@ -74,6 +74,36 @@ export function useCreateInvoice() {
   return useMutation({ mutationFn: ({ input, send }: { input: NewInvoiceInput; send: boolean }) => billingApi.create(input, send), onSuccess: done });
 }
 
+export function useUpdateInvoice() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: ({ id, input }: { id: string; input: NewInvoiceInput }) => billingApi.update(id, input), onSuccess: done });
+}
+
+export function useRemovePayment() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: ({ invoiceId, paymentId, reason }: { invoiceId: string; paymentId: string; reason: string }) => billingApi.removePayment(invoiceId, paymentId, reason), onSuccess: done });
+}
+
+export function useAddAttachment() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: ({ invoiceId, file }: { invoiceId: string; file: File }) => billingApi.addAttachment(invoiceId, file), onSuccess: done });
+}
+
+export function useRemoveAttachment() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: ({ invoiceId, attachmentId }: { invoiceId: string; attachmentId: string }) => billingApi.removeAttachment(invoiceId, attachmentId), onSuccess: done });
+}
+
+export function useRemoveSubscription() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: (id: string) => billingApi.removeSubscription(id), onSuccess: done });
+}
+
+export function useRemoveSubscriptionCost() {
+  const done = useInvalidate();
+  return useMutation({ mutationFn: ({ id, month }: { id: string; month: string }) => billingApi.removeSubscriptionCost(id, month), onSuccess: done });
+}
+
 export function useSendInvoice() {
   const done = useInvalidate();
   return useMutation({ mutationFn: (id: string) => billingApi.send(id), onSuccess: done });

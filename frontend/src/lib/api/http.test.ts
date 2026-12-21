@@ -19,7 +19,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("reads that are in flight at the same time are sent once", () => {
   it("sends one request for the same address, and gives every caller its own copy", async () => {
     const fetchMock = fakeFetch([{ runs: [{ id: 1 }] }]);
-    const [a, b, c] = await Promise.all([http.get<{ runs: { id: number }[] }>("/payroll/runs"), http.get<{ runs: { id: number }[] }>("/payroll/runs"), http.get<{ runs: { id: number }[] }>("/payroll/runs")]);
+    const [a, b, c] = await Promise.all([http.get<{ runs: { id: number }[] }>("/payroll/months"), http.get<{ runs: { id: number }[] }>("/payroll/months"), http.get<{ runs: { id: number }[] }>("/payroll/months")]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(a).toEqual({ runs: [{ id: 1 }] });
     expect(b).toEqual(a);

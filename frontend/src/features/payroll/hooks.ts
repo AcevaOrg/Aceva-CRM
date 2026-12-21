@@ -2,108 +2,99 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/session";
 import { useCan } from "@/lib/auth/viewer";
-import { payrollApi, type RunAction, type RunActionOptions } from "./api";
-import type { NewAdvanceInput, TaxSlab } from "./types";
+import { payrollApi } from "./api";
+import type { PayPayrollRequest, UpdatePayrollLineRequest } from "./types";
 
+// Every key starts with "payroll", so one invalidation after any change refreshes every list and every month on screen.
 export const payrollKeys = {
   all: ["payroll"] as const,
-  runs: (empId: string | null) => ["payroll", "runs", empId] as const,
-  run: (id: string) => ["payroll", "run", id] as const,
-  payslips: (empId: string | null, target?: string) => ["payroll", "payslips", empId, target] as const,
-  advances: (empId: string | null) => ["payroll", "advances", empId] as const,
+  months: (empId: string | null) => ["payroll", "months", empId] as const,
+  month: (empId: string | null, month: string) => ["payroll", "month", empId, month] as const,
+  salaries: (empId: string | null) => ["payroll", "salaries", empId] as const,
+  mine: (empId: string | null) => ["payroll", "mine", empId] as const,
 };
 
-/**
- * True for the person who prepares payroll: Finance (payroll.prepare). The Director approves (decision D25); the person who
- * prepared a run never approves it (the server enforces this). The CEO and the Owner only view.
- */
-export function useCanPreparePayroll() {
-  return useCan("payroll.prepare");
-}
-
-/**
- * Payroll runs, newest first (people with payroll.view only).
- * Returns PayrollRun[]: { id, number, month, stage, totals: { gross, deductions, tax, net }, headcount, chain, … }.
- */
-export function usePayrollRuns() {
+/** Every month that has a payroll, newest first (people with payroll.view). */
+export function usePayrollMonths() {
   const empId = useSession((s) => s.empId);
   const allowed = useCan("payroll.view");
-  return useQuery({ queryKey: payrollKeys.runs(empId), queryFn: payrollApi.listRuns, enabled: !!empId && allowed });
+  return useQuery({ queryKey: payrollKeys.months(empId), queryFn: payrollApi.months, enabled: !!empId && allowed });
 }
 
-export function usePayrollRun(id: string) {
-  return useQuery({ queryKey: payrollKeys.run(id), queryFn: () => payrollApi.getRun(id) });
-}
-
-/** The viewer's own payslips (or another person's, for payroll.view). */
-export function usePayslips(target?: string) {
+/** One month with its lines (people with payroll.view). A month without a payroll answers status "none". */
+export function usePayrollMonth(month: string) {
   const empId = useSession((s) => s.empId);
-  return useQuery({ queryKey: payrollKeys.payslips(empId, target), queryFn: () => payrollApi.payslips(target), enabled: !!empId });
+  const allowed = useCan("payroll.view");
+  return useQuery({ queryKey: payrollKeys.month(empId, month), queryFn: () => payrollApi.month(month), enabled: !!empId && allowed });
 }
 
-export function usePayslipFor(run: { id: string; month: string }, empId: string | null) {
-  return useQuery({ queryKey: ["payroll", "payslip", run.id, empId], queryFn: () => payrollApi.payslipFor(run.id, empId!, run.month), enabled: !!empId });
-}
-
-/** Bank accounts a salary transfer or an advance can be paid from (Module 9). */
-export function useBankAccounts(enabled = true) {
-  return useQuery({ queryKey: ["payroll", "bank-accounts"], queryFn: payrollApi.bankAccounts, enabled, staleTime: 60_000 });
-}
-
-export function useAdvances() {
+/** Every employee with the fixed salary, or none yet. */
+export function usePayrollSalaries() {
   const empId = useSession((s) => s.empId);
-  return useQuery({ queryKey: payrollKeys.advances(empId), queryFn: payrollApi.advances, enabled: !!empId });
+  const allowed = useCan("payroll.view");
+  return useQuery({ queryKey: payrollKeys.salaries(empId), queryFn: payrollApi.salaries, enabled: !!empId && allowed });
 }
 
-export function useAdjustments() {
-  return useQuery({ queryKey: ["payroll", "adjustments"], queryFn: payrollApi.adjustments });
+/** The signed-in person's own payslips (locked months only). */
+export function useMyPayslips() {
+  const empId = useSession((s) => s.empId);
+  const allowed = useCan("payroll.view_own");
+  return useQuery({ queryKey: payrollKeys.mine(empId), queryFn: payrollApi.mine, enabled: !!empId && allowed });
 }
 
-export function useTaxSlabs() {
-  return useQuery({ queryKey: ["payroll", "tax-slabs"], queryFn: payrollApi.taxSlabs, staleTime: Infinity });
-}
-
-function useInvalidate() {
+/** Reloads every payroll list and month. Used after a change, including a change of a fixed salary made through People. */
+export function useInvalidatePayroll() {
   const qc = useQueryClient();
-  return () => {
-    qc.invalidateQueries({ queryKey: ["payroll"] });
-    qc.invalidateQueries({ queryKey: ["approvals"] });
-  };
+  return () => qc.invalidateQueries({ queryKey: payrollKeys.all });
 }
 
-export function useStartRun() {
-  const done = useInvalidate();
-  return useMutation({ mutationFn: (month: string) => payrollApi.startRun(month), onSuccess: done });
+export function useOpenMonth() {
+  const done = useInvalidatePayroll();
+  return useMutation({ mutationFn: (month: string) => payrollApi.openMonth(month), onSuccess: done });
 }
 
-export function useRunAction() {
-  const done = useInvalidate();
+export function useRefreshMonth() {
+  const done = useInvalidatePayroll();
+  return useMutation({ mutationFn: (month: string) => payrollApi.refresh(month), onSuccess: done });
+}
+
+export function useUpdateLine() {
+  const done = useInvalidatePayroll();
   return useMutation({
-    mutationFn: ({ id, action, ...opts }: { id: string; action: RunAction } & RunActionOptions) => payrollApi.act(id, action, opts),
+    mutationFn: ({ month, lineId, input }: { month: string; lineId: string; input: UpdatePayrollLineRequest }) => payrollApi.updateLine(month, lineId, input),
     onSuccess: done,
   });
 }
 
-/** The bank transfer sheet (live: CSV download after a step-up; logged by the server). */
-export function useBankSheet() {
-  return useMutation({ mutationFn: (runId: string) => payrollApi.bankSheet(runId) });
+export function useRemoveLine() {
+  const done = useInvalidatePayroll();
+  return useMutation({ mutationFn: ({ month, lineId }: { month: string; lineId: string }) => payrollApi.removeLine(month, lineId), onSuccess: done });
 }
 
-/** A new version of the tax slabs (Settings; settings.manage). */
-export function useSaveTaxSlabs() {
-  const qc = useQueryClient();
+export function useLockMonth() {
+  const done = useInvalidatePayroll();
+  return useMutation({ mutationFn: (month: string) => payrollApi.lock(month), onSuccess: done });
+}
+
+export function useReopenMonth() {
+  const done = useInvalidatePayroll();
+  return useMutation({ mutationFn: ({ month, reason }: { month: string; reason: string }) => payrollApi.reopen(month, reason), onSuccess: done });
+}
+
+export function usePayLine() {
+  const done = useInvalidatePayroll();
   return useMutation({
-    mutationFn: ({ slabs, effectiveFrom, label }: { slabs: TaxSlab[]; effectiveFrom: string; label: string }) => payrollApi.saveTaxSlabs(slabs, { effectiveFrom, label }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["payroll", "tax-slabs"] }),
+    mutationFn: ({ month, lineId, input }: { month: string; lineId: string; input: PayPayrollRequest }) => payrollApi.pay(month, lineId, input),
+    onSuccess: done,
   });
 }
 
-export function useAddAdjustment() {
-  const done = useInvalidate();
-  return useMutation({ mutationFn: payrollApi.addAdjustment, onSuccess: done });
+export function useUnpayLine() {
+  const done = useInvalidatePayroll();
+  return useMutation({ mutationFn: ({ month, lineId, reason }: { month: string; lineId: string; reason: string }) => payrollApi.unpay(month, lineId, reason), onSuccess: done });
 }
 
-export function useCreateAdvance() {
-  const done = useInvalidate();
-  return useMutation({ mutationFn: (input: NewAdvanceInput) => payrollApi.createAdvance(input), onSuccess: done });
+export function usePayAll() {
+  const done = useInvalidatePayroll();
+  return useMutation({ mutationFn: ({ month, input }: { month: string; input: PayPayrollRequest }) => payrollApi.payAll(month, input), onSuccess: done });
 }

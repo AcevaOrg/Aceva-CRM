@@ -1,22 +1,26 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, PayloadTooLargeException } from '@nestjs/common';
-import type { BillView, EntryStatus, InvoiceView, PaymentView, ReceiptView } from '@aceva/contracts';
+import type { BillView, EntryStatus, InvoiceView, LedgerRefView, PaymentView, ReceiptView, UpdateBillInput } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
+import { Clock } from '../common/clock';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
 import { dec, money, round2, sum, ZERO, type Decimal } from '../common/money';
 import { dayOf, dbDate } from '../common/pakistan-time';
 import { escapeHtml as esc } from '../common/text-safety';
+import { OutboxService } from '../events/outbox.service';
 import type { Currency, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { CSV_MIME, XLS_MIME, XLSX_MIME, ZIP_MIME } from '../storage/file-type';
 import { acceptAttachment } from '../storage/attachment-upload';
+import { CSV_MIME, XLS_MIME, XLSX_MIME, ZIP_MIME } from '../storage/file-type';
 import { MALWARE_SCANNER, MalwareScanner } from '../storage/malware-scanner';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
 import { badRequest, conflict, notFound } from './finance-errors';
 import { receiptView, shownStatus } from './finance-views';
+import { markInvoicePaid, reopenInvoice } from './invoice-paid';
 import { JournalService, type LineDraft } from './journal.service';
+import { LedgerLinksService } from './ledger-links.service';
 import { LedgerQueryService } from './ledger-query.service';
 import { missingRoleMessage } from './account-role-message';
 
@@ -29,6 +33,13 @@ export interface UploadedFileData {
   size: number;
 }
 
+/** The entries a document is in: its own (classic workflow) and the ones the finance person linked to it. */
+function entryRefs(linked: LedgerRefView[] | undefined, ownId: string | null, own: { number: string; status: EntryStatus } | undefined): LedgerRefView[] {
+  const list = [...(linked ?? [])];
+  if (ownId && own && !list.some((r) => r.entryId === ownId)) list.unshift({ entryId: ownId, number: own.number, status: own.status });
+  return list;
+}
+
 /**
  * The company details printed on invoices. DEVELOPMENT DEFAULT: what Aceva prints (legal name, address, tax numbers, bank
  * details) is decision D13 in docs/M7-M9-DECISIONS.md; until then only the name is printed.
@@ -39,10 +50,15 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * Client invoices, vendor bills (with the receipt uploaded), payments received and made, and transfers between bank
- * accounts (plan section 13). Each one creates its ledger entry and submits it: it waits for approval like every entry.
- * Paid / part paid / unpaid is calculated from the allocations of payments whose entries are POSTED and not taken back by a
- * posted reversing entry (LedgerQueryService.allocationTotals), never stored. After such a reversal the document is open
- * again and can take a replacement payment.
+ * accounts (plan section 13).
+ *
+ * In the manual workflow (FINANCE_WORKFLOW=manual, docs/FINANCE-MODULE.md) invoices, bills and payments are records only:
+ * nothing reaches the books until the finance person writes a journal entry and links it. A payment counts at once, and a
+ * mistake is taken back (kept, not erased).
+ *
+ * With FINANCE_WORKFLOW=classic each one creates its ledger entry and submits it for approval, and paid / part paid /
+ * unpaid is calculated from the allocations of payments whose entries are POSTED and not taken back by a posted reversing
+ * entry (LedgerQueryService.allocationTotals).
  */
 @Injectable()
 export class FinanceDocumentsService {
@@ -53,6 +69,9 @@ export class FinanceDocumentsService {
     private readonly audit: AuditService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
     @Inject(MALWARE_SCANNER) private readonly scanner: MalwareScanner,
+    private readonly links: LedgerLinksService,
+    private readonly outbox: OutboxService,
+    private readonly clock: Clock,
   ) {}
 
   // ------------------------------------------------------------------------------------------------ shared helpers
@@ -70,9 +89,11 @@ export class FinanceDocumentsService {
     return p;
   }
 
-  async postingAccount(db: Tx | PrismaService, ref: { accountId?: string; accountCode?: string }, groups: string[], what: string) {
+  async postingAccount(db: Tx | PrismaService, ref: { accountId?: string | null; accountCode?: string }, groups: string[], what: string) {
+    // Without this, "no account given" would match the first account in the chart.
+    if (!ref.accountId && !ref.accountCode) throw badRequest('invalid_account', `Choose the ${what} account`);
     const a = await db.ledgerAccount.findFirst({
-      where: ref.accountId ? { id: ref.accountId } : { code: ref.accountCode },
+      where: ref.accountId ? { id: ref.accountId } : { code: ref.accountCode! },
       include: { children: { where: { archivedAt: null }, select: { id: true }, take: 1 } },
     });
     if (!a || a.archivedAt || a.children.length || !groups.includes(a.group) || a.isBank || a.systemRole === 'accounts_receivable' || a.systemRole === 'accounts_payable') {
@@ -98,20 +119,21 @@ export class FinanceDocumentsService {
 
   async createInvoice(
     actor: Actor,
-    dto: { partyId: string; issueDate: string; dueDate: string; currency: Currency; exchangeRate?: string; projectId?: string; notes?: string; internalNotes?: string; lines: Array<{ description: string; quantity: string; unitPrice: string; accountId?: string; accountCode?: string }> },
+    dto: { partyId: string; issueDate: string; dueDate: string; currency: Currency; exchangeRate?: string; projectId?: string; description?: string; notes?: string; internalNotes?: string; lines: Array<{ description: string; quantity: string; unitPrice: string; accountId?: string; accountCode?: string }> },
     client: RequestInfo,
   ): Promise<InvoiceView> {
     const ctx = { actorId: actor.id, ...client };
+    const manual = this.journal.manualWorkflow();
     const id = await withDbRules(() =>
       this.prisma.$transaction(async (tx) => {
         const party = await this.partyOf(tx, dto.partyId, 'client');
-        const ar = await this.roleAccount(tx, 'accounts_receivable');
-        const lines: Array<{ description: string; quantity: Decimal; unitPrice: Decimal; amount: Decimal; accountId: string }> = [];
+        const ar = manual ? null : await this.roleAccount(tx, 'accounts_receivable');
+        const lines: Array<{ description: string; quantity: Decimal; unitPrice: Decimal; amount: Decimal; accountId: string | null }> = [];
         for (const l of dto.lines) {
-          const account = await this.postingAccount(tx, l, ['income'], 'income');
+          const account = manual && !l.accountId && !l.accountCode ? null : await this.postingAccount(tx, l, ['income'], 'income');
           const quantity = dec(l.quantity);
           const unitPrice = dec(l.unitPrice);
-          lines.push({ description: l.description.trim(), quantity, unitPrice, amount: round2(quantity.times(unitPrice)), accountId: account.id });
+          lines.push({ description: l.description.trim(), quantity, unitPrice, amount: round2(quantity.times(unitPrice)), accountId: account?.id ?? null });
         }
         const total = sum(lines.map((l) => l.amount));
         if (total.lte(0)) throw badRequest('invalid_amount', 'The invoice total must be more than zero');
@@ -126,6 +148,7 @@ export class FinanceDocumentsService {
             exchangeRate: rate,
             total,
             projectId: dto.projectId ?? null,
+            description: dto.description?.trim() || null,
             notes: dto.notes ?? null,
             internalNotes: dto.internalNotes?.trim() || null,
             createdBy: actor.id,
@@ -133,10 +156,14 @@ export class FinanceDocumentsService {
             lines: { create: lines.map((l, i) => ({ lineNo: i + 1, ...l })) },
           },
         });
+        if (!ar) {
+          await this.audit.record({ actorId: actor.id, action: 'finance.invoice.created', targetType: 'invoice', targetId: invoice.number, details: { currency: dto.currency, lines: lines.length }, ...client }, tx);
+          return invoice.id;
+        }
         const entryLines: LineDraft[] = [
           { accountId: ar, debit: total, credit: ZERO, partyId: party.id, description: `Invoice ${invoice.number}` },
           // Income lines carry the client too, so profit can be reported by client.
-          ...lines.filter((l) => l.amount.gt(0)).map((l) => ({ accountId: l.accountId, debit: ZERO, credit: l.amount, partyId: party.id, description: l.description })),
+          ...lines.filter((l) => l.amount.gt(0)).map((l) => ({ accountId: l.accountId!, debit: ZERO, credit: l.amount, partyId: party.id, description: l.description })),
         ];
         const entry = await this.journal.createAndSubmitTx(
           tx,
@@ -170,10 +197,12 @@ export class FinanceDocumentsService {
   private async invoiceViews(
     rows: Array<Prisma.InvoiceGetPayload<{ include: { party: { select: { name: true } }; lines: true } }>>,
   ): Promise<InvoiceView[]> {
-    const [alloc, entries, accounts] = await Promise.all([
+    const [alloc, entries, accounts, lastPaid, refs] = await Promise.all([
       this.ledger.allocationTotals('invoice', rows.map((r) => r.id)),
       this.entryInfo(rows.map((r) => r.journalEntryId)),
-      this.prisma.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => r.lines.map((l) => l.accountId)))] } }, select: { id: true, code: true } }),
+      this.prisma.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.flatMap((r) => r.lines.map((l) => l.accountId)).filter((x): x is string => !!x))] } }, select: { id: true, code: true } }),
+      this.ledger.lastPayments('invoice', rows.map((r) => r.id)),
+      this.links.refsFor('invoice', rows.map((r) => r.id)),
     ]);
     const code = new Map(accounts.map((a) => [a.id, a.code]));
     return rows.map((r) => {
@@ -199,7 +228,11 @@ export class FinanceDocumentsService {
         entryId: r.journalEntryId,
         entryNumber: e?.number ?? null,
         entryStatus: e?.status ?? null,
-        lines: r.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, quantity: dec(l.quantity).toFixed(2), unitPrice: money(l.unitPrice), amount: money(l.amount), accountId: l.accountId, accountCode: code.get(l.accountId) ?? '' })),
+        lines: r.lines.map((l) => ({ lineNo: l.lineNo, description: l.description, quantity: dec(l.quantity).toFixed(2), unitPrice: money(l.unitPrice), amount: money(l.amount), accountId: l.accountId, accountCode: l.accountId ? (code.get(l.accountId) ?? '') : '' })),
+        description: r.description,
+        paidOn: lastPaid.get(r.id)?.paidOn ?? null,
+        paymentMethod: lastPaid.get(r.id)?.method ?? null,
+        ledgerEntries: entryRefs(refs.get(r.id), r.journalEntryId, e),
       };
     });
   }
@@ -234,15 +267,16 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
 
   async createBill(
     actor: Actor,
-    dto: { partyId: string; billDate: string; dueDate: string; currency: Currency; exchangeRate?: string; accountId?: string; accountCode?: string; projectId?: string; description: string; notes?: string; vendorRef?: string; total: string },
+    dto: { partyId: string; billDate: string; dueDate: string; currency: Currency; exchangeRate?: string; accountId?: string; accountCode?: string; projectId?: string; description: string; notes?: string; vendorRef?: string; total: string; category?: string },
     client: RequestInfo,
   ): Promise<BillView> {
     const ctx = { actorId: actor.id, ...client };
+    const manual = this.journal.manualWorkflow();
     const id = await withDbRules(() =>
       this.prisma.$transaction(async (tx) => {
         const party = await this.partyOf(tx, dto.partyId, 'vendor');
-        const ap = await this.roleAccount(tx, 'accounts_payable');
-        const account = await this.postingAccount(tx, dto, ['expense', 'asset'], 'expense');
+        const ap = manual ? null : await this.roleAccount(tx, 'accounts_payable');
+        const account = manual && !dto.accountId && !dto.accountCode ? null : await this.postingAccount(tx, dto, ['expense', 'asset'], 'expense');
         await this.journal.assertOpen(tx, dto.billDate);
         const rate = await this.journal.resolveRate(tx, dto.currency, dto.billDate, dto.exchangeRate ? dec(dto.exchangeRate) : null);
         const total = dec(dto.total);
@@ -255,7 +289,8 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
             currency: dto.currency,
             exchangeRate: rate,
             total,
-            accountId: account.id,
+            accountId: account?.id ?? null,
+            category: dto.category?.trim() || null,
             projectId: dto.projectId ?? null,
             description: dto.description.trim(),
             notes: dto.notes?.trim() || null,
@@ -263,6 +298,10 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
             updatedBy: actor.id,
           },
         });
+        if (!ap) {
+          await this.audit.record({ actorId: actor.id, action: 'finance.bill.created', targetType: 'bill', targetId: bill.number, details: { currency: dto.currency }, ...client }, tx);
+          return bill.id;
+        }
         const entry = await this.journal.createAndSubmitTx(
           tx,
           {
@@ -276,7 +315,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
             projectId: dto.projectId ?? null,
             makerId: actor.id,
             lines: [
-              { accountId: account.id, debit: total, credit: ZERO, partyId: party.id, description: dto.description.trim() },
+              { accountId: account!.id, debit: total, credit: ZERO, partyId: party.id, description: dto.description.trim() },
               { accountId: ap, debit: ZERO, credit: total, partyId: party.id, description: `Bill ${bill.number}` },
             ],
           },
@@ -322,11 +361,63 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
     return this.bill(id);
   }
 
+  /** Changes a bill that is only a record: no ledger entry of its own and no payment against it. */
+  async updateBill(actor: Actor, id: string, dto: UpdateBillInput, client: RequestInfo): Promise<BillView> {
+    await withDbRules(() =>
+      this.prisma.$transaction(async (tx) => {
+        const bill = await this.editableBill(tx, id);
+        const party = await this.partyOf(tx, dto.partyId, 'vendor');
+        await this.journal.assertOpen(tx, dto.billDate);
+        await tx.bill.update({
+          where: { id },
+          data: {
+            partyId: party.id,
+            billDate: dbDate(dto.billDate),
+            dueDate: dbDate(dto.dueDate),
+            description: dto.description.trim(),
+            category: dto.category?.trim() || null,
+            vendorRef: dto.vendorRef ?? null,
+            total: dec(dto.total),
+            ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+            updatedBy: actor.id,
+          },
+        });
+        await this.audit.record({ actorId: actor.id, action: 'finance.bill.updated', targetType: 'bill', targetId: bill.number, details: { total: money(dec(dto.total)), wasTotal: money(bill.total) }, ...client }, tx);
+      }),
+    );
+    return this.bill(id);
+  }
+
+  /** Deletes a bill entered by mistake: it is kept as cancelled, with the reason in the history. */
+  async cancelBill(actor: Actor, id: string, reason: string, client: RequestInfo): Promise<{ cancelled: true }> {
+    await withDbRules(() =>
+      this.prisma.$transaction(async (tx) => {
+        const bill = await this.editableBill(tx, id);
+        await tx.bill.update({ where: { id }, data: { cancelledAt: this.clock.now(), updatedBy: actor.id } });
+        await this.audit.record({ actorId: actor.id, action: 'finance.bill.cancelled', targetType: 'bill', targetId: bill.number, reason: reason.trim(), ...client }, tx);
+      }),
+    );
+    return { cancelled: true };
+  }
+
+  private async editableBill(tx: Tx, id: string) {
+    await tx.$queryRaw`SELECT id FROM bills WHERE id = ${id}::uuid FOR UPDATE`;
+    const bill = await tx.bill.findUnique({ where: { id } });
+    if (!bill || bill.cancelledAt) throw notFound('Bill');
+    if (bill.journalEntryId) throw conflict('has_entry', 'This bill has its own ledger entry, so it cannot change. Reverse that entry and enter the bill again.');
+    const committed = (await this.ledger.allocationTotals('bill', [id], tx)).get(id)?.committed ?? ZERO;
+    if (committed.gt(0)) throw conflict('has_payments', 'A payment is recorded against this bill. Take the payment back first.');
+    await this.journal.assertOpen(tx, dayOf(bill.billDate));
+    return bill;
+  }
+
   private async billViews(rows: Array<Prisma.BillGetPayload<{ include: { party: { select: { name: true } }; receipts: true } }>>): Promise<BillView[]> {
-    const [alloc, entries, accounts] = await Promise.all([
+    const [alloc, entries, accounts, lastPaid, refs] = await Promise.all([
       this.ledger.allocationTotals('bill', rows.map((r) => r.id)),
       this.entryInfo(rows.map((r) => r.journalEntryId)),
-      this.prisma.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.accountId))] } }, select: { id: true, code: true } }),
+      this.prisma.ledgerAccount.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.accountId).filter((x): x is string => !!x))] } }, select: { id: true, code: true } }),
+      this.ledger.lastPayments('bill', rows.map((r) => r.id)),
+      this.links.refsFor('bill', rows.map((r) => r.id)),
     ]);
     const code = new Map(accounts.map((a) => [a.id, a.code]));
     return rows.map((r) => {
@@ -348,7 +439,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
         open: money(dec(r.total).minus(a.committed)),
         status: LedgerQueryService.documentStatus(dec(r.total), a.paid),
         accountId: r.accountId,
-        accountCode: code.get(r.accountId) ?? '',
+        accountCode: r.accountId ? (code.get(r.accountId) ?? '') : '',
         projectId: r.projectId,
         description: r.description,
         notes: r.notes,
@@ -356,17 +447,25 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
         entryNumber: e?.number ?? null,
         entryStatus: e?.status ?? null,
         receipts: r.receipts.map(receiptView),
+        category: r.category,
+        paidOn: lastPaid.get(r.id)?.paidOn ?? null,
+        paymentMethod: lastPaid.get(r.id)?.method ?? null,
+        ledgerEntries: entryRefs(refs.get(r.id), r.journalEntryId, e),
       };
     });
   }
 
   // ------------------------------------------------------------------------------------------------ receipts (private storage)
 
-  /** A receipt for a bill or an entry: PDF, PNG, JPEG, Excel or ZIP by its real content, at most 10 MB, kept in private storage. */
-  async uploadReceipt(actor: Actor, target: { billId?: string; entryId?: string }, file: UploadedFileData | undefined, client: RequestInfo): Promise<ReceiptView> {
+  /** A receipt for a bill, an invoice or an entry: PDF, PNG, JPEG, Excel or ZIP by its real content, at most 10 MB, kept in private storage. */
+  async uploadReceipt(actor: Actor, target: { billId?: string; entryId?: string; invoiceId?: string }, file: UploadedFileData | undefined, client: RequestInfo): Promise<ReceiptView> {
     let entryId: string | null = target.entryId ?? null;
     let label = '';
-    if (target.billId) {
+    if (target.invoiceId) {
+      const invoice = await this.prisma.invoice.findUnique({ where: { id: target.invoiceId } });
+      if (!invoice) throw notFound('Invoice');
+      label = invoice.number;
+    } else if (target.billId) {
       const bill = await this.prisma.bill.findUnique({ where: { id: target.billId } });
       if (!bill) throw notFound('Bill');
       entryId = bill.journalEntryId;
@@ -379,13 +478,14 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
     if (!file || file.size === 0) throw badRequest('no_file', 'Choose a file to upload');
     if (file.size > MAX_RECEIPT_BYTES) throw new PayloadTooLargeException({ statusCode: 413, code: 'file_too_large', message: 'The file is too large (limit 10 MB)' });
     const detected = await acceptAttachment(file.buffer, file.originalname, { allowed: RECEIPT_TYPES, notAllowed: 'A receipt must be a PDF, PNG, JPEG, Excel (.xlsx, .xls, .csv) or ZIP file', scanner: this.scanner });
-    const key = `finance/receipts/${target.billId ?? target.entryId}/${randomUUID()}${detected.ext}`; // generated, never the uploaded name
+    const key = `finance/receipts/${target.invoiceId ?? target.billId ?? target.entryId}/${randomUUID()}${detected.ext}`; // generated, never the uploaded name
     await this.storage.put(key, file.buffer);
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         const r = await tx.receipt.create({
           data: {
             billId: target.billId ?? null,
+            invoiceId: target.invoiceId ?? null,
             entryId,
             storageKey: key,
             originalFilename: detected.fileName,
@@ -395,7 +495,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
             createdBy: actor.id,
           },
         });
-        await this.audit.record({ actorId: actor.id, action: 'finance.receipt.uploaded', targetType: target.billId ? 'bill' : 'journal_entry', targetId: label, details: { receiptId: r.id, mimeType: detected.mime, sizeBytes: file.size }, ...client }, tx);
+        await this.audit.record({ actorId: actor.id, action: 'finance.receipt.uploaded', targetType: target.invoiceId ? 'invoice' : target.billId ? 'bill' : 'journal_entry', targetId: label, details: { receiptId: r.id, mimeType: detected.mime, sizeBytes: file.size }, ...client }, tx);
         return r;
       });
       return receiptView(row);
@@ -413,14 +513,28 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
     return { buffer, mimeType: r.mimeType, fileName: r.originalFilename };
   }
 
+  /** Removes an attachment from the lists. The file and its row are kept (they are part of the audit trail). */
+  async removeReceipt(actor: Actor, id: string, client: RequestInfo): Promise<{ removed: true }> {
+    await this.prisma.$transaction(async (tx) => {
+      const r = await tx.receipt.findFirst({ where: { id, archivedAt: null }, include: { entry: { select: { number: true, status: true } } } });
+      if (!r) throw notFound('Receipt');
+      // The supporting file of an entry that has been finalized or sent for approval stays with it.
+      if (r.entry && r.entry.status !== 'draft') throw conflict('file_is_kept', `This file supports ledger entry ${r.entry.number}, so it stays with it`);
+      await tx.receipt.update({ where: { id }, data: { archivedAt: this.clock.now() } });
+      await this.audit.record({ actorId: actor.id, action: 'finance.receipt.removed', targetType: 'receipt', targetId: r.id, ...client }, tx);
+    });
+    return { removed: true };
+  }
+
   // ------------------------------------------------------------------------------------------------ payments
 
   async createPayment(
     actor: Actor,
-    dto: { direction: 'received' | 'made'; partyId: string; bankAccountId: string; paymentDate: string; amount: string; exchangeRate?: string; method?: string; reference?: string; notes?: string; projectId?: string; allocations: Array<{ invoiceId?: string; billId?: string; amount: string }>; requestKey?: string },
+    dto: { direction: 'received' | 'made'; partyId: string; bankAccountId?: string; paymentDate: string; amount: string; exchangeRate?: string; method?: string; reference?: string; notes?: string; projectId?: string; allocations: Array<{ invoiceId?: string; billId?: string; amount: string }>; requestKey?: string },
     client: RequestInfo,
   ): Promise<PaymentView> {
     const ctx = { actorId: actor.id, ...client };
+    const manual = this.journal.manualWorkflow();
     // Module 13: the same request sent again (a retry, a double click) returns the payment it already made.
     const earlier = async () => (dto.requestKey ? await this.prisma.payment.findUnique({ where: { requestKey: dto.requestKey }, select: { id: true } }) : null);
     const existing = await earlier();
@@ -430,10 +544,11 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
         return await this.prisma.$transaction(async (tx) => {
           const received = dto.direction === 'received';
           const party = await this.partyOf(tx, dto.partyId, received ? 'client' : 'vendor');
-          const bank = await this.bankAccount(tx, dto.bankAccountId);
-          const control = await this.roleAccount(tx, received ? 'accounts_receivable' : 'accounts_payable');
+          if (!manual && !dto.bankAccountId) throw badRequest('unknown_bank_account', 'Choose the bank account');
+          const bank = dto.bankAccountId ? await this.bankAccount(tx, dto.bankAccountId) : null;
+          const control = manual ? null : await this.roleAccount(tx, received ? 'accounts_receivable' : 'accounts_payable');
           const amount = dec(dto.amount);
-          const currency = bank.currency;
+          let currency: Currency | null = bank?.currency ?? null;
 
           // Allocations: documents of this party, in the payment currency, never more than what is still open.
           const perDoc = new Map<string, Decimal>();
@@ -450,28 +565,31 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
             if (received) await tx.$queryRaw`SELECT id FROM invoices WHERE id = ANY(${docIds}::uuid[]) FOR UPDATE`;
             else await tx.$queryRaw`SELECT id FROM bills WHERE id = ANY(${docIds}::uuid[]) FOR UPDATE`;
             const docs = received
-              ? await tx.invoice.findMany({ where: { id: { in: docIds } }, select: { id: true, number: true, partyId: true, currency: true, total: true, cancelledAt: true, journalEntryId: true } })
-              : await tx.bill.findMany({ where: { id: { in: docIds } }, select: { id: true, number: true, partyId: true, currency: true, total: true, cancelledAt: true, journalEntryId: true } });
+              ? await tx.invoice.findMany({ where: { id: { in: docIds } }, select: { id: true, number: true, partyId: true, currency: true, total: true, cancelledAt: true, journalEntryId: true, status: true } })
+              : (await tx.bill.findMany({ where: { id: { in: docIds } }, select: { id: true, number: true, partyId: true, currency: true, total: true, cancelledAt: true, journalEntryId: true } })).map((b) => ({ ...b, status: 'issued' as const }));
             if (docs.length !== docIds.length) throw badRequest('wrong_document', 'A document in the allocations does not exist');
             const statuses = await tx.journalEntry.findMany({ where: { id: { in: docs.map((d) => d.journalEntryId!).filter(Boolean) } }, select: { id: true, status: true } });
             const totals = await this.ledger.allocationTotals(received ? 'invoice' : 'bill', docIds, tx);
             for (const d of docs) {
               if (d.partyId !== party.id) throw badRequest('wrong_party', `${d.number} belongs to another ${received ? 'client' : 'vendor'}`);
               const st = statuses.find((s) => s.id === d.journalEntryId)?.status;
-              if (d.cancelledAt || !st || st === 'rejected') throw badRequest('wrong_document', `${d.number} cannot take payments (its entry was rejected)`);
+              if (d.cancelledAt || d.status !== 'issued') throw badRequest('wrong_document', `${d.number} cannot take payments (it is ${d.status === 'draft' ? 'still a draft' : 'cancelled'})`);
+              if (st === 'rejected' || (!manual && !st)) throw badRequest('wrong_document', `${d.number} cannot take payments (its entry was rejected)`);
+              currency ??= d.currency;
               if (d.currency !== currency) throw badRequest('currency_mismatch', `${d.number} is in ${d.currency}; pay it from a ${d.currency} bank account`);
               const open = dec(d.total).minus(totals.get(d.id)?.committed ?? ZERO);
               if (perDoc.get(d.id)!.gt(open)) throw badRequest('overpayment', `${d.number} has only ${money(open)} ${d.currency} still open`);
             }
           }
 
+          currency ??= 'PKR';
           await this.journal.assertOpen(tx, dto.paymentDate);
           const rate = await this.journal.resolveRate(tx, currency, dto.paymentDate, dto.exchangeRate ? dec(dto.exchangeRate) : null);
           const payment = await tx.payment.create({
             data: {
               direction: dto.direction,
               partyId: party.id,
-              bankAccountId: bank.id,
+              bankAccountId: bank?.id ?? null,
               paymentDate: dbDate(dto.paymentDate),
               currency,
               exchangeRate: rate,
@@ -484,6 +602,17 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
               allocations: { create: [...perDoc.entries()].map(([docId, a]) => (received ? { invoiceId: docId, amount: a } : { billId: docId, amount: a })) },
             },
           });
+          if (!control || !bank) {
+            // No entry and no approval: the payment counts now, so what follows "paid" happens now.
+            if (received && docIds.length) {
+              const totals = await this.ledger.allocationTotals('invoice', docIds, tx);
+              for (const invoiceId of docIds) {
+                await markInvoicePaid(tx, this.outbox, { invoiceId, paid: totals.get(invoiceId)?.paid ?? ZERO, paidOn: dbDate(dto.paymentDate), now: this.clock.now(), actorEmpId: actor.empId });
+              }
+            }
+            await this.audit.record({ actorId: actor.id, action: `finance.payment.${dto.direction}`, targetType: 'payment', targetId: payment.id, details: { allocations: perDoc.size, currency }, ...client }, tx);
+            return payment.id;
+          }
           const label = `${received ? 'Payment received from' : 'Payment to'} ${party.name}${dto.reference ? ` (${dto.reference})` : ''}`;
           const entry = await this.journal.createAndSubmitTx(
             tx,
@@ -523,8 +652,30 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
     return this.payment(id);
   }
 
+  /**
+   * Takes back a payment that was recorded without a ledger entry (a mistake, or a bounced receipt). It stops counting and
+   * the document is open again; the row and the reason are kept. A payment with a ledger entry is reversed in the ledger.
+   */
+  async removePayment(actor: Actor, id: string, reason: string, client: RequestInfo): Promise<{ removed: true }> {
+    await withDbRules(() =>
+      this.prisma.$transaction(async (tx) => {
+        const payment = await tx.payment.findUnique({ where: { id }, include: { allocations: { select: { invoiceId: true } } } });
+        if (!payment || payment.removedAt) throw notFound('Payment');
+        if (payment.journalEntryId) throw conflict('has_entry', 'This payment has its own ledger entry. Reverse that entry instead.');
+        await this.journal.assertOpen(tx, dayOf(payment.paymentDate));
+        const { count } = await tx.payment.updateMany({ where: { id, removedAt: null }, data: { removedAt: this.clock.now(), removedBy: actor.id, removedReason: reason.trim() } });
+        if (!count) throw conflict('state_changed', 'This payment changed meanwhile; reload it');
+        const invoiceIds = payment.allocations.map((a) => a.invoiceId).filter((x): x is string => !!x);
+        const totals = await this.ledger.allocationTotals('invoice', invoiceIds, tx);
+        for (const invoiceId of invoiceIds) await reopenInvoice(tx, { invoiceId, paid: totals.get(invoiceId)?.paid, today: this.journal.today() });
+        await this.audit.record({ actorId: actor.id, action: 'finance.payment.removed', targetType: 'payment', targetId: id, reason: reason.trim(), details: { amount: money(payment.amount), currency: payment.currency }, ...client }, tx);
+      }),
+    );
+    return { removed: true };
+  }
+
   async payments(q: { page: number; pageSize: number; partyId?: string; direction?: 'received' | 'made' }) {
-    const where: Prisma.PaymentWhereInput = { ...(q.partyId ? { partyId: q.partyId } : {}), ...(q.direction ? { direction: q.direction } : {}) };
+    const where: Prisma.PaymentWhereInput = { removedAt: null, ...(q.partyId ? { partyId: q.partyId } : {}), ...(q.direction ? { direction: q.direction } : {}) };
     const [total, rows] = await Promise.all([
       this.prisma.payment.count({ where }),
       this.prisma.payment.findMany({ where, orderBy: [{ paymentDate: 'desc' }, { createdAt: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize, select: { id: true } }),
@@ -538,8 +689,8 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
       where: { id },
       include: { party: { select: { name: true } }, allocations: { include: { invoice: { select: { number: true } }, bill: { select: { number: true } } } } },
     });
-    if (!p) throw notFound('Payment');
-    const bank = await this.prisma.ledgerAccount.findUnique({ where: { id: p.bankAccountId }, select: { name: true } });
+    if (!p || p.removedAt) throw notFound('Payment');
+    const bank = p.bankAccountId ? await this.prisma.ledgerAccount.findUnique({ where: { id: p.bankAccountId }, select: { name: true } }) : null;
     const e = (await this.entryInfo([p.journalEntryId])).get(p.journalEntryId ?? '');
     return {
       id: p.id,
@@ -566,7 +717,7 @@ ${inv.notes ? `<p>${esc(inv.notes)}</p>` : ''}
   async setPaymentNotes(actor: Actor, id: string, notes: string, client: RequestInfo): Promise<PaymentView> {
     const text = notes.trim() || null;
     await this.prisma.$transaction(async (tx) => {
-      if (!(await tx.payment.findUnique({ where: { id }, select: { id: true } }))) throw notFound('Payment');
+      if (!(await tx.payment.findFirst({ where: { id, removedAt: null }, select: { id: true } }))) throw notFound('Payment');
       await tx.payment.update({ where: { id }, data: { notes: text } });
       await this.audit.record({ actorId: actor.id, action: 'finance.payment.notes_updated', targetType: 'payment', targetId: id, details: { cleared: text === null }, ...client }, tx);
     });

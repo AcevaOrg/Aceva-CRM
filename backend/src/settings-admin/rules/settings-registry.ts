@@ -7,12 +7,12 @@
  *   stored    the value lives in `system_settings` and is changed by `PATCH /settings/:section`: company, alert-rules, retention
  *   view      read-only values taken from code (the password and session rules): `security`
  *   linked    the value lives in the module that owns it (holidays and work schedule in M7, task sizes in M5, score weights in M6,
- *             tax slabs in M8, finance settings, exchange rates and chart of accounts in M9, backups in M12 B, sales targets and
+ *             finance settings, exchange rates and chart of accounts in M9, backups in M12 B, sales targets and
  *             rules in M15, the sales tool thresholds in M16); here it is only named, with where to go
  *   deferred  a module that is not built yet (none today)
  *
  * Who sees a section (RECONCILIATION A.8): a caller needs `settings.view` AND, for a gated section, one of the section's own view
- * permissions. Finance sections need `finance.view` (the tax slabs `payroll.view` or `finance.view`), the sales section `sales.targets` or `sales.all`
+ * permissions. Finance sections need `finance.view`, the sales section `sales.targets` or `sales.all`
  * (the Owner holds the second, the Director both),
  * the sales tools `integrations.view`, backups `backup.view`. So the CTO (who holds `settings.view`) does not see the finance sections
  * or the sales targets. `GET /settings/:section` answers 404, never 403, for a caller without `settings.view`, for an unknown section
@@ -31,7 +31,7 @@
 /** The 18 section keys, in the order of the screen. */
 export const SETTINGS_SECTION_KEYS = [
   'company', 'schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'currencies', 'finance-year',
-  'chart-of-accounts', 'account-roles', 'tax-slabs', 'security', 'alert-rules', 'retention', 'backups', 'sales', 'sales-tools',
+  'chart-of-accounts', 'account-roles', 'security', 'alert-rules', 'retention', 'backups', 'sales', 'sales-tools',
 ] as const;
 export type SettingsSectionKey = (typeof SETTINGS_SECTION_KEYS)[number];
 
@@ -102,10 +102,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     // The Director chooses which account each automatic posting uses; the change asks for "confirm again" and is written to the audit log
     key: 'account-roles', label: 'Account roles', group: 'Finance', kind: 'linked', viewPermission: ['finance.view'], starred: true,
     linkedTo: { module: 'M9', endpoints: ['/settings/finance/account-roles'], screen: settingsScreen('account-roles') },
-  },
-  {
-    key: 'tax-slabs', label: 'Tax slabs', group: 'Finance', kind: 'linked', viewPermission: ['payroll.view', 'finance.view'], starred: false,
-    linkedTo: { module: 'M8', endpoints: ['/settings/tax-slabs'], screen: settingsScreen('tax-slabs') },
   },
   { key: 'security', label: 'Password and session rules', group: 'Security and records', kind: 'view', viewPermission: [], starred: true },
   { key: 'alert-rules', label: 'Alert rules', group: 'Security and records', kind: 'stored', viewPermission: [], starred: true },
@@ -290,8 +286,6 @@ export function settingsHistoryFilter(key: string): SettingsHistoryFilter | null
       return { actions: ['finance.account.created', 'finance.account.updated', 'finance.bank_account.created', 'finance.bank_account.details_changed'] };
     case 'account-roles':
       return { actions: ['finance.account_role.assigned'] };
-    case 'tax-slabs':
-      return { actions: ['payroll.tax_slabs.created'] };
     case 'backups':
       return { actions: ['backup.run.requested', 'backup.restore_test.requested', 'backup.restore_test.recorded'] };
     case 'security':

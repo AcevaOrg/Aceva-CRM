@@ -53,9 +53,9 @@ const developer = persona('employee');
 const keysSeenBy = (perms: Set<string>): string[] => SETTINGS_SECTIONS.filter((s) => sectionVisibleTo(perms, s)).map((s) => s.key);
 
 describe('the registry', () => {
-  it('has the 18 sections of the Settings screen, in the order of the screen', () => {
-    expect(SETTINGS_SECTION_KEYS).toHaveLength(18);
-    expect(new Set(SETTINGS_SECTION_KEYS).size).toBe(18);
+  it('has the 17 sections of the Settings screen, in the order of the screen', () => {
+    expect(SETTINGS_SECTION_KEYS).toHaveLength(17);
+    expect(new Set(SETTINGS_SECTION_KEYS).size).toBe(17);
     expect(SETTINGS_SECTIONS.map((s) => s.key)).toEqual([...SETTINGS_SECTION_KEYS]);
     expect(frontend.map((s) => s.key)).toEqual([...SETTINGS_SECTION_KEYS]);
   });
@@ -85,7 +85,7 @@ describe('the registry', () => {
     const kind = (k: string) => getSection(k)!.kind;
     for (const k of ['company', 'alert-rules', 'retention']) expect(kind(k), k).toBe('stored');
     expect(kind('security')).toBe('view');
-    for (const k of ['schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'finance-year', 'currencies', 'chart-of-accounts', 'account-roles', 'tax-slabs', 'backups', 'sales', 'sales-tools']) {
+    for (const k of ['schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'finance-year', 'currencies', 'chart-of-accounts', 'account-roles', 'backups', 'sales', 'sales-tools']) {
       expect(kind(k), k).toBe('linked');
     }
     // Modules 15 and 16 are built: no section waits for a later module
@@ -119,7 +119,6 @@ describe('the registry', () => {
     expect(getSection('finance-year')!.linkedTo!.endpoints).toEqual(['/settings/finance']);
     expect(getSection('task-sizes')!.linkedTo!.module).toBe('M5');
     expect(getSection('score-weights')!.linkedTo!.module).toBe('M6');
-    expect(getSection('tax-slabs')!.linkedTo!.module).toBe('M8');
     expect(getSection('chart-of-accounts')!.linkedTo!.screen).toBe('/finance/accounts');
     expect(getSection('sales')!.linkedTo).toEqual({ module: 'M15', endpoints: ['/settings/modules/sales'], screen: '/settings?section=sales' });
     expect(getSection('sales-tools')!.linkedTo).toEqual({ module: 'M16', endpoints: ['/settings/modules/integrations'], screen: '/integrations' });
@@ -134,14 +133,14 @@ describe('the registry', () => {
 });
 
 describe('who sees which section (RECONCILIATION A.8)', () => {
-  it('shows the Owner and the Director all 18 sections', () => {
+  it('shows the Owner and the Director all 17 sections', () => {
     expect(keysSeenBy(owner)).toEqual([...SETTINGS_SECTION_KEYS]);
     expect(keysSeenBy(director)).toEqual([...SETTINGS_SECTION_KEYS]);
   });
 
   it('hides the finance and sales sections from the CTO and shows the rest', () => {
     expect(keysSeenBy(cto)).toEqual(['company', 'schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'security', 'alert-rules', 'retention', 'backups', 'sales-tools']);
-    for (const k of ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'tax-slabs', 'sales']) expect(sectionVisibleTo(cto, k), k).toBe(false);
+    for (const k of ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'sales']) expect(sectionVisibleTo(cto, k), k).toBe(false);
   });
 
   it('shows Finance, Sales and developers nothing: they do not hold settings.view', () => {
@@ -171,7 +170,6 @@ describe('who sees which section (RECONCILIATION A.8)', () => {
   it('gives each gated section to the people who hold one of its permissions (with settings.view)', () => {
     const base = ['settings.view'];
     expect(sectionVisibleTo([...base, 'finance.view'], 'currencies')).toBe(true);
-    expect(sectionVisibleTo([...base, 'payroll.view'], 'tax-slabs')).toBe(true);
     expect(sectionVisibleTo([...base, 'payroll.view'], 'currencies')).toBe(false);
     expect(sectionVisibleTo([...base, 'sales.targets'], 'sales')).toBe(true);
     expect(sectionVisibleTo([...base, 'sales.all'], 'sales')).toBe(true);
@@ -189,7 +187,7 @@ describe('who sees which section (RECONCILIATION A.8)', () => {
     expect(ctoIndex.map((i) => i.section)).toEqual(keysSeenBy(cto));
     expect(ctoIndex.every((i) => i.canEdit === false)).toBe(true);
     const ownerIndex = settingsIndexFor(owner);
-    expect(ownerIndex).toHaveLength(18);
+    expect(ownerIndex).toHaveLength(17);
     expect(ownerIndex.every((i) => i.canEdit === false)).toBe(true);
     const directorIndex = settingsIndexFor(director);
     expect(directorIndex.filter((i) => i.canEdit).map((i) => i.section)).toEqual(['company', 'alert-rules', 'retention']);

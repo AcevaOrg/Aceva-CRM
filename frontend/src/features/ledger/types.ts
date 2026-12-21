@@ -82,12 +82,14 @@ export interface JournalLine {
   baseCredit?: string;
   partyId?: string;
   empId?: string;
+  /** The type shown in the general ledger; missing = the type of the account. */
+  accountType?: AccountGroup;
 }
 
 export interface EntryEvent {
   at: string;
   by: string;
-  action: "created" | "edited" | "submitted" | "approved" | "rejected" | "posted" | "reversed" | "ceo_notified" | "blocked";
+  action: "created" | "edited" | "submitted" | "approved" | "rejected" | "finalized" | "posted" | "reversed" | "ceo_notified" | "blocked";
   note?: string;
 }
 
@@ -292,6 +294,10 @@ export interface NewEntryInput {
   attachments?: Attachment[];
   /** Editing an existing draft. */
   draftId?: string;
+  /** Live: records a new entry was made for (daily record, invoice, bill or subscription). */
+  links?: { type: "daily_record" | "invoice" | "bill" | "subscription"; id: string }[];
+  /** Live: link a record even though another entry already holds it. */
+  confirmDuplicate?: boolean;
 }
 
 export interface RevaluationPreview {

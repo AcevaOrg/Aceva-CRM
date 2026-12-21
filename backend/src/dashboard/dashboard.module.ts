@@ -13,7 +13,6 @@ import { CorrectionApprovalSource } from './approvals/correction-approval.source
 import { JournalApprovalSource } from './approvals/journal-approval.source';
 import { LeaveApprovalSource } from './approvals/leave-approval.source';
 import { MonthCloseApprovalSource } from './approvals/month-close-approval.source';
-import { PayrollApprovalSource } from './approvals/payroll-approval.source';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
 import { HomeWidgetRegistry } from './home-widget';
@@ -30,8 +29,8 @@ import { TeamWidgets } from './widgets/team-widgets';
  *   dashboard.service      plans the viewer's widgets (layout + gates), builds them in parallel with a 2 second limit each
  *   home-widget            the widget providers' registry; `widgets/*` hold the providers of the modules that are built, plus the
  *                          placeholders (`unavailable`) for billing, announcements, meetings, my sales day and the pipeline
- *   approvals/*            five READ-ONLY approval sources for the inbox (leave, attendance corrections, journal entries, payroll, month
- *                          close), so the "approvals" and "oversight" widgets (and `GET /approvals`) are complete; each is decided in its
+ *   approvals/*            four READ-ONLY approval sources for the inbox (leave, attendance corrections, journal entries, month
+ *                          close; payroll has no approval step any more), so the "approvals" and "oversight" widgets (and `GET /approvals`) are complete; each is decided in its
  *                          own module (`decide` answers 409 `decide_in_module`)
  *
  * Everything is registered in `onModuleInit`. The owning modules are imported (and export the one service the widgets need); no service
@@ -51,7 +50,6 @@ import { TeamWidgets } from './widgets/team-widgets';
     LeaveApprovalSource,
     CorrectionApprovalSource,
     JournalApprovalSource,
-    PayrollApprovalSource,
     MonthCloseApprovalSource,
   ],
   exports: [HomeWidgetRegistry],
@@ -67,7 +65,6 @@ export class DashboardModule implements OnModuleInit {
     private readonly leave: LeaveApprovalSource,
     private readonly corrections: CorrectionApprovalSource,
     private readonly journal: JournalApprovalSource,
-    private readonly payroll: PayrollApprovalSource,
     private readonly monthClose: MonthCloseApprovalSource,
   ) {}
 
@@ -76,7 +73,7 @@ export class DashboardModule implements OnModuleInit {
     for (const provider of [...placeholderWidgets(), ...this.own.providers(), ...this.team.providers(), ...this.approvalWidgets.providers(), ...this.system.providers()]) {
       this.registry.register(provider);
     }
-    // The approvals inbox knew tasks and performance only. These five are read only (decided in their own module).
-    for (const source of [this.leave, this.corrections, this.journal, this.payroll, this.monthClose]) this.inbox.register(source);
+    // The approvals inbox knew tasks and performance only. These four are read only (decided in their own module).
+    for (const source of [this.leave, this.corrections, this.journal, this.monthClose]) this.inbox.register(source);
   }
 }

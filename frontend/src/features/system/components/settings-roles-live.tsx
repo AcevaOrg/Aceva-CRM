@@ -2,13 +2,12 @@
 /**
  * Account roles in LIVE mode (m9): the accounts that automatic postings use (bills, invoices, payroll, advances, exchange
  * differences), found by role and never by code. A bill cannot be saved until "Accounts payable" has an account, an invoice
- * until "Accounts receivable" has one, and so on. The accountant adds the accounts on the Accounts screen; the Director gives each
+ * until "Accounts receivable" has one, and so on. The accountant adds the accounts with "+ Add new account" in the General ledger; the Director gives each
  * role to one of them here (finance.authority_manage). Every change asks for a reason and for the password (and code) again, and
  * is kept in the audit log. The server checks the account again (group, PKR, not a bank account, not archived, no sub-accounts).
  * The roles that carry a balance cannot be moved once an entry has been posted to their account.
  */
 import * as React from "react";
-import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CircleCheck, Save, TriangleAlert } from "lucide-react";
@@ -96,7 +95,7 @@ function RolesForm({ roles, accounts }: { roles: SystemAccountRoleView[]; accoun
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
             <span>
               {missing.length} of {roles.length} roles have no account yet. A posting that needs one is refused: for example a bill cannot be saved until Accounts payable has an account.
-              {can ? " Add the accounts on the Accounts screen first, then choose them here." : " The Director chooses them here, after the accountant has added the accounts."}
+              {can ? " Add the accounts first with &ldquo;+ Add new account&rdquo; in the General ledger, then choose them here." : " The Director chooses them here, after the accountant has added the accounts."}
             </span>
           </p>
         ) : (
@@ -117,7 +116,7 @@ function RolesForm({ roles, accounts }: { roles: SystemAccountRoleView[]; accoun
               {can ? (
                 candidates.length === 0 ? (
                   <p className="text-[12.5px] text-muted-foreground">
-                    No free {groupWords(r.groups)} account in PKR. <Link href="/finance/accounts" className="font-medium text-primary hover:underline">Add one on the Accounts screen</Link>.
+                    No free {groupWords(r.groups)} account in PKR. Add one with &ldquo;+ Add new account&rdquo; in any account list of the General ledger.
                   </p>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">

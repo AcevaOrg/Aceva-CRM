@@ -13,10 +13,7 @@ test.describe.configure({ mode: 'serial' });
 const SCREENS: Array<{ who: string; path: string; endpoint: RegExp }> = [
   { who: FINANCE, path: '/finance/ledger', endpoint: /\/api\/v1\/journal-entries$/ },
   { who: FINANCE, path: '/finance/ledger/new', endpoint: /\/api\/v1\/accounts$/ },
-  { who: FINANCE, path: '/finance/accounts', endpoint: /\/api\/v1\/accounts$/ },
-  { who: FINANCE, path: '/finance/banking', endpoint: /\/api\/v1\/bank-accounts$/ },
   { who: FINANCE, path: '/finance/bills', endpoint: /\/api\/v1\/bills$/ },
-  { who: FINANCE, path: '/finance/parties', endpoint: /\/api\/v1\/parties$/ },
   { who: FINANCE, path: '/finance/close', endpoint: /\/api\/v1\/periods(\/\d{4}-\d{2})?$/ },
 ];
 

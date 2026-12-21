@@ -405,7 +405,7 @@ history; the scorecard id is in the details.
 ## M7: attendance and leave
 
 Times always come from the server clock (Pakistan time, UTC+5); a time sent by the browser is ignored. People are named by
-Emp-ID in URLs. A month that payroll has locked refuses every change (`409 period_locked`, also enforced by the database).
+Emp-ID in URLs. A month that the earlier payroll locked still refuses every change (`409 period_locked`, also enforced by the database); the fixed salary payroll does not lock attendance.
 
 | Method and path | Who | What it does |
 |---|---|---|
@@ -422,30 +422,35 @@ Emp-ID in URLs. A month that payroll has locked refuses every change (`409 perio
 | `GET/POST /settings/work-schedule`, `GET/POST /settings/office-networks`, `POST /settings/office-networks/:id/archive`, `GET/POST /settings/leave-entitlements` | `settings.manage` (reading the schedule: logged in) | A new schedule starts today or later; an end earlier than the start is a shift that ends the next morning (7 PM to 2 AM), only the same time is refused (`400`); entitlements only for people below the setter, never your own |
 | `POST /leave/types`, `PATCH /leave/types/:id`, `POST /leave/types/:id/archive` | `settings.manage` | Paid or unpaid cannot change once leave of that type exists (`409 leave_type_in_use`); archive it and add a new type |
 
-## M8: payroll
+## M8: payroll (fixed salary)
 
-Every payroll management route is a finance screen: 10-minute idle limit, and a refused permission answers **404**.
-Amounts are exact decimals sent as strings (`"59900.00"`). The calculation reads the Module 7 month summary through
-`AttendancePayrollPort` and creates ledger entries only through Module 9's `LedgerPostingPort`.
+Fixed salary payroll, see [PAYROLL.md](PAYROLL.md). One payroll per month: **fixed salary - advance salary - income tax - other deductions
+= net salary**. Every management route is a finance screen (10-minute idle limit; a refused permission answers **404**). Amounts are exact
+decimals sent as strings (`"59900.00"`). Nothing is posted to the ledger and attendance is not read. A month is `open` (lines can be
+edited), `locked` (frozen by the database; salaries can be marked paid) or `paid` (locked, every salary paid); a month with no payroll
+yet answers `none`.
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /payroll/runs`, `GET /payroll/runs/:id`, `GET /payroll/runs/:id/lines` | `payroll.view` | Runs (newest first) with totals, the ledger entry number and status, warnings (`missingPay`, `pendingAdjustments`). Viewing lines is audited (no amounts in the log) |
-| `POST /payroll/runs` `{month}` | `payroll.prepare` | `PR-YYYY-MM`, one per month, current month or earlier |
-| `POST /payroll/runs/:id/calculate` | `payroll.prepare` | Locks the month in attendance, reads the month summary, rewrites the lines. Needs a tax slab version (`409 tax_slabs_missing`); a negative net is refused |
-| `POST /payroll/runs/:id/items`, `DELETE /payroll/runs/:id/items/:itemId` | `payroll.prepare` | Bonus or deduction lines while the run is editable |
-| `POST /payroll/runs/:id/prepare`, then `/approve` | Finance (`payroll.prepare`), then **the Director** (`payroll.approve`, with "confirm again"; one step since D25). The Owner holds `payroll.approve` only for a run **the Director prepared** (`403 owner_approves_director_only` otherwise; D26). `/review` is kept, but nobody holds `payroll.review`; a run reviewed before D25 is approved by someone other than its reviewer | Maker-checker: the preparer can never approve (`403 maker_checker`). Approval **locks the month in attendance** (calculating does not), creates the payslips, records advance repayments and creates the salary entry, **which waits for normal ledger approval** (P7, D5) |
-| `POST /payroll/runs/:id/return {reason}` | `payroll.approve` (the Director; the Owner only for a Director-prepared run) | Back to calculated |
-| `POST /payroll/runs/:id/repost-salary-entry` | `payroll.prepare` | Only after the ledger **rejected** the run's salary entry: creates a new one with the same lines (purpose `salary-2`, `salary-3`, ...) and the approved run points at it |
-| `POST /payroll/runs/:id/return` `{reason}` | reviewer or approver | Back to "calculated", with the note |
-| `POST /payroll/runs/:id/mark-paid` `{bankAccountId, paidOn}` | `payroll.prepare` | Approved runs only, not dated in the future. Creates the payment entry (Dr salary payable, Cr bank), which also needs ledger approval. The run counts as **paid only when that entry is posted** (`paid` in the run view); while it waits `409 already_paid`, and after a rejection the transfer can be recorded again (purpose `payment-2`, ...) |
-| `GET /payroll/runs/:id/bank-sheet` | `payroll.export` + "confirm again" | CSV marked highly confidential with full account numbers; audited with the run number and row count only |
-| `GET/POST /payroll/adjustments` | view / prepare | A correction to an approved month lands in a later run (an approved run never changes) |
-| `GET /payroll/advances`, `POST /payroll/advances`, `GET /payroll/advances/me` | view / prepare / own | An advance is paid through a ledger entry and deducted only once that entry is posted |
-| `GET /payslips/me`, `GET /payslips/me/:month` | `payroll.view_own` | Own payslips, with the year to date |
-| `GET /payslips/employees/:empId` | `payroll.view` only (a finance screen: anyone else, the employee included, gets 404; employees use `/payslips/me`) | One person's payslips; audited |
-| `GET /payslips/:id`, `GET /payslips/:id/document` | logged in: your own payslip, or anyone with `payroll.view` (audited) | Someone else's payslip answers 404 (the refusal is audited). The document is printable HTML (D15) |
-| `GET /settings/tax-slabs`, `POST /settings/tax-slabs` | view: payroll or settings viewers; add: `settings.manage` | Versioned slabs entered by the accountant (none are seeded) |
+| `GET /payroll/months` | `payroll.view` | Every month that has a payroll, newest first: `month`, `number`, `status`, `totals` |
+| `GET /payroll/months/:month` | `payroll.view` | One month with every line (`fixedSalary`, `advance`, `tax`, `other`, `deductions`, `net`, `note`, `payment`), the totals and `missingEmployees` (people who would be added by `refresh`). A month with no payroll answers `status: "none"`, no lines. Viewing is audited without any amount |
+| `POST /payroll/months` `{month}` | `payroll.prepare` (the Finance duty) | Opens `PR-YYYY-MM` with one line per employee who worked in the month and has a fixed salary above zero. 400 `future_month`; 409 `month_exists`, `no_salaries` |
+| `POST /payroll/months/:month/refresh` | `payroll.prepare` | Open month only: adds missing employees and brings fixed salaries up to what People holds; deductions are kept; 409 `negative_net` |
+| `PATCH /payroll/months/:month/lines/:lineId` | `payroll.prepare` | `{advance?, tax?, other?, note?}` (empty = unchanged, `"0"` clears). Open month only: 409 `month_locked`; 409 `negative_net` when the deductions are more than the fixed salary; 400 on a bad or negative amount or an empty body |
+| `DELETE /payroll/months/:month/lines/:lineId` | `payroll.prepare` | Takes one employee out of an open month |
+| `POST /payroll/months/:month/lock` | `payroll.prepare` | Freezes the month (needs at least one line), sends `payslip.issued` to every employee, marks leavers' final settlements settled |
+| `POST /payroll/months/:month/reopen` `{reason}` | `payroll.prepare` | Back to open; the reason is kept. 409 `salaries_paid` while any salary is marked paid, 409 `posted_to_ledger` for a month the earlier payroll posted |
+| `POST /payroll/months/:month/lines/:lineId/pay` `{paidOn, method, reference?}` | `payroll.prepare` | Marks one salary paid (method `bank_transfer`, `cash`, `cheque`, `other`; not dated in the future). 409 `not_locked`, `already_paid` |
+| `POST /payroll/months/:month/lines/:lineId/unpay` `{reason}` | `payroll.prepare` | Takes the payment record back (reason kept in the audit log). 409 `not_paid` |
+| `POST /payroll/months/:month/pay-all` `{paidOn, method, reference?}` | `payroll.prepare` | Marks every salary of the locked month that is not paid yet. 409 `nothing_to_pay` |
+| `GET /payroll/months/:month/report?format=pdf\|csv` | `payroll.view` | The monthly report with totals and one row per employee (PDF default, CSV opens safely in a spreadsheet). Audited. 404 for a month without payroll |
+| `GET /payroll/months/:month/lines/:lineId/payslip` | `payroll.view` | One employee's payslip as a PDF (locked months only, 409 `month_open`). Audited |
+| `GET /payroll/salaries` | `payroll.view` | Everyone's fixed monthly salary (`null` = none set). Audited. Salaries are set in People by the Director (`PATCH /employees/:empId/pay`, `people.manage_pay`, never one's own, confirm again) |
+| `GET /payroll/me` | `payroll.view_own` | The signed-in person's payslips of locked months, newest first (`status` locked or paid) |
+| `GET /payroll/me/:month/payslip` | `payroll.view_own` | The own payslip as a PDF; a month that is still open answers 404 |
+
+Removed with the earlier payroll: runs, calculate, prepare, approve, bank sheet, adjustments, advances, payslip HTML and
+`/settings/tax-slabs`. Their data stays in the database. The Settings screen has 17 sections now (no Tax slabs).
 
 ## M9: finance ledger
 
@@ -843,14 +848,13 @@ meetings, announcements, sales and sales tools are mailed at once. It needs both
 Three kinds of section: **stored** here (`company`, `alert-rules`, `retention`), **view** only (`security`: the password and
 session numbers the login code really uses) and **linked** to the module that owns them (`schedule`, `holidays`, `leave-types`,
 `task-sizes`, `score-weights`, `approval-limits`, `currencies`, `finance-year`, `chart-of-accounts`, `account-roles`
-(the Director chooses the account each automatic posting uses, through `/settings/finance/account-roles`), `tax-slabs`, `backups`,
+(the Director chooses the account each automatic posting uses, through `/settings/finance/account-roles`), `backups`,
 `sales` -> `/settings/modules/sales` (Module 15) and `sales-tools` -> `/settings/modules/integrations` (Module 16)). A fourth kind,
-**deferred** (a module not built yet), is still in the code, but no section has it now. Finance sections need `finance.view` (tax
-slabs: `payroll.view` or `finance.view`), `sales` needs `sales.targets` or `sales.all`, `sales-tools` `integrations.view`,
+**deferred** (a module not built yet), is still in the code, but no section has it now. Finance sections need `finance.view`, `sales` needs `sales.targets` or `sales.all`, `sales-tools` `integrations.view`,
 `backups` `backup.view`; so the CTO does not see the finance or sales-target sections. The static routes the other modules already
-own (`/settings/finance`, `/work-schedule`, `/office-networks`, `/leave-entitlements`, `/tax-slabs`, `/score-weights`,
-`/task-sizes`) are registered first and keep working, so `GET /settings/task-sizes`, `/settings/score-weights` and
-`/settings/tax-slabs` are answered by Modules 5, 6 and 8. The module settings of the foundation (`/settings/modules/:module`:
+own (`/settings/finance`, `/work-schedule`, `/office-networks`, `/leave-entitlements`, `/score-weights`,
+`/task-sizes`) are registered first and keep working, so `GET /settings/task-sizes` and `/settings/score-weights`
+are answered by Modules 5 and 6. The module settings of the foundation (`/settings/modules/:module`:
 `billing`, `comms`, `notifications`, `sales`, `integrations`) have two path parts, so the generic section routes never take them.
 
 | Method and path | Who | What it does |
@@ -889,11 +893,11 @@ nothing reads the `company` section yet. Keep the two the same.
 
 **No finance figure is ever in this answer.** The finance KPI row and the revenue-against-expenses graph of the Owner, Director and
 Finance screens are read from Module 11's two finance routes (`GET /insights/kpis`, `GET /insights/revenue-expense`, 10-minute
-idle rule), only when `m11` is live, once when the page opens. `payroll_stage` carries the run's number, month, headcount, stage and
+idle rule), only when `m11` is live, once when the page opens. `payroll_stage` carries the newest payroll month's number, month, headcount, stage (`draft` = open, `approved` = locked), whether it is paid and
 next step, **no totals**.
 
-**Approvals inbox (additive).** `GET /approvals` and `GET /approvals/oversight` now also list five read-only kinds: `leave`,
-`attendance_correction`, `journal_entry`, `payroll` and `month_close` (no amounts). Module 15's own kinds `won_deal` and
+**Approvals inbox (additive).** `GET /approvals` and `GET /approvals/oversight` now also list four read-only kinds: `leave`,
+`attendance_correction`, `journal_entry` and `month_close` (no amounts; payroll has no approval step any more). Module 15's own kinds `won_deal` and
 `commission` are in the same inbox with an amount in their subtitle; the home cards leave that subtitle out. Deciding one through the inbox
 (`POST /approvals/:id/approve` or `/reject`) answers **`409 decide_in_module`** with `href`, the screen of the module where it is
 decided. The website's Approvals page still takes these five from their own modules.
@@ -948,6 +952,37 @@ Every finance record can carry a free-text **note**: up to 2000 characters, trim
 | Invoice (private) | `internalNotes` on `POST /billing/invoices`, `POST /invoices` | `internalNotes` on `PATCH /billing/invoices/:id` (draft), `PUT /billing/invoices/:id/internal-notes {notes}` for any status | `BillingInvoiceView.internalNotes`, `InvoiceView.internalNotes` |
 
 Permissions are the ones that create the record (`finance.entry_create`; `finance.close` for a month; `billing.manage` for the invoice note); a person without them gets `404` like on every finance route. **The invoice's private note is for our team only**: it is never in the invoice document, the invoice or reminder emails, or the exports (the document renderers cannot even receive the field). The invoice's customer-facing `notes` field is unchanged. A recurring rule has no private note: invoices the daily job creates later start without one.
+
+## Finance module: manual control
+
+`FINANCE_WORKFLOW=manual` is the default (rules and screens: docs/FINANCE-MODULE.md). Where this section differs from the
+M9, Daily expenses and Module 13 sections, this section applies; `classic` keeps their behaviour. In manual mode an invoice, a
+bill, a payment or a daily record creates no journal entry, a payment counts at once, and ledger account and bank account
+are optional on them. `POST /daily-expenses/months/:month/record` answers `409 manual_workflow`.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /journal-entries?from&to&accountType` | `finance.view` | New filters, with the existing ones |
+| `POST /journal-entries {..., lines[].accountType?, links?, confirmDuplicate?, submit?}` | `finance.entry_create` | A draft may be unbalanced; `submit` finalizes it |
+| `POST /journal-entries/:id/submit` | `finance.entry_create` | Finalize: posts at once, or waits for the Director (above the large-entry amount, share capital or loan lines, reversal of an approved entry) |
+| `DELETE /journal-entries/:id` | the maker | Drafts only; the row is kept, hidden |
+| `GET /journal-entries/linkable?type=daily_record\|invoice\|bill\|subscription&q` | `finance.view` | Records to link, with the entries that already hold them |
+| `POST /journal-entries/:id/links {type, id, confirmDuplicate?}`, `DELETE /journal-entries/:id/links/:linkId` | `finance.entry_create` | A record already in another entry: `409 already_posted` until confirmed |
+| `GET /daily-expenses/records?from&to&type&status&category&q` | `finance.view` | `{ from, to, items, totals }` |
+| `GET /daily-expenses/months` | `finance.view` | One summary per month with records, newest first, with totals by category |
+| `POST /daily-expenses`, `PATCH /daily-expenses/:id` | `finance.entry_create` | Also `type` (income or expense), `category`, `description`, `paymentStatus` (paid, unpaid, pending), `paidOn`, `paymentMethod` |
+| `PATCH /bills/:id`, `POST /bills/:id/cancel {reason}` | `finance.entry_create` | Only a bill with no payment and no entry of its own |
+| `DELETE /receipts/:id` | `finance.entry_create` | Takes an attachment off the lists; the file is kept |
+| `POST /payments/:id/remove {reason}`, `POST /billing/invoices/:id/payments/:paymentId/remove {reason}` | `finance.entry_create` (billing: also `billing.manage`) | Take back a payment recorded by mistake; the document is open again |
+| `PATCH /billing/invoices/:id` | `billing.manage` | Also an issued invoice with no entry and no payment |
+| `POST /billing/invoices/:id/attachments` (multipart `file`), `GET` and `DELETE /billing/invoices/:id/attachments/:attachmentId` | `billing.manage`; download: `billing.view` | Never sent to the client |
+| `PATCH /billing/subscriptions/:id` | `subscriptions.manage` | Also plan, cost, period, renewal date and the new fields (`description`, `startDate`, `customMonths`, `paymentStatus`, `paymentMethod`, `associatedAccount`); period may be `custom` |
+| `DELETE /billing/subscriptions/:id`, `DELETE /billing/subscriptions/:id/costs/:month` | `subscriptions.manage` | The subscription is hidden and kept; a removed cost is logged with its amount |
+| `GET /finance-statements?type`, `GET /finance-statements/:id` | `statements.view` | Hand-prepared statements (`cash-flow`, `income`, `equity`, `balance-sheet`) with totals |
+| `GET /finance-statements/reference?from&to` | `statements.view` | The posted ledger of a period, to choose from |
+| `GET /finance-statements/insights?view=month\|quarter\|year` | `statements.view` | Figures of final statements only; 12 months, 8 quarters or 5 finance years |
+| `POST /finance-statements`, `PUT /finance-statements/:id {version, ...}` | `statements.view` + `finance.entry_create` | Drafts; `409 version_conflict` |
+| `POST /finance-statements/:id/finalize`, `.../reopen {reason}`, `DELETE /finance-statements/:id` | `statements.view` + `finance.entry_create` | `409 unbalanced_statement`, `409 already_final`; only a draft is deleted |
 
 ## Cycle 3 foundation: notifications and module settings
 

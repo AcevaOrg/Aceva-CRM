@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
-import { Activity, CalendarClock, Gauge, History, MoreHorizontal, Pencil, Plus, Receipt, Repeat, TriangleAlert, Wallet } from "lucide-react";
+import { toast } from "sonner";
+import { Activity, CalendarClock, Gauge, History, MoreHorizontal, Pencil, Plus, Receipt, Repeat, Trash2, TriangleAlert, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,8 +23,14 @@ import { useCan } from "@/lib/auth/viewer";
 import { formatDate, formatRelative } from "@/lib/dates";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useRenewalDecisions, useSubscriptions } from "../hooks";
-import { daysUntil, monthlyCostPkr, SUB_CATEGORY, SUB_PERIOD, usageFlag, usagePercent, USD_TO_PKR } from "../logic";
+import { StatusBadge } from "@/components/shared/chips";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FINANCE_LIVE } from "@/features/finance/api";
+import { LedgerCell, ledgerStays } from "@/features/finance/components/finance-bits";
+import { isLive } from "@/lib/api/http";
+import { ApiError } from "@/lib/api/mock";
+import { useRemoveSubscription, useRemoveSubscriptionCost, useRenewalDecisions, useSubscriptions } from "../hooks";
+import { daysUntil, monthlyCostPkr, periodText, SUB_CATEGORY, SUB_PAYMENT, usageFlag, usagePercent, USD_TO_PKR } from "../logic";
 import type { Subscription } from "../types";
 import { Countdown, Sparkline, SubStatusBadge, ViewOnlyNote } from "./bits";
 import { CostRecordDialog, RenewalDecisionDialog, SubscriptionSheet, UsageReadingDialog } from "./subscription-forms";
@@ -45,12 +52,17 @@ function SubscriptionsBody() {
   const [deciding, setDeciding] = React.useState<Subscription | null>(null);
   const [reading, setReading] = React.useState<Subscription | null>(null);
   const [costing, setCosting] = React.useState<Subscription | null>(null);
+  const [removing, setRemoving] = React.useState<Subscription | null>(null);
+  const remove = useRemoveSubscription();
   const subs = q.data ?? [];
+  const costs = subs.flatMap((s) => s.costs ?? []);
+  const costTotal = (status: "paid" | "unpaid") => costs.filter((c) => c.paymentStatus === status).reduce((t, c) => t + Number(c.amount.amount) * (c.amount.currency === "PKR" ? 1 : USD_TO_PKR), 0);
   const live = subs.filter((s) => s.status !== "cancelled");
   const monthly = live.reduce((s, x) => s + monthlyCostPkr(x), 0);
   const soon = live.filter((s) => daysUntil(s.renewalDate) >= 0 && daysUntil(s.renewalDate) <= 14).length;
   const flagged = live.filter((s) => usageFlag(s.usage)).length;
-  const actions = { edit: (s: Subscription) => setEditing(s), decide: (s: Subscription) => setDeciding(s), reading: (s: Subscription) => setReading(s), cost: (s: Subscription) => setCosting(s) };
+  const owing = live.filter((s) => s.paymentStatus === "unpaid" || s.paymentStatus === "pending").length;
+  const actions = { edit: (s: Subscription) => setEditing(s), decide: (s: Subscription) => setDeciding(s), reading: (s: Subscription) => setReading(s), cost: (s: Subscription) => setCosting(s), remove: (s: Subscription) => setRemoving(s) };
 
   return (
     <>
@@ -84,8 +96,11 @@ function SubscriptionsBody() {
       ) : (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard label="Monthly cost" value={<Money value={monthly} compact />} icon={<Wallet />} accent="var(--zone-finance)" hint={!live.some((x) => x.cost.currency === "USD") ? "Yearly plans spread per month, in PKR" : USD_TO_PKR ? `Yearly plans spread per month · an older USD entry at ${USD_TO_PKR}` : "An older USD entry is not counted: no USD rate saved yet"} />
-          <StatCard label="Active services" value={live.length} icon={<Repeat />} accent="var(--info)" hint={`${subs.length - live.length} cancelled`} />
+          <StatCard label="Annual cost" value={<Money value={monthly * 12} compact />} icon={<Wallet />} accent="var(--zone-finance)" hint="Twelve months at the current plans" />
+          <StatCard label="Active services" value={live.length} icon={<Repeat />} accent="var(--info)" hint={`${subs.length - live.length} inactive`} />
           <StatCard label="Renewing in 14 days" value={soon} icon={<CalendarClock />} accent="var(--warning)" onClick={() => setTab("renewals")} />
+          <StatCard label="Paid payments" value={<Money value={costTotal("paid")} compact />} icon={<Receipt />} accent="var(--success)" hint="Recorded months marked paid" onClick={() => setTab("costs")} />
+          <StatCard label="Outstanding payments" value={<Money value={costTotal("unpaid")} compact />} icon={<Receipt />} accent="var(--warning)" hint={`Recorded months not paid · ${owing} service${owing === 1 ? "" : "s"} unpaid or pending`} onClick={() => setTab("costs")} />
           <StatCard label="Usage flags" value={<span className={flagged ? "text-danger" : undefined}>{flagged}</span>} icon={<Gauge />} accent="var(--danger)" hint="Near limit or unusual" onClick={() => setTab("usage")} />
         </div>
       )}
@@ -123,11 +138,41 @@ function SubscriptionsBody() {
       {deciding && <RenewalDecisionDialog sub={deciding} onClose={() => setDeciding(null)} />}
       {reading && <UsageReadingDialog sub={reading} onClose={() => setReading(null)} />}
       {costing && <CostRecordDialog sub={costing} onClose={() => setCosting(null)} />}
+      {removing && (
+        <Dialog open onOpenChange={(o) => !o && setRemoving(null)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>Delete {removing.vendor}?</DialogTitle>
+              <DialogDescription>It leaves the register and the totals. Its history is kept and the deletion is in the audit log. To stop a service and keep it listed, record a “Cancel” decision instead.{ledgerStays(removing.ledgerEntries)}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setRemoving(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={remove.isPending}
+                onClick={async () => {
+                  try {
+                    await remove.mutateAsync(removing.id);
+                    toast.success(`${removing.vendor} deleted`);
+                    setRemoving(null);
+                  } catch (e) {
+                    toast.error(e instanceof ApiError ? e.message : "Couldn't delete it.");
+                  }
+                }}
+              >
+                Delete
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </>
   );
 }
 
-function RowMenu({ s, actions }: { s: Subscription; actions: { edit: (s: Subscription) => void; decide: (s: Subscription) => void; reading: (s: Subscription) => void; cost: (s: Subscription) => void } }) {
+function RowMenu({ s, actions }: { s: Subscription; actions: { edit: (s: Subscription) => void; decide: (s: Subscription) => void; reading: (s: Subscription) => void; cost: (s: Subscription) => void; remove: (s: Subscription) => void } }) {
   const canManage = useCan("subscriptions.manage");
   const canCost = useCan("subscriptions.cost");
   if (!canManage && !canCost) return null;
@@ -159,6 +204,11 @@ function RowMenu({ s, actions }: { s: Subscription; actions: { edit: (s: Subscri
             <Receipt /> Record a month&apos;s cost
           </DropdownMenuItem>
         )}
+        {canManage && (
+          <DropdownMenuItem onSelect={() => actions.remove(s)}>
+            <Trash2 /> Delete
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -188,7 +238,7 @@ function RegisterTab({ subs, loading, actions }: { subs: Subscription[]; loading
       cell: (s) => (
         <div className="grid justify-items-end">
           <Money value={s.cost} />
-          <span className="text-[11px] text-muted-foreground">{SUB_PERIOD[s.period]}</span>
+          <span className="text-[11px] text-muted-foreground">{periodText(s)}</span>
         </div>
       ),
     },
@@ -207,6 +257,8 @@ function RegisterTab({ subs, loading, actions }: { subs: Subscription[]; loading
         ),
     },
     { key: "status", header: "Status", sortValue: (s) => s.status, cell: (s) => <SubStatusBadge status={s.status} /> },
+    { key: "payment", header: "Payment", sortValue: (s) => s.paymentStatus ?? "", hideOnMobile: true, cell: (s) => (s.paymentStatus ? <StatusBadge {...SUB_PAYMENT[s.paymentStatus]} /> : <span className="text-muted-foreground">—</span>) },
+    ...(FINANCE_LIVE && isLive("m13") ? [{ key: "ledger", header: "Ledger", hideOnMobile: true, cell: (s: Subscription) => <LedgerCell type="subscription" id={s.id} reference={s.number ?? s.vendor} entries={s.ledgerEntries} /> }] : []),
     { key: "actions", header: <span className="sr-only">Actions</span>, align: "right", cell: (s) => <RowMenu s={s} actions={actions} /> },
   ];
   return (
@@ -273,7 +325,7 @@ function RenewalsTab({ subs, loading, onDecide }: { subs: Subscription[]; loadin
                               {s.vendor} <span className="font-normal text-muted-foreground">· {s.product}</span>
                             </p>
                             <p className="text-[12px] text-muted-foreground">
-                              {formatDate(s.renewalDate)} · {formatMoney(s.cost)} {SUB_PERIOD[s.period]} · alert {s.alertDaysBefore} days before
+                              {formatDate(s.renewalDate)} · {formatMoney(s.cost)} {periodText(s)} · alert {s.alertDaysBefore} days before
                             </p>
                             <div className="mt-1">
                               <EmpChip empId={s.ownerEmpId} size="sm" showId={false} />
@@ -406,17 +458,42 @@ function UsageTab({ subs, loading, onReading }: { subs: Subscription[]; loading:
 function CostsTab({ subs, loading, onCost }: { subs: Subscription[]; loading: boolean; onCost: (s: Subscription) => void }) {
   const canCost = useCan("subscriptions.cost");
   const rows = subs.flatMap((s) => (s.costs ?? []).map((c) => ({ ...c, sub: s })));
+  const removeCost = useRemoveSubscriptionCost();
   const columns: Column<(typeof rows)[number]>[] = [
     { key: "month", header: "Month", sortValue: (r) => r.month, cell: (r) => <span className="tabular">{r.month}</span> },
     { key: "service", header: "Service", sortValue: (r) => r.sub.vendor, cell: (r) => <span className="font-medium">{r.sub.vendor}</span> },
     { key: "amount", header: "Cost", align: "right", sortValue: (r) => Number(r.amount.amount), cell: (r) => <Money value={r.amount} exact /> },
     { key: "kind", header: "Basis", cell: (r) => (r.estimated ? <Badge tone="warning">Estimated</Badge> : <Badge tone="success">{r.reference ? `Actual · ${r.reference}` : r.billId ? "Actual · bill" : "Actual"}</Badge>) },
+    { key: "paid", header: "Payment", cell: (r) => (r.paymentStatus ? <StatusBadge {...SUB_PAYMENT[r.paymentStatus]} /> : <span className="text-muted-foreground">—</span>) },
     { key: "note", header: "Note", hideOnMobile: true, cell: (r) => <span className="text-[12.5px] text-muted-foreground">{r.note ?? ""}</span> },
+    {
+      key: "remove",
+      header: <span className="sr-only">Actions</span>,
+      align: "right",
+      cell: (r) =>
+        canCost ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Remove the ${r.month} cost of ${r.sub.vendor}`}
+            onClick={async () => {
+              try {
+                await removeCost.mutateAsync({ id: r.sub.id, month: r.month });
+                toast.success("Cost removed", { description: "The old amount is in the audit log." });
+              } catch (e) {
+                toast.error(e instanceof ApiError ? e.message : "Couldn't remove it.");
+              }
+            }}
+          >
+            <Trash2 />
+          </Button>
+        ) : null,
+    },
   ];
   return (
     <div className="grid gap-4">
       <p className="text-[12.5px] text-muted-foreground">
-        Costs are typed in: no provider is connected. Mark a cost “Estimated” when the provider gives no exact figure; the invoice reference is optional. Paying a provider is a bill in the finance ledger.
+        Costs are typed in: no provider is connected. Mark a cost “Estimated” when the provider gives no exact figure; the invoice reference is optional. Paying a provider is a bill in the finance ledger; nothing here goes into the ledger by itself.
       </p>
       {canCost && subs.some((s) => s.status !== "cancelled") && (
         <div className="flex flex-wrap gap-2">

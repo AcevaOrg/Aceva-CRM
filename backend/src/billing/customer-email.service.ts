@@ -108,7 +108,7 @@ export class CustomerEmailService {
     if (row.invoice.status !== 'issued') return skip(row.invoice.status === 'cancelled' ? 'Invoice cancelled' : 'The invoice is not issued');
     // Checked again right before sending: nothing goes to the client unless the invoice's ledger entry is approved.
     const entry = row.invoice.journalEntryId ? await this.prisma.journalEntry.findUnique({ where: { id: row.invoice.journalEntryId }, select: { status: true } }) : null;
-    if (entry?.status !== 'posted') return skip('The ledger entry of the invoice is not approved');
+    if (row.invoice.journalEntryId && entry?.status !== 'posted') return skip('The ledger entry of the invoice is not approved');
     if (row.kind === 'reminder') {
       const t = (await this.ledger.allocationTotals('invoice', [row.invoiceId])).get(row.invoiceId) ?? { paid: ZERO, committed: ZERO };
       if (t.paid.gte(row.invoice.total)) return skip(ALREADY_PAID);

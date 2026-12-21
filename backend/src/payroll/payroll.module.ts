@@ -1,23 +1,21 @@
 import { Module } from '@nestjs/common';
-import { AttendanceModule } from '../attendance/attendance.module';
-import { FinanceModule } from '../finance/finance.module';
 import { OrgModule } from '../org/org.module';
 import { PeopleModule } from '../people/people.module';
-import { AdvancesService } from './advances.service';
 import { FinalSettlementService } from './final-settlement.service';
-import { PayrollController, PayslipsController, TaxSlabsController } from './payroll.controller';
-import { PayrollRunsService } from './payroll-runs.service';
-import { PayslipsService } from './payslips.service';
-import { TaxSlabsService } from './tax-slabs.service';
+import { PayrollController } from './payroll.controller';
+import { PayrollDocumentsService } from './payroll-documents.service';
+import { PayrollMonthsService } from './payroll-months.service';
 
 /**
- * Module 8: payroll (plan section 12). Owner: Track B.
- * Depends on Module 7 (AttendancePayrollPort) and Module 9 (LedgerPostingPort); neither of them depends on this module.
+ * Fixed salary payroll (replaces the approval-chain payroll of Module 8). One payroll per month: fixed salary minus the
+ * optional advance, income tax and other deductions; payment tracking; PDF payslips and monthly reports.
+ * Nothing is posted to the ledger: Finance makes any salary entry by hand. Final settlements stay (the consumer of the
+ * Module 3 leaver event); a leaver's last month is marked settled when it is locked.
  */
 @Module({
-  imports: [OrgModule, PeopleModule, AttendanceModule, FinanceModule],
-  controllers: [PayrollController, PayslipsController, TaxSlabsController],
-  providers: [PayrollRunsService, AdvancesService, PayslipsService, TaxSlabsService, FinalSettlementService],
-  exports: [PayrollRunsService],
+  imports: [OrgModule, PeopleModule],
+  controllers: [PayrollController],
+  providers: [PayrollMonthsService, PayrollDocumentsService, FinalSettlementService],
+  exports: [PayrollMonthsService],
 })
 export class PayrollModule {}

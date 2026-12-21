@@ -24,9 +24,9 @@ const PEOPLE: Array<[string, string]> = [
 const SCREENS = [
   '/', '/account', '/activity', '/announcements', '/approvals', '/attendance', '/audit',
   '/billing', '/billing/invoices/new', '/billing/subscriptions',
-  '/finance/accounts', '/finance/banking', '/finance/bills', '/finance/close', '/finance/insights', '/finance/ledger', '/finance/ledger/new', '/finance/parties', '/finance/sheet', '/finance/statements',
+  '/finance/bills', '/finance/close', '/finance/insights', '/finance/ledger', '/finance/ledger/new', '/finance/sheet', '/finance/statements',
   '/integrations', '/leave', '/meetings', '/messages', '/messages/channels', '/notifications', '/org',
-  '/payroll', '/payroll/advances', '/payroll/payslips',
+  '/payroll', '/payroll/payslips',
   '/people', '/people/accounts', '/people/new', '/people/ACV-0006',
   '/performance', '/sales', '/sales/leads', '/sales/pipeline', '/sales/reports', '/sales/targets', '/settings', '/tasks',
 ];
