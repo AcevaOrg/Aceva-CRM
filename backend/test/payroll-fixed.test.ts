@@ -328,3 +328,69 @@ describe('confidentiality', () => {
     for (const secret of ['75499.50', '302499.50', 'Ayesha']) expect(text).not.toContain(secret);
   });
 });
+
+describe('the Finance duty sets a fixed salary from Payroll', () => {
+  const put = (who: string, empId: string, body: object) => as(who).put(`${API}/payroll/salaries/${empId}`).send(body);
+  const agreed = { salary: '95000', reason: 'Joining salary agreed' };
+  const salaryOf = async (empId: string) => {
+    const rows = (await as(FINANCE).get(`${API}/payroll/salaries`).expect(200)).body as Array<{ empId: string; fixedSalary: string | null }>;
+    return rows.find((r) => r.empId === empId)?.fixedSalary;
+  };
+
+  it('asks for the password again, and saves nothing without it', async () => {
+    expect((await put(FINANCE, CTO, agreed).expect(403)).body.code).toBe('step_up_required');
+    expect(await salaryOf(CTO)).toBeNull();
+  });
+
+  it('sets it, keeps the history, and logs who did it without the amount', async () => {
+    await t.stepUp(FINANCE);
+    expect((await put(FINANCE, CTO, agreed).expect(200)).body).toEqual({ empId: CTO, fixedSalary: '95000.00' });
+    expect(await salaryOf(CTO)).toBe('95000.00');
+
+    const finance = await prisma.employee.findUniqueOrThrow({ where: { empId: FINANCE }, select: { id: true } });
+    const history = await prisma.profileChange.findMany({ where: { employee: { empId: CTO }, section: 'pay' } });
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({ isSensitive: true, reason: agreed.reason, changedBy: finance.id });
+    expect(history[0].newValue).not.toContain('95000'); // stored encrypted
+
+    const rows = await prisma.auditLog.findMany({ where: { action: 'employee.pay.updated', targetId: CTO } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorId: finance.id, reason: agreed.reason });
+    expect(JSON.stringify(rows[0].details)).not.toContain('95000');
+  });
+
+  it('then puts that person in the payroll of a month with that salary', async () => {
+    const opened = (await as(FINANCE).post(`${API}/payroll/months`).send({ month: '2026-08' }).expect(201)).body as { lines: Line[] };
+    expect(lineOf(opened, CTO)).toMatchObject({ fixedSalary: '95000.00', net: '95000.00' });
+  });
+
+  it('never lets Finance set their own salary', async () => {
+    await t.stepUp(FINANCE);
+    await put(FINANCE, FINANCE, { salary: '500000', reason: 'A raise for myself' }).expect(403);
+    expect(await salaryOf(FINANCE)).toBe('80000.00');
+  });
+
+  it('takes a salary and a reason and nothing else', async () => {
+    await t.stepUp(FINANCE);
+    for (const body of [
+      { ...agreed, accountNumber: '1234567890123' },
+      { ...agreed, bankName: 'Another bank' },
+      { ...agreed, allowances: '5000' },
+      { ...agreed, salary: '0' },
+      { ...agreed, salary: '-5' },
+      { salary: '95000', reason: 'no' },
+    ]) {
+      await put(FINANCE, CTO, body).expect(400);
+    }
+    expect((await put(FINANCE, LEAVER, agreed).expect(400)).body.code).toBe('employee_left');
+    expect((await put(FINANCE, CTO, agreed).expect(400)).body.code).toBe('nothing_to_change');
+    await put(FINANCE, 'ACV-9999', agreed).expect(404);
+  });
+
+  it('is for the Finance duty only, and gives no way into the other pay details', async () => {
+    const before = await salaryOf(DEV2);
+    for (const who of [DIRECTOR, OWNER, DEV1]) await put(who, DEV2, agreed).expect(404);
+    await as(FINANCE).patch(`${API}/employees/${DEV2}/pay`).send({ baseSalary: 1, reason: 'Not allowed from People' }).expect(403);
+    expect(await salaryOf(DEV2)).toBe(before);
+  });
+});

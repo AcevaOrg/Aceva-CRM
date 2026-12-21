@@ -217,7 +217,9 @@ describe('the Module 9 rules still hold on the legacy entries after the migratio
     expect(await attempt(`${postSql(E.pending)}`)).toBeNull();
     expect(await attempt(`${submitSql(E.draft)} ${postSql(E.draft)}`)).toBeNull();
     expect(await attempt(`${postSql(E.draft)}`)).toContain('invalid_transition');
-    expect(await attempt(`UPDATE journal_entries SET status = 'draft' WHERE id = '${E.pending}'`)).toContain('invalid_transition');
+    // A waiting entry may be taken back to draft by its maker, changing nothing but the status (docs/FINANCE-MODULE.md).
+    expect(await attempt(`UPDATE journal_entries SET status = 'draft' WHERE id = '${E.pending}'`)).toBeNull();
+    expect(await attempt(`UPDATE journal_entries SET status = 'draft', total_base = total_base + 1 WHERE id = '${E.pending}'`)).toContain('invalid_transition');
   });
 
   it('an entry cannot be written into the closed month, not even as a corrected copy', async () => {

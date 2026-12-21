@@ -173,7 +173,7 @@ const ACTION_LABEL: Partial<Record<Permission, string>> = {
   "session.force_logout": "Force a sign-out",
   "task.assign": "Assign tasks",
   "task.review": "Review tasks",
-  "payroll.prepare": "Prepare payroll runs",
+  "payroll.prepare": "Run payroll and set salaries",
   "payroll.approve": "Approve payroll",
   "settings.view": "See settings",
   "settings.manage": "Change settings",

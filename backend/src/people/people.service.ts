@@ -5,6 +5,7 @@ import type {
   FieldChangeView,
   ProfileAccessView,
   ProfileResponse,
+  SetFixedSalaryRequest,
   UnresolvedReport,
   UpdateBasicRequest,
   UpdateJobRequest,
@@ -457,6 +458,32 @@ export class PeopleService {
       await this.audit.record({ actorId: actor.id, action: 'employee.pay.updated', targetType: 'employee', targetId: empId, reason: dto.reason, details: { fields: changes.map((c) => c.field) }, ...client }, tx);
     });
     return this.profile(actor, empId);
+  }
+
+  /**
+   * The fixed monthly salary alone, for the Finance duty that runs payroll (route PUT /payroll/salaries/:empId, which asks
+   * for payroll.prepare). Never their own. Bank details and allowances stay with the Director (updatePay above).
+   */
+  async setFixedSalary(actor: Actor, empId: string, dto: SetFixedSalaryRequest, client: RequestInfo, sessionId: string | null = null): Promise<{ empId: string; fixedSalary: string }> {
+    const target = await this.requireTarget(empId);
+    if (target.id === actor.id) return this.deny(actor, 'own_salary', empId, client);
+    if (target.status === 'left') throw new BadRequestException({ statusCode: 400, code: 'employee_left', message: 'This person has left the company' });
+    await this.requireStepUp(actor, sessionId, 'edit_pay', empId, client);
+
+    const salary = Number(dto.salary).toFixed(2);
+    const before = money(target.pay?.baseSalary);
+    if (salary === before) throw new BadRequestException({ statusCode: 400, code: 'nothing_to_change', message: 'Nothing to change' });
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.employeePay.upsert({
+        where: { employeeId: target.id },
+        update: { baseSalary: salary, updatedBy: actor.id },
+        create: { employeeId: target.id, baseSalary: salary, createdBy: actor.id, updatedBy: actor.id },
+      });
+      await this.writeHistory(tx, target.id, actor.id, [{ section: 'pay', field: LABEL.salary, oldValue: before, newValue: salary }], dto.reason, new Set([LABEL.salary]));
+      await this.audit.record({ actorId: actor.id, action: 'employee.pay.updated', targetType: 'employee', targetId: empId, reason: dto.reason, details: { fields: [LABEL.salary], via: 'payroll' }, ...client }, tx);
+    });
+    return { empId, fixedSalary: salary };
   }
 
   // ===================================================================== shared helpers

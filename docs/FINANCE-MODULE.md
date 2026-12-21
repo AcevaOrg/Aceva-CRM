@@ -43,12 +43,24 @@ An entry is saved as a draft, and can be saved before debits equal credits. **Fi
 | Above the large-entry amount | Waits for the Director |
 | Any line on a share capital or loan account | Waits for the Director |
 | Reversal of an entry the Director approved | Waits for the Director |
+| An entry the Director approved before and that was opened again | Waits for the Director |
 
 The large-entry amount is **Settings > Finance > Director approves above**; only the Director changes it. The database checks
 the first two rules again, so they cannot be bypassed through the server.
 
-A posted entry is never edited or deleted: it is reversed. A draft can be deleted by its maker; the row stays in the
-database, hidden. A closed month takes no entries.
+## Changing and deleting an entry
+
+The person who made an entry opens it from the General ledger and uses **Edit** or **Delete**, also after it is finalized or
+while it waits for the Director. Both ask for a reason.
+
+- **Edit** turns the entry back into a draft. It is out of the books until it is finalized again, and the history shows the
+  reason and what the entry said before.
+- **Delete** takes it out of the books and the ledger list. The record stays in the database, and the reason is in the audit
+  log. This includes an entry the Director approved: the Director is not asked first.
+- Not possible: an entry that has been reversed (delete the reversal first), an entry of a closed month, an entry matched to a
+  bank statement line, an entry the system created. Reverse still works for those that are posted.
+
+A draft can be deleted by its maker as before. A closed month takes no entries.
 
 ## Financial statements
 

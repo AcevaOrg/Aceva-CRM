@@ -1,7 +1,8 @@
 "use client";
 /**
- * Salary details: every employee with the fixed monthly salary, or "Not set". The salary itself is edited through People
- * (PATCH /employees/:empId/pay): the Director only, never their own, with a reason and the usual "confirm again" step.
+ * Salary details: every employee with the fixed monthly salary, or "Not set". The Finance duty sets it here
+ * (PUT /payroll/salaries/:empId), the Director through People (PATCH /employees/:empId/pay): never their own, with a reason and
+ * the usual "confirm again" step.
  */
 import * as React from "react";
 import { toast } from "sonner";
@@ -19,6 +20,7 @@ import { useUpdatePay } from "@/features/people/hooks";
 import { useCan, useViewer } from "@/lib/auth/viewer";
 import { formatMoney } from "@/lib/format";
 import { useInvalidatePayroll, usePayrollSalaries } from "../hooks";
+import { payrollApi } from "../api";
 import { parseSalary, peopleLabel, salaryProblem } from "../logic";
 import type { PayrollSalaryRowView } from "../types";
 import { messageOf, PersonCell } from "./payroll-bits";
@@ -32,7 +34,9 @@ const employeeStatus = (status: string) => EMPLOYEE_STATUS[status] ?? { label: s
 
 export function SalariesTab() {
   const q = usePayrollSalaries();
-  const canEdit = useCan("people.manage_pay");
+  const canPrepare = useCan("payroll.prepare");
+  const canManagePay = useCan("people.manage_pay");
+  const canEdit = canPrepare || canManagePay;
   const viewer = useViewer();
   const me = viewer?.employee.empId;
   const [editing, setEditing] = React.useState<PayrollSalaryRowView | null>(null);
@@ -83,7 +87,7 @@ export function SalariesTab() {
             Payroll pays one <span className="font-medium">fixed monthly salary</span> to each person. People without a salary are left out of payroll until one is set.
           </p>
           {rows && notSet > 0 && <p className="text-muted-foreground">{peopleLabel(notSet)} without a salary right now.</p>}
-          {!canEdit && <p className="text-muted-foreground">Only the Director changes a fixed salary, and never their own.</p>}
+          {!canEdit && <p className="text-muted-foreground">Finance and the Director change fixed salaries, never their own.</p>}
         </div>
       </div>
       {q.isError ? (
@@ -102,12 +106,12 @@ export function SalariesTab() {
           empty={<EmptyState compact icon={<Wallet />} title="No employees yet" description="Employees appear here as soon as they are added in People." />}
         />
       )}
-      {editing && <SalaryDialog row={editing} onClose={() => setEditing(null)} />}
+      {editing && <SalaryDialog row={editing} asFinance={canPrepare} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function SalaryDialog({ row, onClose }: { row: PayrollSalaryRowView; onClose: () => void }) {
+function SalaryDialog({ row, asFinance, onClose }: { row: PayrollSalaryRowView; asFinance: boolean; onClose: () => void }) {
   const updatePay = useUpdatePay();
   const reload = useInvalidatePayroll();
   const stepUp = useStepUp();
@@ -129,7 +133,8 @@ function SalaryDialog({ row, onClose }: { row: PayrollSalaryRowView; onClose: ()
     try {
       // A pay change is highly confidential: the Director confirms again first (the server checks it too).
       if (!(await stepUp({ action: `Change the fixed salary of ${row.name}`, detail: "Pay changes are highly confidential and logged." }))) return;
-      await updatePay.mutateAsync({ empId: row.empId, patch: { baseSalary: value }, reason: reason.trim() });
+      if (asFinance) await payrollApi.setSalary(row.empId, value.toFixed(2), reason.trim());
+      else await updatePay.mutateAsync({ empId: row.empId, patch: { baseSalary: value }, reason: reason.trim() });
       await reload();
       toast.success("Fixed salary saved", { description: `${row.name}: ${formatMoney(value, { exact: true })} a month.` });
       onClose();

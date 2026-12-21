@@ -9,7 +9,7 @@ import { dec, money } from '../common/money';
 import { dayOf } from '../common/pakistan-time';
 import type { AccountGroup, JournalEntryStatus, JournalSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { DIRECTOR_LEVEL, labelFor, levelCovers, mayFinalizeAlone, requiredApprovalLevel } from './approval-tier';
+import { DIRECTOR_LEVEL, labelFor, levelCovers, mayFinalizeAlone, REOPENABLE_SOURCES, requiredApprovalLevel } from './approval-tier';
 import { LedgerLinksService } from './ledger-links.service';
 
 export type { EntryView };
@@ -30,7 +30,7 @@ export interface EntryListQuery {
   q?: string;
 }
 
-const EVENT_ORDER: Record<string, number> = { created: 0, edited: 1, submitted: 2, approved: 3, rejected: 3, finalized: 3, posted: 4, reversal_created: 5, correction_created: 5, deleted: 6 };
+const EVENT_ORDER: Record<string, number> = { created: 0, edited: 1, submitted: 2, approved: 3, rejected: 3, finalized: 3, posted: 4, reversal_created: 5, correction_created: 5, reopened: 5, deleted: 6 };
 
 /** The status people see: a posted entry whose reversing entry is posted shows as "reversed" (never stored). */
 export function shownStatus(status: JournalEntryStatus, reversedByStatus: JournalEntryStatus | null | undefined): EntryStatus {
@@ -94,6 +94,7 @@ export class FinanceViews {
     const settings = await this.prisma.financeSetting.findUnique({ where: { id: 1 } });
     const stepUpAbove = settings ? dec(settings.stepUpAbove) : dec(0);
     const mayApprove = await this.permissions.can(actor.id, 'finance.entry_approve');
+    const mayCreate = await this.permissions.can(actor.id, 'finance.entry_create');
 
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
@@ -122,7 +123,7 @@ export class FinanceViews {
                 totalBase: dec(r.totalBase),
                 largeAbove: stepUpAbove,
                 touchesCapitalOrLoan: r.lines.some((l) => l.account.requiresOwnerApproval || l.account.statementRole === 'share_capital' || l.account.statementRole === 'loan'),
-                undoesApprovedEntry: !!r.reversalOf?.approvedBy,
+                undoesApprovedEntry: !!r.reversalOf?.approvedBy || r.events.some((ev) => ev.action === 'approved'),
               })
             : undefined;
         if (finalizesAlone) requiredLevel = null;
@@ -165,6 +166,14 @@ export class FinanceViews {
           approvalWaitsForNumber: orderProblem?.waitsForNumber ?? null,
           finalizedByEmpId: r.finalizedBy ? (person.get(r.finalizedBy)?.empId ?? null) : null,
           finalizesAlone,
+          // The maker may open it again to change or delete it (the server checks the month and bank matching when asked).
+          canChange:
+            manual &&
+            mayCreate &&
+            r.makerId === actor.id &&
+            (r.status === 'posted' || r.status === 'pending_approval') &&
+            REOPENABLE_SOURCES.includes(r.source) &&
+            r.reversedBy.length === 0,
           links: linksByEntry.get(r.id) ?? [],
           lines: r.lines.map((l) => ({
             id: l.id,

@@ -16,8 +16,8 @@ rounded to the paisa. A net salary below zero is refused.
 
 | Person | Can |
 |---|---|
-| Director | Sets each employee's fixed salary in People (`people.manage_pay`; never their own, confirm again). Reads payroll, payslips and reports |
-| Finance duty (`payroll.prepare`) | Opens a month, enters the optional deductions, locks the month, marks salaries paid, takes a payment back, opens a locked month again |
+| Director | Sets fixed salaries in People or in Payroll (`people.manage_pay`; never their own, confirm again). Reads payroll, payslips and reports |
+| Finance duty (`payroll.prepare`) | Sets fixed salaries in Payroll (never their own, confirm again, with a reason; only the salary, not bank details or allowances). Opens a month, enters the optional deductions, locks the month, marks salaries paid, takes a payment back, opens a locked month again |
 | Director, Owner, Finance (`payroll.view`) | Read the months, the salary list, the report and everyone's payslip PDF (every read is audited) |
 | Every employee (`payroll.view_own`) | See and download their own payslips of locked months |
 
@@ -25,7 +25,7 @@ The Director holds `payroll.view` and `people.manage_pay` but not `payroll.prepa
 
 ## The month
 
-1. **Salary details** tab: everyone's fixed salary. It is read-only here; a salary is changed in People.
+1. **Salary details** tab: everyone's fixed salary. The Finance duty and the Director set it here with **Set salary** or **Edit** (not their own).
 2. **Monthly payroll** tab: pick a month and press *Open month*. One line is made for everyone who worked at some point in that month and has a fixed salary above zero.
 3. Fill in the optional advance, income tax and other deductions (and a note) per employee. *Refresh* adds people who were missing and brings fixed salaries up to date; deductions are kept.
 4. *Lock month*: the lines are frozen (the database refuses any change), every employee gets a "payslip ready" notification, and a leaver's final settlement is marked settled.
@@ -53,7 +53,7 @@ Made on demand as PDF files by the server (a small built-in writer, no library):
 
 ## Audit
 
-`payroll.month.created`, `.refreshed`, `.locked`, `.reopened`, `.paid_all`; `payroll.line.updated`, `.removed`, `.paid`, `.unpaid`; `payroll.report.exported`; `payroll.payslip.downloaded`; `payroll.salaries.viewed`; `payroll.run.viewed`. None of them holds an amount.
+`payroll.month.created`, `.refreshed`, `.locked`, `.reopened`, `.paid_all`; `payroll.line.updated`, `.removed`, `.paid`, `.unpaid`; `payroll.report.exported`; `payroll.payslip.downloaded`; `payroll.salaries.viewed`; `payroll.run.viewed`; a salary change is `employee.pay.updated`. None of them holds an amount.
 
 ## API and tests
 

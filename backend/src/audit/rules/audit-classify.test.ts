@@ -162,6 +162,8 @@ const EXPECTED: Record<string, [AuditModule, AuditCategory]> = {
   'finance.receipt.removed': ['Ledger', 'delete'],
   'finance.entry.finalized': ['Ledger', 'post'],
   'finance.entry.draft_deleted': ['Ledger', 'delete'],
+  'finance.entry.reopened': ['Ledger', 'reopen'],
+  'finance.entry.deleted': ['Ledger', 'delete'],
   'finance.entry.linked': ['Ledger', 'edit'],
   'finance.entry.unlinked': ['Ledger', 'edit'],
   'statements.manual.created': ['Statements', 'create'],
@@ -561,7 +563,7 @@ describe('classifyAudit: examples of the design', () => {
 
   it('lists the known actions of a category', () => {
     expect(knownActionsOfCategory('export')).toContain('audit.exported');
-    expect(knownActionsOfCategory('reopen').sort()).toEqual(['billing.invoice.reopened', 'finance.period.reopened', 'statements.manual.reopened', 'task.reopen']);
+    expect(knownActionsOfCategory('reopen').sort()).toEqual(['billing.invoice.reopened', 'finance.entry.reopened', 'finance.period.reopened', 'statements.manual.reopened', 'task.reopen']);
     expect(knownActionsOfCategory('unlock')).toEqual(['auth.account.unlocked']);
     expect(knownActionsOfCategory('permission_change')).toContain('org.level.changed');
     expect(AUDIT_CATEGORIES.flatMap((c) => knownActionsOfCategory(c)).sort()).toEqual([...KNOWN_ACTIONS.keys()].sort());

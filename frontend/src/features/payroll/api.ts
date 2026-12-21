@@ -62,6 +62,9 @@ export const payrollApi = {
   /** POST /payroll/months/:month/pay-all: marks every unpaid salary of the month paid */
   payAll: (month: string, input: PayPayrollRequest) => http.post<PayrollMonthDetailView>(`${base(month)}/pay-all`, input),
 
+  /** PUT /payroll/salaries/:empId: the Finance duty sets one fixed salary (never their own; after "confirm again") */
+  setSalary: (empId: string, salary: string, reason: string) => http.put<{ empId: string; fixedSalary: string }>(`/payroll/salaries/${empId}`, { salary, reason }),
+
   /** GET /payroll/salaries: every employee with the fixed salary, or null when none is set */
   salaries: () => http.get<PayrollSalaryRowView[]>("/payroll/salaries"),
 

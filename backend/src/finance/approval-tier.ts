@@ -37,6 +37,9 @@ export function levelCovers(approverLevel: number, requiredLevel: number): boole
 /** Entry sources a maker may finalize alone: their own hand-made work, never payroll, a revaluation or a system posting. */
 export const SELF_FINALIZE_SOURCES: ReadonlySet<string> = new Set(['manual', 'reversal', 'transfer', 'opening']);
 
+/** The hand-made kinds of entry that their maker may open again, to change or delete them. */
+export const REOPENABLE_SOURCES: readonly string[] = ['manual', 'reversal', 'transfer', 'opening'];
+
 /**
  * The manual finance workflow (docs/FINANCE-MODULE.md): the finance person finalizes their own entry without a second person,
  * unless it is large, touches share capital or a loan, or takes back an entry that a second person approved. The database

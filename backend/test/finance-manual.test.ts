@@ -325,3 +325,104 @@ describe('financial statements', () => {
     await t.as(DIRECTOR).get(`${API}/finance-statements`).expect(200);
   });
 });
+
+describe('changing and deleting a finalized entry', () => {
+  const finalized = async (amount: string, extra: Record<string, unknown> = {}) =>
+    (await finance().post(`${API}/journal-entries`).send(entry(amount, { submit: true, ...extra })).expect(201)).body as { id: string; number: string; status: string; canChange: boolean };
+  const act = (id: string, action: 'reopen' | 'delete', reason = 'Wrong amount entered') => finance().post(`${API}/journal-entries/${id}/${action}`).send({ reason });
+  const shown = async (id: string) => (await finance().get(`${API}/journal-entries/${id}`).expect(200)).body;
+  const posted = async () =>
+    ((await finance().get(`${API}/journal-entries?from=2026-08-01&to=2026-10-31&status=posted&pageSize=100`).expect(200)).body.items as Array<{ id: string }>).map((e) => e.id);
+
+  it('opens one again as a draft, keeps what it said, and finalizes the change', async () => {
+    const first = await finalized('1234');
+    expect(first.canChange).toBe(true);
+    await act(first.id, 'reopen', 'no').expect(400);
+    const opened = (await act(first.id, 'reopen').expect(200)).body;
+    expect(opened.status).toBe('draft');
+    expect(opened.finalizedByEmpId).toBeNull();
+    expect(await posted()).not.toContain(first.id); // out of the books until finalized again
+    const event = opened.events.find((h: { action: string }) => h.action === 'reopened');
+    expect(event.note).toContain('Wrong amount entered');
+    expect(event.note).toContain('1234.00');
+    const audit = await prisma.auditLog.findMany({ where: { action: 'finance.entry.reopened', targetId: first.number } });
+    expect(audit).toHaveLength(1);
+    expect(audit[0].reason).toBe('Wrong amount entered');
+    expect(JSON.stringify(audit[0].details)).not.toContain('1234');
+
+    await finance().patch(`${API}/journal-entries/${first.id}`).send(entry('4321')).expect(200);
+    await finance().post(`${API}/journal-entries/${first.id}/submit`).send({}).expect(200);
+    const after = await shown(first.id);
+    expect(after.status).toBe('posted');
+    expect(after.total).toBe('4321.00');
+    expect(after.number).toBe(first.number);
+  });
+
+  it('deletes one: it leaves the books, and the record and reason are kept', async () => {
+    const e = await finalized('75');
+    await act(e.id, 'delete', 'Entered twice').expect(200);
+    await finance().get(`${API}/journal-entries/${e.id}`).expect(404);
+    expect(await posted()).not.toContain(e.id);
+    const row = await prisma.journalEntry.findUniqueOrThrow({ where: { id: e.id }, include: { lines: true } });
+    expect(row.removedAt).not.toBeNull();
+    expect(row.rejectedReason).toBe('Deleted: Entered twice');
+    expect(row.lines).toHaveLength(2);
+    expect(await prisma.auditLog.count({ where: { action: 'finance.entry.deleted', targetId: e.number, reason: 'Entered twice' } })).toBe(1);
+  });
+
+  it('is for the person who made the entry only', async () => {
+    const e = await finalized('30');
+    for (const action of ['reopen', 'delete'] as const) {
+      const res = await t.as(DIRECTOR).post(`${API}/journal-entries/${e.id}/${action}`).send({ reason: 'Not mine to change' });
+      expect([403, 404]).toContain(res.status);
+    }
+    expect((await shown(e.id)).status).toBe('posted');
+  });
+
+  it('keeps a reversed entry as it is until the reversal is deleted', async () => {
+    const e = await finalized('40');
+    const reversal = (await finance().post(`${API}/journal-entries/${e.id}/reverse`).send({ reason: 'Wrong account' }).expect(201)).body;
+    await finance().post(`${API}/journal-entries/${reversal.id}/submit`).send({}).expect(200);
+    expect((await shown(e.id)).canChange).toBe(false);
+    expect((await act(e.id, 'reopen').expect(409)).body.code).toBe('already_reversed');
+    await act(e.id, 'delete').expect(409);
+    await act(reversal.id, 'delete', 'The reversal was a mistake').expect(200);
+    expect((await shown(e.id)).canChange).toBe(true);
+    await act(e.id, 'reopen').expect(200);
+  });
+
+  it('sends an entry the Director approved back to the Director when it is changed', async () => {
+    const large = await finalized('70000');
+    expect(large.status).toBe('pending_approval');
+    await t.stepUp(DIRECTOR);
+    await t.as(DIRECTOR).post(`${API}/journal-entries/${large.id}/approve`).send({}).expect(200);
+    await act(large.id, 'reopen').expect(200);
+    await finance().patch(`${API}/journal-entries/${large.id}`).send(entry('100')).expect(200);
+    const again = (await finance().post(`${API}/journal-entries/${large.id}/submit`).send({}).expect(200)).body;
+    expect(again.status).toBe('pending_approval');
+    // and one that is still waiting can be taken back
+    expect((await act(large.id, 'reopen', 'Taken back to correct it').expect(200)).body.status).toBe('draft');
+  });
+
+  it('leaves a closed month alone', async () => {
+    const e = await finalized('55', { date: '2026-08-10' });
+    const [maker, director] = await Promise.all([FINANCE, DIRECTOR].map((empId) => prisma.employee.findUniqueOrThrow({ where: { empId }, select: { id: true } })));
+    // set up directly: the database wants the "close_approved" event in the same transaction
+    await prisma.$transaction([
+      prisma.financePeriod.create({
+        data: { month: '2026-08', status: 'closed', closeRequestedBy: maker.id, closeRequestedAt: new Date('2026-09-05T09:00:00Z'), closedBy: director.id, closedAt: new Date('2026-09-06T09:00:00Z') },
+      }),
+      prisma.financePeriodEvent.create({ data: { month: '2026-08', action: 'close_approved', actorId: director.id } }),
+    ]);
+    expect((await act(e.id, 'reopen').expect(409)).body.code).toBe('period_closed');
+    expect((await act(e.id, 'delete').expect(409)).body.code).toBe('period_closed');
+  });
+
+  it('is still locked in the database: a finalized entry can only go back to draft, unchanged', async () => {
+    const e = await finalized('65');
+    await expect(prisma.journalEntry.update({ where: { id: e.id }, data: { description: 'Changed behind the back' } })).rejects.toThrow();
+    await expect(prisma.journalEntry.update({ where: { id: e.id }, data: { status: 'draft', finalizedBy: null, postedAt: null, description: 'Changed while opening' } })).rejects.toThrow();
+    await expect(prisma.journalEntry.update({ where: { id: e.id }, data: { status: 'rejected' } })).rejects.toThrow();
+    await expect(prisma.journalLine.deleteMany({ where: { entryId: e.id } })).rejects.toThrow();
+  });
+});
