@@ -1,16 +1,14 @@
 "use client";
 /**
  * Home widgets from Payroll (M8) and system backups (M12).
- * Live (HOME_LIVE) each takes its slice of GET /dashboard/home; in the demo each reads its module's own hooks.
- * The live payroll slice carries no amount at all (where the newest run stands, nothing more).
+ * Live (HOME_LIVE) each takes its slice of GET /dashboard/home. The backups card also has a demo version; the payroll card has none
+ * (payroll is live only: without the server it says it is not connected).
+ * The live payroll slice carries no amount at all (where the newest month stands, nothing more).
  */
 import Link from "next/link";
 import { DatabaseBackup, Wallet } from "lucide-react";
-import { Money } from "@/components/shared/money";
 import { StatusBadge } from "@/components/shared/chips";
-import { usePayrollRuns } from "@/features/payroll/hooks";
-import { STAGES, stageIndex, stageLabel } from "@/features/payroll/logic";
-import type { PayrollStage } from "@/features/payroll/types";
+import { HOME_STEPS, homeStage, homeStageIndex, homeStageLabel } from "@/features/payroll/logic";
 import { useBackupStatus } from "@/features/system/hooks";
 import { live12 } from "@/features/system/live";
 import { DEMO_ONLY_PARTS } from "@/lib/api/http";
@@ -23,36 +21,42 @@ import { Widget, WidgetEmpty, WidgetSkeleton } from "./widget";
 
 /* ------------------------------------------------------------------ payroll */
 
-const NO_RUNS = "No payroll runs yet.";
+const NO_RUNS = "No payroll months yet.";
 
-const payrollCard = (runId?: string) => ({ title: "Payroll", icon: <Wallet />, href: runId ? `/payroll/runs/${runId}` : "/payroll", linkLabel: "Open run", seal: "highly" as const });
+const payrollCard = (month?: string) => ({ title: "Payroll", icon: <Wallet />, href: month ? `/payroll?month=${month}` : "/payroll", linkLabel: "Open payroll", seal: "highly" as const });
 
 function StageBar({ index }: { index: number }) {
   return (
-    <ol className="flex gap-1" aria-label="Payroll stages">
-      {STAGES.map((s, i) => (
-        <li key={s.key} title={s.label} className={cn("h-1.5 flex-1 rounded-full", i <= index ? "bg-zone-finance" : "bg-muted")} />
+    <ol className="flex gap-1" aria-label="Payroll month">
+      {HOME_STEPS.map((s, i) => (
+        <li key={s.key} title={s.label} className={cn("h-1.5 flex-1 rounded-full", i <= index ? "bg-primary" : "bg-muted")} />
       ))}
     </ol>
   );
 }
 
+/** Where the newest payroll month stands (Open, Locked, Paid). The live card carries no amount at all; without the server it says so. */
 export function PayrollStageWidget() {
-  return HOME_LIVE ? <PayrollStageLive /> : <PayrollStageDemo />;
+  if (HOME_LIVE) return <PayrollStageLive />;
+  return (
+    <Widget {...payrollCard()}>
+      <WidgetEmpty>Payroll is not connected to the server yet, so no sample figures are shown.</WidgetEmpty>
+    </Widget>
+  );
 }
 
 function PayrollStageLive() {
   return (
     <LiveSlot widgetKey="payroll_stage" frame={cardFrame(payrollCard())} emptyText={NO_RUNS}>
       {(data) => (
-        <Widget {...payrollCard(data.run?.id)}>{data.run ? <LiveRun run={data.run} /> : <WidgetEmpty>{NO_RUNS}</WidgetEmpty>}</Widget>
+        <Widget {...payrollCard(data.run?.month)}>{data.run ? <LiveRun run={data.run} /> : <WidgetEmpty>{NO_RUNS}</WidgetEmpty>}</Widget>
       )}
     </LiveSlot>
   );
 }
 
 function LiveRun({ run }: { run: NonNullable<HomeDataOf<"payroll_stage">["run"]> }) {
-  const stage: PayrollStage = run.paid ? "paid" : run.stage;
+  const stage = homeStage(run);
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -62,50 +66,12 @@ function LiveRun({ run }: { run: NonNullable<HomeDataOf<"payroll_stage">["run"]>
           </p>
           <p className="font-mono text-[18px] font-semibold tracking-tight">{run.number}</p>
         </div>
-        <StatusBadge label={stageLabel(stage)} tone={stage === "paid" ? "success" : "warning"} />
+        <StatusBadge label={homeStageLabel(stage)} tone={stage === "paid" ? "success" : stage === "locked" ? "warning" : "primary"} />
       </div>
-      <StageBar index={stageIndex(stage)} />
+      <StageBar index={homeStageIndex(stage)} />
       {/* The server writes the sentence; without an action it says how things stand. */}
       <p className="text-[12px] text-muted-foreground">{run.next.action ? `Next step: ${run.next.label}` : run.next.label}</p>
     </div>
-  );
-}
-
-function PayrollStageDemo() {
-  const q = usePayrollRuns();
-  const run = q.data?.[0];
-  const idx = run ? STAGES.findIndex((s) => s.key === run.stage) : -1;
-  return (
-    <Widget {...payrollCard(run?.id)}>
-      {q.isPending ? (
-        <WidgetSkeleton rows={2} />
-      ) : !run ? (
-        <WidgetEmpty>{NO_RUNS}</WidgetEmpty>
-      ) : (
-        <div className="grid gap-4">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <p className="text-[12.5px] text-muted-foreground">{formatMonthKey(run.month)} · {run.headcount} people</p>
-              <p className="text-[22px] font-semibold tracking-tight">
-                <Money value={run.totals.net} compact />
-                <span className="ml-1.5 text-[12.5px] font-normal text-muted-foreground">net</span>
-              </p>
-            </div>
-            <StatusBadge label={STAGES[idx]?.label ?? run.stage} tone={run.stage === "paid" ? "success" : "warning"} />
-          </div>
-          <StageBar index={idx} />
-          <p className="text-[12px] text-muted-foreground">
-            {run.next
-              ? `Next step: ${run.next.label.charAt(0).toLowerCase()}${run.next.label.slice(1)}`
-              : !STAGES[idx + 1]
-                ? "Done for this month"
-                : STAGES[idx + 1].key === "approved"
-                  ? "Next step: the Director approves it"
-                  : `Next step: ${STAGES[idx + 1].label.toLowerCase()}`}
-          </p>
-        </div>
-      )}
-    </Widget>
   );
 }
 

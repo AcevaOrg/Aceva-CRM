@@ -16,8 +16,8 @@ export interface InvoiceLineInput {
   description: string;
   quantity: string;
   unitPrice: string;
-  /** The income account credited. */
-  accountId: string;
+  /** The income account, when one was chosen (the classic workflow credits it). */
+  accountId?: string | null;
 }
 
 export interface DraftInvoiceInput {
@@ -72,12 +72,12 @@ export class InvoiceLifecycleService {
 
   private async preparedLines(tx: Tx, lines: InvoiceLineInput[]) {
     if (!lines.length) throw badRequest('invalid_amount', 'An invoice needs at least one line');
-    const out: Array<{ description: string; quantity: Decimal; unitPrice: Decimal; amount: Decimal; accountId: string }> = [];
+    const out: Array<{ description: string; quantity: Decimal; unitPrice: Decimal; amount: Decimal; accountId: string | null }> = [];
     for (const l of lines) {
-      const account = await this.docs.postingAccount(tx, { accountId: l.accountId }, ['income'], 'income');
+      const account = this.journal.manualWorkflow() && !l.accountId ? null : await this.docs.postingAccount(tx, { accountId: l.accountId }, ['income'], 'income');
       const quantity = dec(l.quantity);
       const unitPrice = dec(l.unitPrice);
-      out.push({ description: l.description.trim(), quantity, unitPrice, amount: round2(quantity.times(unitPrice)), accountId: account.id });
+      out.push({ description: l.description.trim(), quantity, unitPrice, amount: round2(quantity.times(unitPrice)), accountId: account?.id ?? null });
     }
     const total = sum(out.map((l) => l.amount));
     if (total.lte(0)) throw badRequest('invalid_amount', 'The invoice total must be more than zero');
@@ -123,10 +123,19 @@ export class InvoiceLifecycleService {
     return { id: invoice.id, number: invoice.number };
   }
 
-  /** Replaces the content of a draft. */
-  async updateDraftTx(tx: Tx, actorId: string, id: string, input: DraftInvoiceUpdate, ctx: Omit<AuditCtx, 'actorId'>): Promise<void> {
+  /**
+   * Replaces the content of a draft, or (manual workflow) of an issued invoice that has no ledger entry and no payments:
+   * it is only a record, so a mistake in it is simply corrected.
+   */
+  async updateTx(tx: Tx, actorId: string, id: string, input: DraftInvoiceUpdate, ctx: Omit<AuditCtx, 'actorId'>): Promise<void> {
     const inv = await this.lock(tx, id);
-    if (inv.status !== 'draft') throw conflict('invalid_transition', 'Only a draft can be edited. An issued invoice is cancelled instead.');
+    if (inv.status === 'issued' && this.journal.manualWorkflow() && !inv.journalEntryId) {
+      const committed = (await this.ledger.allocationTotals('invoice', [id], tx)).get(id)?.committed ?? ZERO;
+      if (committed.gt(0)) throw conflict('has_payments', 'A payment is recorded against this invoice. Take the payment back first.');
+      await this.journal.assertOpen(tx, input.issueDate);
+    } else if (inv.status !== 'draft') {
+      throw conflict('invalid_transition', 'Only a draft can be edited. An issued invoice is cancelled instead.');
+    }
     const party = await this.docs.partyOf(tx, input.partyId, 'client');
     const { lines, total } = await this.preparedLines(tx, input.lines);
     await tx.invoiceLine.deleteMany({ where: { invoiceId: id } });
@@ -148,7 +157,7 @@ export class InvoiceLifecycleService {
         lines: { create: lines.map((l, i) => ({ lineNo: i + 1, ...l })) },
       },
     });
-    await this.audit.record({ actorId, action: 'finance.invoice.draft_updated', targetType: 'invoice', targetId: inv.number, details: { total: money(total), lines: lines.length }, ...ctx }, tx);
+    await this.audit.record({ actorId, action: inv.status === 'draft' ? 'finance.invoice.draft_updated' : 'finance.invoice.updated', targetType: 'invoice', targetId: inv.number, details: { total: money(total), lines: lines.length, wasTotal: money(inv.total) }, ...ctx }, tx);
   }
 
   /**
@@ -161,7 +170,7 @@ export class InvoiceLifecycleService {
     id: string,
     opts: { issueDate: string; exchangeRate?: string | null },
     ctx: Omit<AuditCtx, 'actorId'>,
-  ): Promise<{ number: string; entryNumber: string; issueDate: string; dueDate: string }> {
+  ): Promise<{ number: string; entryNumber: string | null; issueDate: string; dueDate: string }> {
     const inv = await this.lock(tx, id);
     if (inv.status !== 'draft') throw conflict('invalid_transition', inv.status === 'issued' ? 'This invoice is already issued' : 'A cancelled invoice cannot be issued');
     const party = await this.docs.partyOf(tx, inv.partyId, 'client');
@@ -171,6 +180,7 @@ export class InvoiceLifecycleService {
       tx,
       current.map((l) => ({ description: l.description, quantity: dec(l.quantity).toString(), unitPrice: dec(l.unitPrice).toString(), accountId: l.accountId })),
     );
+    const manual = this.journal.manualWorkflow();
     await this.journal.assertOpen(tx, opts.issueDate);
     const rate = await this.journal.resolveRate(tx, inv.currency, opts.issueDate, opts.exchangeRate ? dec(opts.exchangeRate) : null);
     const dueDate = addDays(opts.issueDate, inv.termsDays ?? 0);
@@ -180,9 +190,13 @@ export class InvoiceLifecycleService {
       where: { id },
       data: { number, status: 'issued', issueDate: dbDate(opts.issueDate), dueDate: dbDate(dueDate), exchangeRate: rate, total, issuedAt: this.clock.now(), issuedBy: actorId, updatedBy: actorId },
     });
+    if (manual) {
+      await this.audit.record({ actorId, action: 'finance.invoice.issued', targetType: 'invoice', targetId: number, details: { draft: inv.number, total: money(total), currency: inv.currency, dueDate }, ...ctx }, tx);
+      return { number, entryNumber: null, issueDate: opts.issueDate, dueDate };
+    }
     const lines: LineDraft[] = [
       { accountId: await this.docs.roleAccount(tx, 'accounts_receivable'), debit: total, credit: ZERO, partyId: party.id, description: `Invoice ${number}` },
-      ...current.map((l) => ({ accountId: l.accountId, debit: ZERO, credit: dec(l.amount), partyId: party.id, description: l.description })),
+      ...current.map((l) => ({ accountId: l.accountId!, debit: ZERO, credit: dec(l.amount), partyId: party.id, description: l.description })),
     ];
     const entry = await this.journal.createAndSubmitTx(
       tx,
@@ -218,7 +232,12 @@ export class InvoiceLifecycleService {
       const prior = inv.cancelEntryId ? await tx.journalEntry.findUnique({ where: { id: inv.cancelEntryId }, select: { status: true } }) : null;
       if (!prior || prior.status !== 'rejected') throw conflict('already_cancelled', 'This invoice is already cancelled');
     }
-    if (!inv.journalEntryId) throw conflict('invalid_transition', 'This invoice has no ledger entry');
+    if (!inv.journalEntryId) {
+      // Only a record: nothing to take out of the books. A journal entry linked to it by hand is left as it is.
+      const paid = (await this.ledger.allocationTotals('invoice', [id], tx)).get(id)?.committed ?? ZERO;
+      if (paid.gt(0)) throw conflict('has_payments', 'Payments are recorded against this invoice. Take them back before cancelling it.');
+      return done(null, false);
+    }
     const entry = await tx.journalEntry.findUnique({ where: { id: inv.journalEntryId }, include: { lines: { orderBy: { lineNo: 'asc' } } } });
     if (!entry) throw notFound('Entry');
     if (entry.status === 'pending_approval' || entry.status === 'draft') {

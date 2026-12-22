@@ -108,7 +108,21 @@ const demoApi: typeof liveApi = {
         assertUnlocked(expense.date.slice(0, 7));
         Object.assign(expense, { ...input, amount: m2(num(input.amount)) });
       } else {
-        expense = { id: uid("dx"), ...input, amount: m2(num(input.amount)), invoice: null };
+        expense = {
+          id: uid("dx"),
+          number: `DR-${input.date.slice(0, 4)}-${String(rows.length + 1).padStart(4, "0")}`,
+          date: input.date,
+          title: input.title,
+          amount: m2(num(input.amount)),
+          invoice: null,
+          type: input.type ?? "expense",
+          category: input.category ?? null,
+          description: input.description ?? null,
+          paymentStatus: input.paymentStatus ?? "paid",
+          paidOn: input.paidOn ?? null,
+          paymentMethod: input.paymentMethod ?? null,
+          ledgerEntries: [],
+        };
         rows.push(expense);
       }
       if (file) {

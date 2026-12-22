@@ -13,7 +13,7 @@ import { resetTestDatabase } from './helpers/reset-db';
 
 /**
  * Attendance sessions, slice 1 (docs/PLAN-ATTENDANCE-SESSIONS.md 7.2, 7.3, U1-U4, AC1.6, AC8.3): the database rules of
- * attendance_sessions, the new columns, and the migration 20261222090000_m7_attendance_sessions itself.
+ * attendance_sessions, the new columns, and the migration 20261225090000_m7_attendance_sessions itself.
  *
  * Part 1 runs on the database the global setup built with `prisma migrate deploy` (so Prisma applied the migration files,
  * BEGIN/COMMIT included). The rules are checked with plain SQL: they must hold even when the app is bypassed.
@@ -24,7 +24,7 @@ import { resetTestDatabase } from './helpers/reset-db';
  */
 
 const MIGRATIONS = resolve(__dirname, '..', 'prisma', 'migrations');
-const SESSIONS_MIGRATION = '20261222090000_m7_attendance_sessions';
+const SESSIONS_MIGRATION = '20261225090000_m7_attendance_sessions';
 // The PostgreSQL bin folder on the developer computers (E: here, D: on another), as in m12-backup-cli.test.ts.
 const PG_BIN = ['E:/PostgreSQL/17/bin', 'D:/PostgreSQL/17/bin'].find((dir) => existsSync(dir)) ?? 'D:/PostgreSQL/17/bin';
 const BACKFILL_START = '-- BEGIN ATTENDANCE SESSIONS BACKFILL';

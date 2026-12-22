@@ -13,7 +13,7 @@ describe("which side bar entry a notification belongs to", () => {
       ["/leave", "/leave"],
       ["/attendance", "/attendance"],
       ["/payroll/payslips", "/payroll"],
-      ["/payroll/runs/7", "/payroll"],
+      ["/payroll?month=2026-11", "/payroll"],
       ["/performance", "/performance"],
       ["/messages/c1?m=m9", "/messages"],
       ["/meetings/abc", "/meetings"],

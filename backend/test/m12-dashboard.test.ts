@@ -26,14 +26,14 @@ import { createTestApp, type SignedIn, type TestApp } from './helpers/app';
 import { accountId, CODES, postPayrollEntry } from './helpers/finance-fixtures';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
-import { setPay, TEST_SLABS } from './m8-support';
+import { setSalary } from './payroll-support';
 
 /**
  * Module 12 part D: GET /dashboard/home and the read-only approval sources.
  *
  * The books of this file (Monday 3 May 2027, 07:00 Pakistan time): a developer and the Director each ask for leave, a developer asks for
  * an attendance correction, Finance sends a journal entry for approval and the Director has one of his own (which waits for the Owner),
- * Finance prepares the April payroll and runs the September 2026 month close, the CTO has a task waiting for review, an extension
+ * Finance opens the April payroll and runs the September 2026 month close, the CTO has a task waiting for review, an extension
  * request and an overdue task, one security alert is open and the last audit chain check failed. Every amount is a distinctive number, so
  * the privacy scan would see it if any of them ever reached a home page.
  */
@@ -67,7 +67,7 @@ const PERSONAS: Array<{ who: string; variant: HomeVariant }> = [
   { who: DEV1, variant: 'employee' },
 ];
 
-const SOURCE_TYPES = ['leave', 'attendance_correction', 'journal_entry', 'payroll', 'month_close'] as const;
+const SOURCE_TYPES = ['leave', 'attendance_correction', 'journal_entry', 'month_close'] as const;
 
 let t: TestApp;
 let prisma: PrismaClient;
@@ -208,15 +208,12 @@ async function setUpTheBooks(): Promise<void> {
   await postPayrollEntry(t, '2026-09', '1000.00');
   await t.as(FINANCE).post(`${API}/periods/2026-09/close`).expect(200);
 
-  // the April payroll, prepared by Finance and waiting for the Director
-  await setPay(t, prisma, DEV1, { base: DEV1_SALARY, account: DEV1_ACCOUNT });
-  await setPay(t, prisma, DEV2, { base: DEV2_SALARY });
-  await t.as(DIRECTOR).post(`${API}/settings/tax-slabs`).send(TEST_SLABS).expect(201);
-  const run = (await t.as(FINANCE).post(`${API}/payroll/runs`).send({ month: '2027-04' }).expect(201)).body as { id: string };
-  made.payrollRun = run.id;
-  await t.as(FINANCE).post(`${API}/payroll/runs/${run.id}/calculate`).expect(200);
-  const prepared = (await t.as(FINANCE).post(`${API}/payroll/runs/${run.id}/prepare`).expect(200)).body as { totals: { net: string } };
-  made.payrollNet = prepared.totals.net;
+  // the April payroll, opened by Finance (fixed salaries; it waits for nobody's approval)
+  await setSalary(prisma, DEV1, DEV1_SALARY);
+  await setSalary(prisma, DEV2, DEV2_SALARY);
+  const opened = (await t.as(FINANCE).post(`${API}/payroll/months`).send({ month: '2027-04' }).expect(201)).body as { totals: { net: string } };
+  made.payrollRun = (await prisma.payrollRun.findUniqueOrThrow({ where: { month: '2027-04' } })).id;
+  made.payrollNet = opened.totals.net;
 
   // an open security alert and two audit chain checks (the newest failed)
   await prisma.securityAlert.create({
@@ -370,7 +367,7 @@ describe('what the widgets show (the viewer is the actor, so each module\'s own 
     expect(chainBeforeAnyCheck).toBeNull();
   });
 
-  it('Director: approvals holds every kind that waits for him, equals GET /approvals, and the payroll stage is the April run', async () => {
+  it('Director: approvals holds every kind that waits for him, equals GET /approvals, and the payroll stage is the April payroll', async () => {
     const home = await homeOf(DIRECTOR);
     const inbox = await approvalsOf(DIRECTOR);
     const approvals = dataOf(home, 'approvals');
@@ -380,8 +377,8 @@ describe('what the widgets show (the viewer is the actor, so each module\'s own 
     expect(approvals.items.length).toBeLessThanOrEqual(5);
     expect(approvals.items.map((i: { id: string }) => i.id)).toEqual(inbox.items.slice(0, approvals.items.length).map((i) => i.id));
     expect(dataOf(home, 'team_kpis').scope).toBe('reporting_line');
-    expect(dataOf(home, 'payroll_stage').run).toMatchObject({ id: made.payrollRun, number: 'PR-2027-04', month: '2027-04', stage: 'prepared', paid: false });
-    expect(dataOf(home, 'payroll_stage').run.next).toMatchObject({ action: 'approve' });
+    expect(dataOf(home, 'payroll_stage').run).toMatchObject({ id: made.payrollRun, number: 'PR-2027-04', month: '2027-04', stage: 'draft', paid: false });
+    expect(dataOf(home, 'payroll_stage').run.next).toMatchObject({ action: 'prepare' });
   });
 
   it('Owner: oversight is what GET /approvals/oversight says, every item with the person who must decide, and no decision of his own', async () => {
@@ -399,7 +396,7 @@ describe('what the widgets show (the viewer is the actor, so each module\'s own 
 
   it('Finance: the payroll stage (status only), own tasks and leave; nothing about other people', async () => {
     const home = await homeOf(FINANCE);
-    expect(dataOf(home, 'payroll_stage').run).toMatchObject({ number: 'PR-2027-04', stage: 'prepared' });
+    expect(dataOf(home, 'payroll_stage').run).toMatchObject({ number: 'PR-2027-04', stage: 'draft' });
     for (const key of ['team_today', 'team_workload', 'team_kpis', 'approvals', 'oversight', 'security_alerts', 'online_now', 'backup', 'review_queue', 'team_overdue']) {
       expect(keysOf(home), key).not.toContain(key);
     }
@@ -521,8 +518,8 @@ describe('gating: a widget the viewer may not see is left out (never "forbidden"
     await withRolePermissions('director', { remove: ['payroll.view'] }, async () => {
       const home = await homeOf(DIRECTOR);
       expect(keysOf(home)).toEqual(HOME_LAYOUTS.director.filter((k) => k !== 'payroll_stage'));
-      // the run may still wait for him in the approvals list (he still holds payroll.approve); no other widget shows it
-      expect(JSON.stringify(home.widgets.filter((w) => w.key !== 'approvals'))).not.toContain('PR-2027-04');
+      // no widget shows the payroll month without payroll.view
+      expect(JSON.stringify(home.widgets)).not.toContain('PR-2027-04');
     });
   });
 
@@ -654,11 +651,11 @@ describe('the route itself', () => {
 
 describe('the read-only approval sources (GET /approvals and /approvals/oversight)', () => {
   const expected = () => ({
-    director: [`attendance_correction:${made.correction}`, `journal_entry:${made.financeEntry}`, `leave:${made.devLeave}`, 'month_close:2026-09', `payroll:${made.payrollRun}`].sort(),
+    director: [`attendance_correction:${made.correction}`, `journal_entry:${made.financeEntry}`, `leave:${made.devLeave}`, 'month_close:2026-09'].sort(),
     owner: [`journal_entry:${made.directorEntry}`, `leave:${made.directorLeave}`].sort(),
   });
 
-  it('GET /approvals: the Director gets exactly the five items that wait for him, next to the task items of the other modules', async () => {
+  it('GET /approvals: the Director gets exactly the four items that wait for him, next to the task items of the other modules', async () => {
     const inbox = await approvalsOf(DIRECTOR);
     expect(ids(fromSources(inbox.items))).toEqual(expected().director);
   });
@@ -684,7 +681,6 @@ describe('the read-only approval sources (GET /approvals and /approvals/oversigh
     expect(byType.get('leave')).toMatchObject({ href: '/leave?tab=approvals' });
     expect(byType.get('attendance_correction')).toMatchObject({ href: '/attendance?tab=corrections', requester: DEV2 });
     expect(byType.get('journal_entry')?.href).toMatch(/^\/finance\/ledger\/[0-9a-f-]{36}$/);
-    expect(byType.get('payroll')).toMatchObject({ href: `/payroll/runs/${made.payrollRun}`, requester: FINANCE, needsStepUp: true, title: 'Approve April 2027 payroll' });
     expect(byType.get('month_close')).toMatchObject({ href: '/finance/close', requester: FINANCE, refId: '2026-09', title: 'Close September 2026' });
     for (const item of items) {
       expect(item.id).toBe(`${item.type}:${item.refId}`);
@@ -696,7 +692,7 @@ describe('the read-only approval sources (GET /approvals and /approvals/oversigh
     expect([...allKeys(items)]).not.toContain('amount');
   });
 
-  it('oversight: the Owner sees exactly the five items waiting for the Director, each with waitingFor, and not his own', async () => {
+  it('oversight: the Owner sees exactly the four items waiting for the Director, each with waitingFor, and not his own', async () => {
     const list = fromSources(await oversightOf(OWNER));
     expect(ids(list)).toEqual(expected().director);
     expect(list.every((i) => i.waitingFor === DIRECTOR)).toBe(true);
@@ -714,7 +710,6 @@ describe('the read-only approval sources (GET /approvals and /approvals/oversigh
       [`leave:${made.devLeave}`, '/leave?tab=approvals'],
       [`attendance_correction:${made.correction}`, '/attendance?tab=corrections'],
       [`journal_entry:${made.financeEntry}`, `/finance/ledger/${made.financeEntry}`],
-      [`payroll:${made.payrollRun}`, `/payroll/runs/${made.payrollRun}`],
       ['month_close:2026-09', '/finance/close'],
     ];
     for (const [id, href] of cases) {
@@ -727,14 +722,12 @@ describe('the read-only approval sources (GET /approvals and /approvals/oversigh
     expect((await prisma.leaveRequest.findUniqueOrThrow({ where: { id: made.devLeave } })).status).toBe('pending_manager');
     expect((await prisma.attendanceCorrection.findUniqueOrThrow({ where: { id: made.correction } })).status).toBe('pending');
     expect((await prisma.journalEntry.findUniqueOrThrow({ where: { id: made.financeEntry } })).status).toBe('pending_approval');
-    expect((await prisma.payrollRun.findUniqueOrThrow({ where: { id: made.payrollRun } })).stage).toBe('prepared');
     expect((await prisma.financePeriod.findUniqueOrThrow({ where: { month: '2026-09' } })).status).toBe('closing');
   });
 
   it('nobody can decide an item that is not waiting for them: 403, also the Owner on an oversight item (read only)', async () => {
     for (const [who, id] of [
       [OWNER, `leave:${made.devLeave}`],
-      [OWNER, `payroll:${made.payrollRun}`],
       [OWNER, `journal_entry:${made.financeEntry}`],
       [OWNER, 'month_close:2026-09'],
       [CTO, `leave:${made.devLeave}`],

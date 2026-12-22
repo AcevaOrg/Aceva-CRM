@@ -2,19 +2,19 @@
  * The read-only approval sources of the Home dashboard (Module 12 part D; design 5.4). Pure: no Nest, no Prisma, no database.
  *
  * The approvals inbox (`GET /approvals`, `GET /approvals/oversight`) knew tasks and performance only. The Home "approvals" and
- * "oversight" widgets need everything, so five more types are listed there: leave, attendance corrections, journal entries, payroll runs
- * and month closes. They are READ ONLY: each is decided in its own module (the module's own endpoints stay the way to decide), so
+ * "oversight" widgets need everything, so four more types are listed there: leave, attendance corrections, journal entries
+ * and month closes (payroll has no approval step any more). They are READ ONLY: each is decided in its own module (the module's own endpoints stay the way to decide), so
  * `decide` through the inbox answers `409 decide_in_module` with the link of that module's own screen.
  *
- * What lives here: the screen link of each type, the text of the answer, the rule "who waits for whom" for payroll, journal entries and
+ * What lives here: the screen link of each type, the text of the answer, the rule "who waits for whom" for journal entries and
  * month close (the owning service's own rule, written once), small text helpers, and the counting of the widgets.
  * Leave and corrections already say who must decide (`canDecide`, the approver of the chain); journal entries and month closes are
  * asked from their services (`awaitingMe`, `canApproveClose`).
  */
 import type { ApprovalItemView, ApprovalTypeName } from '@aceva/contracts';
 
-/** The five types the dashboard module lists. */
-export const DASHBOARD_APPROVAL_TYPES = ['leave', 'attendance_correction', 'journal_entry', 'payroll', 'month_close'] as const;
+/** The four types the dashboard module lists. */
+export const DASHBOARD_APPROVAL_TYPES = ['leave', 'attendance_correction', 'journal_entry', 'month_close'] as const;
 export type DashboardApprovalType = (typeof DASHBOARD_APPROVAL_TYPES)[number];
 
 /** The screen where each type is decided, and its name in the sentence of the refusal. */
@@ -22,20 +22,18 @@ export const APPROVAL_SCREENS: Readonly<Record<DashboardApprovalType, { href: st
   leave: { href: '/leave?tab=approvals', screen: 'Leave' },
   attendance_correction: { href: '/attendance?tab=corrections', screen: 'Attendance' },
   journal_entry: { href: '/finance/ledger', screen: 'the ledger' },
-  payroll: { href: '/payroll', screen: 'Payroll' },
   month_close: { href: '/finance/close', screen: 'Month close' },
 };
 
 const SAFE_REF = /^[A-Za-z0-9-]{1,100}$/;
 
 /**
- * The screen of one item: a journal entry and a payroll run open their own page, the others open the module's list. A reference that is
+ * The screen of one item: a journal entry opens its own page, the others open the module's list. A reference that is
  * not a plain id (letters, digits, dashes) never goes into a link.
  */
 export function approvalHref(type: DashboardApprovalType, refId?: string): string {
   if (refId !== undefined && SAFE_REF.test(refId)) {
     if (type === 'journal_entry') return `/finance/ledger/${refId}`;
-    if (type === 'payroll') return `/payroll/runs/${refId}`;
   }
   return APPROVAL_SCREENS[type].href;
 }
@@ -95,40 +93,6 @@ export interface DecisionHolders {
  */
 export function journalWaitingFor(requiredLevel: number | null, holders: DecisionHolders): string | null {
   return requiredLevel === 1 ? holders.owner : holders.director;
-}
-
-/** A payroll run as the approval rules see it. `preparerLevel` is the level number of the person who prepared it (1 to 5, null unknown). */
-export interface PayrollWaitFacts {
-  stage: string;
-  preparerEmpId: string | null;
-  preparerLevel: number | null;
-  reviewerEmpId: string | null;
-}
-
-export const PAYROLL_WAITING_STAGES: readonly string[] = ['prepared', 'reviewed'];
-
-export function payrollIsWaiting(run: Pick<PayrollWaitFacts, 'stage'>): boolean {
-  return PAYROLL_WAITING_STAGES.includes(run.stage);
-}
-
-/**
- * Payroll: who must decide a waiting run. Decision D26: the Owner decides only a run the Director prepared (the Director cannot decide
- * their own); the Director decides every other run.
- */
-export function payrollWaitingFor(run: PayrollWaitFacts, holders: DecisionHolders): string | null {
-  if (!payrollIsWaiting(run)) return null;
-  return run.preparerLevel === 2 ? holders.owner : holders.director;
-}
-
-/**
- * Payroll: does this run wait for THIS person (the rule of `PayrollRunsService.approve`)? A waiting run (prepared, or reviewed before
- * D25), the person holds `payroll.approve`, did not prepare or review it, and, when the person is the Owner, the Director prepared it.
- */
-export function payrollWaitsFor(run: PayrollWaitFacts, actor: { empId: string; level: number; canApprove: boolean }): boolean {
-  if (!actor.canApprove || !payrollIsWaiting(run)) return false;
-  if (run.preparerEmpId === actor.empId || run.reviewerEmpId === actor.empId) return false;
-  if (actor.level === 1) return run.preparerLevel === 2;
-  return true;
 }
 
 /** Month close: the Director approves it, never the person who ran it. Null when the Director ran it (nobody else holds the right). */

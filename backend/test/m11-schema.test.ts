@@ -81,6 +81,8 @@ const submit = async (id: string) => {
 const statusOf = async (id: string) => (await prisma.journalEntry.findUniqueOrThrow({ where: { id }, select: { status: true } })).status;
 /** UPDATE that posts an entry waiting for approval, as the Director, by direct SQL. */
 const postSql = (id: string) => `UPDATE journal_entries SET status = 'posted', approved_by = '${directorId}', posted_at = now() WHERE id = '${id}'`;
+/** UPDATE by which the maker opens an entry again: back to draft with the approval marks cleared; `also` sets something extra. */
+const openSql = (id: string, also = '') => `UPDATE journal_entries SET status = 'draft', approved_by = NULL, finalized_by = NULL, posted_at = NULL${also} WHERE id = '${id}'`;
 /** INSERT of a draft manual entry (the other columns take their defaults); `corrects` makes it a corrected copy. */
 const draftSql = (id: string, corrects: string | null, over: { source?: string; reversalOf?: string; date?: string } = {}) =>
   `INSERT INTO journal_entries (id, entry_date, description, maker_id, source, reversal_of_id, corrects_id) VALUES ('${id}', '${over.date ?? '2026-10-12'}', 'Probe', '${financeId}', '${over.source ?? 'manual'}', ${over.reversalOf ? `'${over.reversalOf}'` : 'NULL'}, ${corrects ? `'${corrects}'` : 'NULL'})`;
@@ -485,8 +487,9 @@ describe('trigger journal_entries_correction_order: reversal first, then the cor
       expect(message).toContain('can never be edited');
       expect(message).not.toContain('correction_needs_reversal');
       expect((dbRuleError(new Error(message!))?.getResponse() as { code: string }).code).toBe('entry_immutable');
-      expect(await sqlError(`UPDATE journal_entries SET status = 'draft' WHERE id = '${copy.id}'`)).toContain('can never be edited');
+      expect(await sqlError(`UPDATE journal_entries SET status = 'draft' WHERE id = '${copy.id}'`)).toContain('invalid_transition'); // the approval stays on it
       expect(await sqlError(`UPDATE journal_entries SET corrects_id = NULL WHERE id = '${copy.id}'`)).toContain('can never be edited');
+      expect(await sqlError(openSql(original.id))).toContain('already_reversed'); // a reversed entry stays as it is
     });
 
     it('the copy keeps its link after posting, and the lines of both postings add up (the original is cancelled once, the copy counts once)', async () => {
@@ -595,8 +598,13 @@ describe('the Module 9 entry state machine still works for ordinary entries', ()
     const done = (await create({ submit: true }).expect(201)).body;
     await approveEntry(t, done.id);
     expect(await sqlError(postSql(draft.id))).toContain('invalid_transition'); // draft -> posted
-    expect(await sqlError(`UPDATE journal_entries SET status = 'draft' WHERE id = '${entry.id}'`)).toContain('invalid_transition'); // pending -> draft
-    expect(await sqlError(`UPDATE journal_entries SET status = 'draft' WHERE id = '${done.id}'`)).toContain('can never be edited'); // posted -> draft
+    // The maker may take a waiting or posted entry back to draft (docs/FINANCE-MODULE.md), and the move changes nothing else.
+    expect(await sqlError(openSql(entry.id))).toBeNull(); // pending -> draft
+    expect(await sqlError(openSql(entry.id, ', total_base = total_base + 1'))).toContain('invalid_transition');
+    expect(await sqlError(openSql(done.id))).toBeNull(); // posted -> draft, with the approval marks cleared
+    expect(await sqlError(openSql(done.id, `, description = 'Edited'`))).toContain('invalid_transition');
+    expect(await sqlError(`UPDATE journal_entries SET status = 'draft' WHERE id = '${done.id}'`)).toContain('invalid_transition'); // the approval stays on it
+    expect(await sqlError(`UPDATE journal_entries SET status = 'rejected' WHERE id = '${done.id}'`)).toContain('can never be edited'); // posted -> anything else
     expect(await sqlError(`DELETE FROM journal_entries WHERE id = '${done.id}'`)).toContain('never deleted');
   });
 
@@ -605,6 +613,7 @@ describe('the Module 9 entry state machine still works for ordinary entries', ()
     expect(await statusOf(invoice.entryId)).toBe('posted');
     expect(await statusOf(invoice.paymentEntryId!)).toBe('posted');
     expect(await prisma.journalEntry.count({ where: { id: { in: [invoice.entryId, invoice.paymentEntryId!] }, correctsId: null } })).toBe(2);
+    expect(await sqlError(openSql(invoice.entryId))).toContain('invalid_transition'); // the system's own entry is never opened again
   });
 });
 

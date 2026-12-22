@@ -113,7 +113,7 @@ function ApprovalForm({ saved, values }: Loaded) {
             <p className="text-[12.5px] text-muted-foreground">Only views. Approves just the entries the Director made, and is told about large and capital or loan entries.</p>
           </div>
         </div>
-        <SettingRow label="Confirm again above" hint={`Approving an entry above this amount asks for the password (and code) again (plan s.16). ${now(values.stepUpAbove)}`}>
+        <SettingRow label="Director approves above" hint={`A journal entry above this amount goes to the Director; up to it the Finance Manager finalizes it. Approving one above it also asks for the password (and code) again. ${now(values.stepUpAbove)}`}>
           <NumberInput value={stepUpAbove} onChange={setStepUpAbove} suffix="PKR" step={10000} disabled={!can} />
         </SettingRow>
         <SettingRow label="Tell the Owner above" hint={`An entry above this amount is reported to the Owner (view only; it does not wait for the Owner). ${now(values.ownerNotifyAbove)}`}>
@@ -165,7 +165,7 @@ function YearForm({ saved, values }: Loaded) {
         </SettingRow>
         {!saved && (
           <p className="text-[12.5px] text-muted-foreground">
-            Saving also sets the two approval amounts: confirm again above {formatMoneyCompact(Number(values.stepUpAbove))}, and tell the Owner above {formatMoneyCompact(Number(values.ownerNotifyAbove))}. You can change them under Approval rules.
+            Saving also sets the two approval amounts: the Director approves journal entries above {formatMoneyCompact(Number(values.stepUpAbove))}, and the Owner is told above {formatMoneyCompact(Number(values.ownerNotifyAbove))}. You can change them under Approval rules.
           </p>
         )}
       </CardContent>

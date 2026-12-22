@@ -1,6 +1,5 @@
 /** Seed: audit trail, settings, score-weight versions, backups (Module 12). */
 import { SIZE_RULES } from "@/features/tasks/logic";
-import { DEFAULT_TAX_SLABS } from "@/features/payroll/logic";
 import { chainHash, GENESIS_HASH } from "@/features/system/logic";
 import type { AuditAction, AuditChange, AuditRecord, BackupStatus, SettingsRecord, SettingsSectionKey, SettingsValues, WeightsVersion } from "@/features/system/types";
 import { HOLIDAYS } from "./calendar";
@@ -129,7 +128,6 @@ const SETTINGS: Record<SettingsSectionKey, SettingsValues> = {
   "finance-year": { startMonth: "07", startDay: "01", currentLabel: "FY 2026–27 (1 July 2026 to 30 June 2027)", reportingFramework: "IFRS for SMEs (accountant to confirm)" },
   "chart-of-accounts": {},
   "account-roles": {},
-  "tax-slabs": { slabs: DEFAULT_TAX_SLABS },
   security: {
     minLength: 10,
     historyCount: 3,

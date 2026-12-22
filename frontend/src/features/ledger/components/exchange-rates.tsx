@@ -1,7 +1,7 @@
 "use client";
 /**
  * The saved USD rates (PKR for 1 USD), one per day, in LIVE mode (m9). The Finance person adds them (finance.entry_create);
- * a saved rate is not changed, and every entry keeps the rate it used. Shown in Settings and on the Banking page, because
+ * a saved rate is not changed, and every entry keeps the rate it used. Shown in Settings, and on the General ledger page, because
  * the Finance person has no access to Settings.
  */
 import * as React from "react";
@@ -78,7 +78,7 @@ export function ExchangeRates() {
           {taken && <p className="w-full text-[12.5px] text-muted-foreground">A rate is already saved for this day, and a saved rate is not changed.</p>}
         </form>
       ) : (
-        <p className="text-[12.5px] text-muted-foreground">Your Finance person adds the rates, on the Banking page (the “USD rates” button).</p>
+        <p className="text-[12.5px] text-muted-foreground">Your Finance person adds the rates, on the General ledger page (the “USD rates” button).</p>
       )}
     </div>
   );

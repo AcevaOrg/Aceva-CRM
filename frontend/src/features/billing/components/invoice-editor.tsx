@@ -1,6 +1,6 @@
 "use client";
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -13,16 +13,17 @@ import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { SelectWithAdd } from "@/components/ui/select-with-add";
 import { PageHeader } from "@/components/layout/page-header";
-import { RequireAccess } from "@/components/shared/can";
+import { NotFoundBlock, RequireAccess } from "@/components/shared/can";
+import { ErrorState, ListSkeleton } from "@/components/shared/states";
 import { NotesField } from "@/components/shared/notes-field";
 import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { useCan } from "@/lib/auth/viewer";
-import { formatDate, pkCalendarDay } from "@/lib/dates";
+import { formatDate, isoDay, pkCalendarDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { useCreateInvoice, useCustomerList } from "../hooks";
+import { useCreateInvoice, useCustomerList, useInvoice, useSendInvoice, useUpdateInvoice } from "../hooks";
 import { DEFAULT_REMINDERS, dueDateFrom, invoiceTotals, lineAmount, reminderLabel, reminderSchedule } from "../logic";
-import type { Customer, NewInvoiceInput } from "../types";
+import { canEditInvoice, type Customer, type Invoice, type NewInvoiceInput } from "../types";
 import { NewCustomerDialog } from "./billing-settings";
 import { InvoicePreview } from "./invoice-preview";
 
@@ -49,6 +50,7 @@ const schema = z
       )
       .min(1, "Add at least one line"),
     reminders: z.array(z.number()),
+    description: z.string(),
     notes: z.string(),
     internalNotes: z.string(),
   })
@@ -64,16 +66,35 @@ export function InvoiceEditor() {
   return (
     <RequireAccess permission="billing.view" mode="404">
       <RequireAccess permission="billing.manage">
-        <InvoiceEditorForm />
+        <NewOrEdit />
       </RequireAccess>
     </RequireAccess>
   );
 }
 
-function InvoiceEditorForm() {
+/** `?edit=<id>` changes an invoice that may still be changed; without it, a new one. */
+function NewOrEdit() {
+  const id = useSearchParams().get("edit");
+  return id ? <EditLoader id={id} /> : <InvoiceEditorForm />;
+}
+
+function EditLoader({ id }: { id: string }) {
+  const q = useInvoice(id);
+  if (q.isPending) return <ListSkeleton rows={8} />;
+  if (q.isError) return q.error instanceof ApiError && q.error.status === 404 ? <NotFoundBlock /> : <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  if (!canEditInvoice(q.data.invoice)) return <ErrorState error={new Error("This invoice can no longer be edited: it has a payment or a ledger entry, or it is cancelled.")} />;
+  return <InvoiceEditorForm key={id} existing={q.data.invoice} />;
+}
+
+const ymd = (value: string | undefined) => (value ? (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : isoDay(new Date(value))) : "");
+
+function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
   const router = useRouter();
   const customers = useCustomerList();
   const create = useCreateInvoice();
+  const update = useUpdateInvoice();
+  const issue = useSendInvoice();
+  const draft = !existing || existing.status === "draft";
   // The server needs both to add a client (a finance client with its billing details): show the choice only to people who have both.
   const canManageBilling = useCan("billing.manage");
   const canCreateClients = useCan("finance.entry_create");
@@ -86,20 +107,37 @@ function InvoiceEditorForm() {
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      customerId: "",
-      type: "one_time",
-      period: "monthly",
-      periodStart: today,
-      periodEnd: "",
-      issueDate: today,
-      termsDays: "14",
-      currency: "PKR",
-      lines: [{ description: "", qty: "1", rate: "", taxRate: LIVE ? "0" : "15" }],
-      reminders: DEFAULT_REMINDERS.map((r) => r.offsetDays),
-      notes: "",
-      internalNotes: "",
-    },
+    defaultValues: existing
+      ? {
+          customerId: existing.customerId,
+          type: existing.type,
+          period: existing.period ?? "monthly",
+          periodStart: ymd(existing.periodStart) || today,
+          periodEnd: ymd(existing.periodEnd),
+          issueDate: ymd(existing.issueDate),
+          termsDays: String(existing.termsDays),
+          currency: existing.currency,
+          lines: existing.lines.map((l) => ({ description: l.description, qty: String(l.qty), rate: l.rate, taxRate: String(l.taxRate ?? 0) })),
+          reminders: existing.reminders.map((r) => r.offsetDays),
+          description: existing.description ?? "",
+          notes: existing.notes ?? "",
+          internalNotes: existing.internalNotes ?? "",
+        }
+      : {
+          customerId: "",
+          type: "one_time",
+          period: "monthly",
+          periodStart: today,
+          periodEnd: "",
+          issueDate: today,
+          termsDays: "14",
+          currency: "PKR",
+          lines: [{ description: "", qty: "1", rate: "", taxRate: LIVE ? "0" : "15" }],
+          reminders: DEFAULT_REMINDERS.map((r) => r.offsetDays),
+          description: "",
+          notes: "",
+          internalNotes: "",
+        },
   });
   const { register, control, handleSubmit, setValue, formState } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
@@ -139,18 +177,22 @@ function InvoiceEditorForm() {
         currency: values.currency,
         lines: values.lines.map((l) => ({ description: l.description.trim(), qty: Number(l.qty), rate: Number(l.rate).toFixed(2), taxRate: Number(l.taxRate) || undefined })),
         reminders: values.reminders.map((offsetDays) => ({ offsetDays })),
+        description: values.description.trim() || undefined,
         notes: values.notes.trim() || undefined,
         internalNotes: values.internalNotes.trim() || undefined,
         requestKey,
       };
       try {
+        if (existing) {
+          const inv = await update.mutateAsync({ id: existing.id, input });
+          if (send) await issue.mutateAsync(existing.id);
+          toast.success(send ? `Invoice issued to ${customer?.name}` : `${inv.number} saved`);
+          router.push(`/billing/invoices/${existing.id}`);
+          return;
+        }
         const inv = await create.mutateAsync({ input, send });
         toast.success(send ? (LIVE ? `${inv.number} issued to ${customer?.name}` : `${inv.number} sent to ${customer?.name}`) : `${inv.number} saved as a draft`, {
-          description: send
-            ? LIVE
-              ? "Its ledger entry waits for approval; the client is emailed once it is approved. Reminders are scheduled."
-              : "Reminders are scheduled. The invoice is posted to the ledger."
-            : "Nothing was sent yet, and nothing is in the ledger.",
+          description: send ? (LIVE ? "It counts as receivable until it is marked paid. Reminders are scheduled." : "Reminders are scheduled. The invoice is posted to the ledger.") : "Nothing was sent yet, and nothing is in the ledger.",
         });
         router.push(`/billing/invoices/${inv.id}`);
       } catch (e) {
@@ -163,18 +205,20 @@ function InvoiceEditorForm() {
   return (
     <>
       <PageHeader
-        title="New invoice"
+        title={existing ? `Edit ${existing.number}` : "New invoice"}
         description="Fill in the details on the left. The right side shows exactly what the customer will receive."
         seal="confidential"
-        back={{ href: "/billing?tab=invoices", label: "Invoices" }}
+        back={existing ? { href: `/billing/invoices/${existing.id}`, label: existing.number } : { href: "/billing?tab=invoices", label: "Invoices" }}
         actions={
           <>
             <Button variant="outline" onClick={() => submit(false)} loading={sending === "draft"} disabled={!!sending}>
-              Save draft
+              {existing ? (draft ? "Save draft" : "Save changes") : "Save draft"}
             </Button>
-            <Button onClick={() => submit(true)} loading={sending === "send"} disabled={!!sending}>
-              <Send /> {LIVE ? "Issue invoice" : "Send invoice"}
-            </Button>
+            {draft && (
+              <Button onClick={() => submit(true)} loading={sending === "send"} disabled={!!sending}>
+                <Send /> {LIVE ? "Issue invoice" : "Send invoice"}
+              </Button>
+            )}
           </>
         }
       />
@@ -196,10 +240,10 @@ function InvoiceEditorForm() {
                   ))}
                 </SelectWithAdd>
               </Field>
-              <Field label="Type">
+              <Field label="Type" hint={existing ? "The type and billing period stay as they were created." : undefined}>
                 <SegmentedControl
                   value={v.type}
-                  onChange={(t) => setValue("type", t)}
+                  onChange={(t) => !existing && setValue("type", t)}
                   ariaLabel="Invoice type"
                   options={[
                     { value: "one_time", label: "One-time" },
@@ -211,7 +255,7 @@ function InvoiceEditorForm() {
               {v.type !== "one_time" && (
                 <div className="grid gap-4 rounded-lg border border-dashed border-border p-3 sm:grid-cols-3">
                   <Field label="Billing period" htmlFor="period">
-                    <NativeSelect id="period" {...register("period")}>
+                    <NativeSelect id="period" {...register("period")} disabled={!!existing}>
                       <option value="monthly">Monthly</option>
                       <option value="quarterly">Quarterly</option>
                       <option value="yearly">Yearly</option>
@@ -221,7 +265,7 @@ function InvoiceEditorForm() {
                     <Input id="periodStart" type="date" {...register("periodStart")} />
                   </Field>
                   <Field label="Ends" htmlFor="periodEnd" hint="Empty = until cancelled" error={errors.periodEnd?.message}>
-                    <Input id="periodEnd" type="date" {...register("periodEnd")} />
+                    <Input id="periodEnd" type="date" {...register("periodEnd")} disabled={!!existing} />
                   </Field>
                   <p className="text-[12px] text-muted-foreground sm:col-span-3">
                     A new invoice is created at the start of each period from this one. The customer gets the same reminder schedule each time.
@@ -334,6 +378,9 @@ function InvoiceEditorForm() {
 
           <Card>
             <CardContent className="grid gap-4 pt-5">
+              <Field label="Description (optional)" htmlFor="description" hint="What the invoice is for, in a sentence or two.">
+                <Textarea id="description" rows={2} maxLength={2000} placeholder="For example: Website maintenance for January" {...register("description")} />
+              </Field>
               <Field label="Note on the invoice (optional)" htmlFor="notes" hint="Shown to the customer under the payment details.">
                 <Textarea id="notes" rows={2} placeholder="Thank you for your business." {...register("notes")} />
               </Field>
@@ -355,7 +402,7 @@ function InvoiceEditorForm() {
           <InvoicePreview
             customer={customer}
             invoice={{
-              number: "INV-2026-____",
+              number: existing?.number ?? "INV-2026-____",
               type: v.type,
               period: v.type === "one_time" ? undefined : v.period,
               issueDate: v.issueDate ? new Date(`${v.issueDate}T11:00`).toISOString() : "",

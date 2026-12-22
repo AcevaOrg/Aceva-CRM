@@ -185,6 +185,53 @@ const mockBillingApi = {
       });
     }),
 
+  /** PATCH /billing/invoices/:id (mock: the draft is replaced by the edited content) */
+  update: (id: string, input: NewInvoiceInput) =>
+    mock<Invoice>(() => {
+      requireManage("billing.manage");
+      const list = invoicesTable();
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) notFound("Invoice");
+      const rebuilt = buildInvoice(input, list[i].createdBy);
+      list[i] = { ...rebuilt, id, number: list[i].number, status: list[i].status, createdAt: list[i].createdAt };
+      return fresh(list[i]);
+    }),
+
+  /** POST /billing/invoices/:id/payments/:paymentId/remove */
+  removePayment: (invoiceId: string, paymentId: string, reason: string) =>
+    mock(() => {
+      requireManage("billing.manage");
+      void reason;
+      const inv = invoicesTable().find((i) => i.id === invoiceId);
+      const list = paymentsTable();
+      const i = list.findIndex((p) => p.id === paymentId && p.invoiceId === invoiceId);
+      if (!inv || i < 0) notFound("Payment");
+      const [gone] = list.splice(i, 1);
+      inv.paid = money(Number(inv.paid.amount) - Number(gone.amount.amount), inv.currency);
+      inv.balance = money(Number(inv.total.amount) - Number(inv.paid.amount), inv.currency);
+      inv.status = computeStatus({ ...inv, status: "sent" });
+    }),
+
+  /** Files on an invoice are kept by the server only. */
+  addAttachment: (invoiceId: string, file: File) =>
+    mock(() => {
+      requireManage("billing.manage");
+      void invoiceId;
+      void file;
+    }),
+  attachment: (invoiceId: string, attachmentId: string) =>
+    mock<Blob>(() => {
+      void invoiceId;
+      void attachmentId;
+      return notFound("File");
+    }),
+  removeAttachment: (invoiceId: string, attachmentId: string) =>
+    mock(() => {
+      requireManage("billing.manage");
+      void invoiceId;
+      void attachmentId;
+    }),
+
   /** POST /invoices/:id/payments */
   recordPayment: (id: string, input: RecordPaymentInput) =>
     mock(() => {
@@ -294,7 +341,7 @@ const mockBillingApi = {
       const me = getViewer().employee.empId;
       if (decision === "renewed") {
         const d = new Date(s.renewalDate);
-        const months = { monthly: 1, quarterly: 3, yearly: 12, usage: 1 }[s.period];
+        const months = { monthly: 1, quarterly: 3, yearly: 12, usage: 1, custom: s.customMonths || 1 }[s.period];
         d.setMonth(d.getMonth() + months);
         s.renewalDate = d.toISOString();
         s.status = "active";
@@ -328,6 +375,25 @@ const mockBillingApi = {
       if (estimatedCost) s.usage.estimatedCost = money(Number(estimatedCost), s.cost.currency);
     }),
 
+  /** DELETE /billing/subscriptions/:id */
+  removeSubscription: (id: string) =>
+    mock(() => {
+      requireManage("subscriptions.manage");
+      const list = subscriptionsTable();
+      const i = list.findIndex((s) => s.id === id);
+      if (i < 0) notFound("Subscription");
+      list.splice(i, 1);
+    }),
+
+  /** DELETE /billing/subscriptions/:id/costs/:month */
+  removeSubscriptionCost: (id: string, month: string) =>
+    mock(() => {
+      requireManage("subscriptions.manage");
+      const s = subscriptionsTable().find((x) => x.id === id);
+      if (!s) notFound("Subscription");
+      s.costs = (s.costs ?? []).filter((c) => c.month !== month);
+    }),
+
   // ---- added with the live server; simple stand-ins on mock data ----
 
   /** PUT /billing/subscriptions/:id/costs/:month */
@@ -337,7 +403,7 @@ const mockBillingApi = {
       const s = subscriptionsTable().find((x) => x.id === id);
       if (!s) notFound("Subscription");
       const rest = (s.costs ?? []).filter((c) => c.month !== input.month);
-      s.costs = [{ id: uid("cost"), month: input.month, amount: money(Number(input.amount), input.currency), estimated: input.estimated, reference: input.reference, updatedAt: new Date().toISOString() }, ...rest].sort((a, b) => b.month.localeCompare(a.month));
+      s.costs = [{ id: uid("cost"), month: input.month, amount: money(Number(input.amount), input.currency), estimated: input.estimated, reference: input.reference, paymentStatus: input.paymentStatus, updatedAt: new Date().toISOString() }, ...rest].sort((a, b) => b.month.localeCompare(a.month));
     }),
 
   /** GET /bank-accounts (mock: none; the mock payment needs no bank account) */

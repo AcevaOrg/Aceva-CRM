@@ -32,13 +32,13 @@ const API = '/api/v1';
 const VIEW_ONLY = 'View only. The Director changes settings.';
 
 const STORED = ['company', 'alert-rules', 'retention'];
-const LINKED = ['schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'tax-slabs', 'backups', 'sales', 'sales-tools'];
+const LINKED = ['schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'backups', 'sales', 'sales-tools'];
 /** Modules 15 and 16 are built: no section waits for a later module. */
 const DEFERRED: string[] = [];
 const CTO_SEES = ['company', 'schedule', 'holidays', 'leave-types', 'task-sizes', 'score-weights', 'security', 'alert-rules', 'retention', 'backups', 'sales-tools'];
-const HIDDEN_FROM_CTO = ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'tax-slabs', 'sales'];
+const HIDDEN_FROM_CTO = ['approval-limits', 'currencies', 'finance-year', 'chart-of-accounts', 'account-roles', 'sales'];
 /** Section names that are also a static route of the module that owns the data: `GET /settings/<name>` is answered by that module. */
-const OWNED_ELSEWHERE = ['task-sizes', 'score-weights', 'tax-slabs'];
+const OWNED_ELSEWHERE = ['task-sizes', 'score-weights'];
 
 let t: TestApp;
 let prisma: PrismaClient;
@@ -88,7 +88,7 @@ describe('who sees which section (decision A.8: not found, never forbidden)', ()
     await change(null, 'company', { reason: 'No session at all', version: null, value: { legalName: 'Nobody Ltd' } }).expect(401);
   });
 
-  it('the Director sees all 18 sections; only the three stored ones can be changed here', async () => {
+  it('the Director sees all 17 sections; only the three stored ones can be changed here', async () => {
     const list = (await read(DIRECTOR, '/settings').expect(200)).body as Array<{ section: string; kind: string; starred: boolean; canView: boolean; canEdit: boolean; version: string | null; linkedTo: unknown }>;
     expect(list.map((s) => s.section)).toEqual([...SETTINGS_SECTION_KEYS]);
     expect(list.filter((s) => s.kind === 'stored').map((s) => s.section).sort()).toEqual([...STORED].sort());
@@ -118,8 +118,8 @@ describe('who sees which section (decision A.8: not found, never forbidden)', ()
     expect(list.some((s) => s.canEdit)).toBe(false);
     for (const key of ['company', 'alert-rules', 'retention', 'security']) expect((await read(CTO, `/settings/${key}`).expect(200)).body.canEdit).toBe(false);
     for (const key of HIDDEN_FROM_CTO) {
-      // `GET /settings/tax-slabs` is the payroll module's own static route (it lets anyone with settings.view read the slab table), so
-      // the section name never reaches the generic handler there; its history and its PATCH do
+      // the owned-elsewhere names are the other modules' own static routes, so the section name never reaches the generic handler
+      // there; its history and its PATCH do
       if (!OWNED_ELSEWHERE.includes(key)) {
         const res = await read(CTO, `/settings/${key}`).expect(404);
         expect(res.body).toMatchObject({ statusCode: 404, code: 'not_found' });
@@ -177,13 +177,12 @@ describe('what each kind of section answers', () => {
     expect((await read(DIRECTOR, '/settings/holidays').expect(200)).body.linkedTo).toMatchObject({ module: 'Attendance', endpoint: '/holidays' });
     expect((await read(DIRECTOR, '/settings/schedule').expect(200)).body.linkedTo).toMatchObject({ module: 'Attendance', endpoint: '/settings/work-schedule' });
     expect((await read(DIRECTOR, '/settings/backups').expect(200)).body.linkedTo).toMatchObject({ module: 'Backups', endpoint: '/backups/status' });
-    // three section names are also static routes of the module that owns the data (task-sizes, score-weights, tax-slabs): that module
+    // two section names are also static routes of the module that owns the data (task-sizes, score-weights): that module
     // answers GET /settings/<name> with its own data, and the descriptor is in the list (GET /settings) and in the 409 of a PATCH
     expect(Array.isArray((await read(DIRECTOR, '/settings/task-sizes').expect(200)).body)).toBe(true);
     const index = (await read(DIRECTOR, '/settings').expect(200)).body as Array<{ section: string; linkedTo: unknown }>;
     expect(index.find((s) => s.section === 'task-sizes')?.linkedTo).toEqual({ module: 'Tasks', endpoint: '/settings/task-sizes', screen: '/settings?section=task-sizes' });
     expect(index.find((s) => s.section === 'score-weights')?.linkedTo).toMatchObject({ module: 'Performance', endpoint: '/settings/score-weights' });
-    expect(index.find((s) => s.section === 'tax-slabs')?.linkedTo).toMatchObject({ module: 'Payroll', endpoint: '/settings/tax-slabs' });
     // the sales sections point to the settings routes of Modules 15 and 16, and those routes answer
     for (const [section, module, endpoint] of [['sales', 'Sales', '/settings/modules/sales'], ['sales-tools', 'Integrations', '/settings/modules/integrations']] as const) {
       const linked = (await read(DIRECTOR, `/settings/${section}`).expect(200)).body;
@@ -585,7 +584,6 @@ describe('who may change what', () => {
       expect(res.body, section).toMatchObject({ code: 'edit_in_module', linkedTo: { module: expect.any(String), endpoint: null } });
     }
     expect((await change(DIRECTOR, 'approval-limits', body()).expect(409)).body.linkedTo).toEqual({ module: 'Finance', endpoint: '/settings/finance', screen: '/settings?section=approval-limits' });
-    expect((await change(DIRECTOR, 'tax-slabs', body()).expect(409)).body.linkedTo).toMatchObject({ module: 'Payroll', endpoint: '/settings/tax-slabs' });
     expect((await change(DIRECTOR, 'task-sizes', body()).expect(409)).body.linkedTo).toMatchObject({ module: 'Tasks' });
     expect(await changedRows()).toBe(before);
   });

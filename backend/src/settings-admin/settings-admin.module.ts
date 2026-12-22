@@ -9,7 +9,7 @@ import { SettingsAdminService } from './settings-admin.service';
  *
  * MUST stay the LAST module in `AppModule.imports` and must not be imported by any other module: its `GET /settings/:section` would
  * otherwise be registered before, and swallow, the static `/settings/...` routes of the other modules (finance, work-schedule,
- * office-networks, leave-entitlements, tax-slabs, score-weights, task-sizes). Routes are matched in the order the modules are
+ * office-networks, leave-entitlements, score-weights, task-sizes). Routes are matched in the order the modules are
  * registered; `test/m12-settings-routes.test.ts` fails if that order is ever broken.
  *
  * PrismaService, AuditService, PermissionService, StepUpService and Clock come from the global modules.

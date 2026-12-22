@@ -29,6 +29,7 @@ import { FinanceViews } from './finance-views';
 import { InvoiceLifecycleService } from './invoice-lifecycle.service';
 import { JournalController } from './journal.controller';
 import { JournalService } from './journal.service';
+import { LedgerLinksService } from './ledger-links.service';
 import { LedgerPostingPort } from './ledger-posting.port';
 import { LedgerPostingService } from './ledger-posting.service';
 import { LedgerQueryService } from './ledger-query.service';
@@ -65,6 +66,7 @@ import { ReconciliationService } from './reconciliation.service';
   ],
   providers: [
     FinanceViews,
+    LedgerLinksService,
     JournalService,
     LedgerQueryService,
     MasterDataService,
@@ -79,6 +81,6 @@ import { ReconciliationService } from './reconciliation.service';
     { provide: FILE_STORAGE, inject: [ENV], useFactory: (env: Env) => new LocalFileStorage(env.FILE_STORAGE_ROOT) },
     scannerProvider, // ZIP and Excel files are checked for viruses before they are kept
   ],
-  exports: [LedgerPostingPort, LedgerQueryService, InvoiceLifecycleService, FinanceDocumentsService, JournalService, MasterDataService, PeriodsService],
+  exports: [LedgerPostingPort, LedgerQueryService, InvoiceLifecycleService, FinanceDocumentsService, JournalService, MasterDataService, PeriodsService, LedgerLinksService],
 })
 export class FinanceModule {}

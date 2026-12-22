@@ -4,6 +4,11 @@ import type { BillingPeriod } from '../generated/prisma/client';
 
 const MONTHS: Record<BillingPeriod | 'usage', number> = { monthly: 1, quarterly: 3, yearly: 12, usage: 1 };
 
+/** How many months one period of a subscription covers; a custom period says so itself. */
+export function periodMonths(period: BillingPeriod | 'usage' | 'custom', customMonths?: number | null): number {
+  return period === 'custom' ? Math.max(1, customMonths ?? 1) : MONTHS[period];
+}
+
 /** The same day n months later; a day that does not exist in that month becomes its last day (31 Jan + 1 = 28/29 Feb). */
 export function addMonths(day: string, n: number): string {
   const [y, m, d] = day.split('-').map(Number);
@@ -14,8 +19,8 @@ export function addMonths(day: string, n: number): string {
 }
 
 /** The start of the next period. */
-export function nextPeriodStart(day: string, period: BillingPeriod | 'usage'): string {
-  return addMonths(day, MONTHS[period]);
+export function nextPeriodStart(day: string, period: BillingPeriod | 'usage' | 'custom', customMonths?: number | null): string {
+  return addMonths(day, periodMonths(period, customMonths));
 }
 
 /**

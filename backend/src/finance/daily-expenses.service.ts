@@ -1,6 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, PayloadTooLargeException } from '@nestjs/common';
-import type { DailyExpenseInput, DailyExpenseMonthView, DailyExpenseView, RecordDailyExpensesInput } from '@aceva/contracts';
+import type {
+  DailyExpenseInput,
+  DailyExpenseMonthView,
+  DailyExpenseView,
+  DailyPaymentStatus,
+  DailyRecordCategoryTotal,
+  DailyRecordListQuery,
+  DailyRecordListView,
+  DailyRecordMonthSummary,
+  DailyRecordTotals,
+  DailyRecordType,
+  LedgerRefView,
+  RecordDailyExpensesInput,
+} from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
@@ -14,7 +27,9 @@ import { MALWARE_SCANNER, MalwareScanner } from '../storage/malware-scanner';
 import { FILE_STORAGE, type FileStorage } from '../storage/file-storage';
 import { FinanceDocumentsService, MAX_RECEIPT_BYTES, RECEIPT_TYPES, type UploadedFileData } from './finance-documents.service';
 import { badRequest, conflict, notFound } from './finance-errors';
+import { shownStatus } from './finance-views';
 import { JournalService, type Db } from './journal.service';
+import { LedgerLinksService } from './ledger-links.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -29,15 +44,49 @@ function lockingEntry(row: Row) {
   return e && e.status !== 'rejected' && e.reversedBy.length === 0 ? e : null;
 }
 
+/** What these records add up to. Money is never netted across statuses: each figure says what it counts. */
+function totalsOf(rows: Row[]): DailyRecordTotals {
+  const add = (type: DailyRecordType, statuses?: DailyPaymentStatus[]) =>
+    sum(rows.filter((r) => r.recordType === type && (!statuses || statuses.includes(r.paymentStatus as DailyPaymentStatus))).map((r) => r.amount));
+  const income = add('income');
+  const expense = add('expense');
+  return {
+    count: rows.length,
+    income: money(income),
+    expense: money(expense),
+    net: money(income.minus(expense)),
+    received: money(add('income', ['paid'])),
+    paymentsMade: money(add('expense', ['paid'])),
+    payable: money(add('expense', ['unpaid', 'pending'])),
+    receivable: money(add('income', ['unpaid', 'pending'])),
+  };
+}
+
+function categoriesOf(rows: Row[]): DailyRecordCategoryTotal[] {
+  const map = new Map<string, { category: string; type: DailyRecordType; rows: Row[] }>();
+  for (const r of rows) {
+    const category = r.category ?? 'No category';
+    const key = `${r.recordType}:${category.toLowerCase()}`;
+    const entry = map.get(key) ?? { category, type: r.recordType as DailyRecordType, rows: [] };
+    entry.rows.push(r);
+    map.set(key, entry);
+  }
+  return [...map.values()]
+    .map((c) => ({ category: c.category, type: c.type, total: money(sum(c.rows.map((r) => r.amount))) }))
+    .sort((a, b) => a.type.localeCompare(b.type) || dec(b.total).comparedTo(dec(a.total)));
+}
+
 /** "September 2026" */
 const monthName = (month: string): string => new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dbDate(firstDayOfMonth(month)));
 
 /**
- * Daily expenses: everyday costs written down one by one (title, amount, day, optional invoice). They are not in the books
- * until the month is over. Then the finance person records the month: ONE journal entry (Dr the expense account, one line
- * per expense / Cr the cash or bank account it was paid from) that waits for approval like every entry, with the invoices
- * attached to it. While that entry stands, the month is locked. A rejected or reversed entry unlocks it, so it can be
- * corrected and recorded again. A month with daily expenses cannot be closed before they are recorded.
+ * Daily records: everyday money written down one by one (date, title, amount, income or expense, paid or not, category,
+ * description, optional invoice). Recording one never touches the books (docs/FINANCE-MODULE.md): the finance person writes
+ * the journal entry and links it. Months are summarised from the records.
+ *
+ * With FINANCE_WORKFLOW=classic a finished month can also be recorded in the books in one go: ONE journal entry (Dr the
+ * expense account, one line per expense / Cr the cash or bank account) that waits for approval. While that entry stands, the
+ * month is locked; a rejected or reversed entry unlocks it.
  */
 @Injectable()
 export class DailyExpensesService {
@@ -48,19 +97,23 @@ export class DailyExpensesService {
     private readonly audit: AuditService,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage,
     @Inject(MALWARE_SCANNER) private readonly scanner: MalwareScanner,
+    private readonly links: LedgerLinksService,
   ) {}
 
   // ------------------------------------------------------------------------------------------------ reads
 
   async month(month = monthOf(this.journal.today())): Promise<DailyExpenseMonthView> {
-    const [rows, unrecordedMonths] = await Promise.all([this.rows(this.prisma, month), this.unrecordedMonths()]);
+    const manual = this.journal.manualWorkflow();
+    const [rows, unrecordedMonths] = await Promise.all([this.rows(this.prisma, month), manual ? Promise.resolve([]) : this.unrecordedMonths()]);
     const entry = rows.map(lockingEntry).find((e) => !!e) ?? null;
-    const state = entry ? (entry.status === 'posted' ? 'recorded' : 'waiting') : this.isOver(month) && rows.length ? 'ready' : 'open';
+    // In the manual workflow nothing is ever "ready to record": the finance person writes entries in the ledger.
+    const state = entry ? (entry.status === 'posted' ? 'recorded' : 'waiting') : !manual && this.isOver(month) && rows.length ? 'ready' : 'open';
     return {
       month,
       state,
-      total: money(sum(rows.map((r) => r.amount))),
-      items: rows.map((r) => this.toView(r)),
+      // The month view counts expenses; income records have their own totals in records() and months().
+      total: money(sum(rows.filter((r) => r.recordType === 'expense').map((r) => r.amount))),
+      items: await this.toViews(rows),
       entryId: entry?.id ?? null,
       entryNumber: entry?.number ?? null,
       rejectedReason: state === 'ready' ? (rows.find((r) => r.journalEntry?.status === 'rejected')?.journalEntry?.rejectedReason ?? null) : null,
@@ -68,9 +121,44 @@ export class DailyExpensesService {
     };
   }
 
-  /** How many expenses a month has, and how many of them are not in the books (for the month close checklist). */
+  /** The records of a date range with their filters, and what they add up to. */
+  async records(q: DailyRecordListQuery): Promise<DailyRecordListView> {
+    if (q.to < q.from) throw badRequest('invalid_range', 'The period cannot end before it starts');
+    const like = q.q ? { contains: q.q, mode: 'insensitive' as const } : null;
+    const rows = await this.prisma.dailyExpense.findMany({
+      where: {
+        removedAt: null,
+        expenseDate: { gte: dbDate(q.from), lte: dbDate(q.to) },
+        ...(q.type ? { recordType: q.type } : {}),
+        ...(q.status ? { paymentStatus: q.status } : {}),
+        ...(q.category ? { category: { equals: q.category, mode: 'insensitive' as const } } : {}),
+        ...(like ? { OR: [{ title: like }, { description: like }, { category: like }, { number: like }] } : {}),
+      },
+      include: WITH_ENTRY,
+      orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
+    });
+    return { from: q.from, to: q.to, items: await this.toViews(rows), totals: totalsOf(rows) };
+  }
+
+  /** One summary per month that has records, newest first; a finished month's figures are its closing summary. */
+  async months(): Promise<DailyRecordMonthSummary[]> {
+    const [rows, closed] = await Promise.all([
+      this.prisma.dailyExpense.findMany({ where: { removedAt: null }, include: WITH_ENTRY, orderBy: { expenseDate: 'desc' } }),
+      this.prisma.financePeriod.findMany({ where: { status: 'closed' }, select: { month: true } }),
+    ]);
+    const closedMonths = new Set(closed.map((p) => p.month));
+    const byMonth = new Map<string, Row[]>();
+    for (const r of rows) {
+      const month = monthOf(dayOf(r.expenseDate));
+      byMonth.set(month, [...(byMonth.get(month) ?? []), r]);
+    }
+    return [...byMonth].map(([month, list]) => ({ month, finished: this.isOver(month), closed: closedMonths.has(month), totals: totalsOf(list), byCategory: categoriesOf(list) }));
+  }
+
+  /** How many expenses a month has, and how many of them are not in the books (for the classic month close checklist). */
   async countForMonth(month: string): Promise<{ total: number; unrecorded: number }> {
-    const rows = await this.rows(this.prisma, month);
+    if (this.journal.manualWorkflow()) return { total: 0, unrecorded: 0 };
+    const rows = (await this.rows(this.prisma, month)).filter((r) => r.recordType === 'expense');
     return { total: rows.length, unrecorded: rows.filter((r) => !lockingEntry(r)).length };
   }
 
@@ -96,18 +184,55 @@ export class DailyExpensesService {
     return [...new Set(rows.map((r) => monthOf(dayOf(r.expenseDate))))];
   }
 
-  private toView(r: Row): DailyExpenseView {
-    return {
-      id: r.id,
-      date: dayOf(r.expenseDate),
-      title: r.title,
-      amount: money(r.amount),
-      invoice: r.invoiceKey ? { fileName: r.invoiceFilename!, mimeType: r.invoiceMimeType!, sizeBytes: r.invoiceSizeBytes! } : null,
-    };
+  private async toViews(rows: Row[]): Promise<DailyExpenseView[]> {
+    const refs = await this.links.refsFor('daily_record', rows.map((r) => r.id));
+    return rows.map((r) => {
+      // The month entry of the classic workflow first, then the entries linked by hand.
+      const own: LedgerRefView[] =
+        r.journalEntry && r.journalEntry.status !== 'rejected'
+          ? [{ entryId: r.journalEntry.id, number: r.journalEntry.number, status: shownStatus(r.journalEntry.status, r.journalEntry.reversedBy.length ? 'posted' : null) }]
+          : [];
+      return {
+        id: r.id,
+        number: r.number,
+        date: dayOf(r.expenseDate),
+        title: r.title,
+        amount: money(r.amount),
+        type: r.recordType as DailyRecordType,
+        category: r.category,
+        description: r.description,
+        paymentStatus: r.paymentStatus as DailyPaymentStatus,
+        paidOn: r.paidOn ? dayOf(r.paidOn) : null,
+        paymentMethod: r.paymentMethod,
+        invoice: r.invoiceKey ? { fileName: r.invoiceFilename!, mimeType: r.invoiceMimeType!, sizeBytes: r.invoiceSizeBytes! } : null,
+        ledgerEntries: [...own, ...(refs.get(r.id) ?? []).filter((x) => !own.some((o) => o.entryId === x.entryId))],
+      };
+    });
   }
 
   private async one(id: string): Promise<DailyExpenseView> {
-    return this.toView(await this.existing(this.prisma, id));
+    return (await this.toViews([await this.existing(this.prisma, id)]))[0];
+  }
+
+  /**
+   * The columns a request sets. A field that was not sent keeps what the record has; blank text clears it. A record that is
+   * not paid has no paid day.
+   */
+  private fields(dto: DailyExpenseInput, before?: Row) {
+    const status = (dto.paymentStatus ?? before?.paymentStatus ?? 'paid') as DailyPaymentStatus;
+    const text = (value: string | undefined, kept: string | null | undefined) => (value === undefined ? (kept ?? null) : value.trim() || null);
+    const paidOn = status !== 'paid' ? null : dbDate(dto.paidOn ?? (before?.paidOn ? dayOf(before.paidOn) : dto.date));
+    return {
+      expenseDate: dbDate(dto.date),
+      title: dto.title,
+      amount: dec(dto.amount),
+      recordType: dto.type ?? before?.recordType ?? 'expense',
+      category: text(dto.category, before?.category),
+      description: text(dto.description, before?.description),
+      paymentStatus: status,
+      paidOn,
+      paymentMethod: text(dto.paymentMethod, before?.paymentMethod),
+    };
   }
 
   private async existing(db: Db, id: string): Promise<Row> {
@@ -128,6 +253,7 @@ export class DailyExpensesService {
   }
 
   /** A month takes changes while it is not in the books and the ledger month is open. */
+  /** A month takes changes while the ledger month is open (and, classic workflow, while it is not in the books). */
   private async assertCanChange(tx: Tx, day: string): Promise<void> {
     const month = monthOf(day);
     const entry = (await this.rows(tx, month)).map(lockingEntry).find((e) => !!e);
@@ -136,7 +262,7 @@ export class DailyExpensesService {
   }
 
   private assertNotInFuture(day: string): void {
-    if (day > this.journal.today()) throw badRequest('date_in_future', 'An expense cannot be dated after today');
+    if (day > this.journal.today()) throw badRequest('date_in_future', 'A record cannot be dated after today');
   }
 
   // ------------------------------------------------------------------------------------------------ changes
@@ -147,8 +273,8 @@ export class DailyExpensesService {
       this.prisma.$transaction(async (tx) => {
         await this.lockMonth(tx, monthOf(dto.date));
         await this.assertCanChange(tx, dto.date);
-        const row = await tx.dailyExpense.create({ data: { expenseDate: dbDate(dto.date), title: dto.title, amount: dec(dto.amount), createdBy: actor.id, updatedBy: actor.id } });
-        await this.audit.record({ actorId: actor.id, action: 'finance.daily_expense.added', targetType: 'daily_expense', targetId: row.id, details: { date: dto.date }, ...client }, tx);
+        const row = await tx.dailyExpense.create({ data: { ...this.fields(dto), createdBy: actor.id, updatedBy: actor.id } });
+        await this.audit.record({ actorId: actor.id, action: 'finance.daily_expense.added', targetType: 'daily_expense', targetId: row.id, details: { date: dto.date, number: row.number, type: row.recordType }, ...client }, tx);
         return row.id;
       }),
     );
@@ -165,8 +291,12 @@ export class DailyExpensesService {
         const row = await this.existing(tx, id);
         await this.assertCanChange(tx, dayOf(row.expenseDate));
         await this.assertCanChange(tx, dto.date);
-        await tx.dailyExpense.update({ where: { id }, data: { expenseDate: dbDate(dto.date), title: dto.title, amount: dec(dto.amount), updatedBy: actor.id } });
-        await this.audit.record({ actorId: actor.id, action: 'finance.daily_expense.updated', targetType: 'daily_expense', targetId: id, details: { date: dto.date }, ...client }, tx);
+        await tx.dailyExpense.update({ where: { id }, data: { ...this.fields(dto, row), updatedBy: actor.id } });
+        // What the record said before, so a correction can be traced.
+        await this.audit.record(
+          { actorId: actor.id, action: 'finance.daily_expense.updated', targetType: 'daily_expense', targetId: id, details: { date: dto.date, number: row.number, was: { date: dayOf(row.expenseDate), amount: money(row.amount), type: row.recordType, paymentStatus: row.paymentStatus } }, ...client },
+          tx,
+        );
       }),
     );
     return this.one(id);
@@ -225,12 +355,13 @@ export class DailyExpensesService {
   // ------------------------------------------------------------------------------------------------ recording a month
 
   async record(actor: Actor, month: string, dto: RecordDailyExpensesInput, client: RequestInfo): Promise<DailyExpenseMonthView> {
+    if (this.journal.manualWorkflow()) throw conflict('manual_workflow', 'Records are not posted automatically. Write the journal entry in the General Ledger and link these records to it.');
     if (!this.isOver(month)) throw conflict('month_not_over', `${monthName(month)} is not over yet. You can record it from the 1st of the next month.`);
     try {
       await withDbRules(() =>
         this.prisma.$transaction(async (tx) => {
           await this.lockMonth(tx, month);
-          const rows = await this.rows(tx, month);
+          const rows = (await this.rows(tx, month)).filter((r) => r.recordType === 'expense');
           const standing = rows.map(lockingEntry).find((e) => !!e);
           if (standing) throw conflict('month_recorded', `${monthName(month)} is already recorded in the accounts (${standing.number}).`);
           if (!rows.length) throw conflict('nothing_to_record', `${monthName(month)} has no daily expenses to record.`);

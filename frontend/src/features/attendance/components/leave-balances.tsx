@@ -48,7 +48,7 @@ export function LeaveBalanceCard({ b, className }: { b: LeaveBalanceView; classN
       )}
       <BalanceBar b={b} />
       <p className="text-[11.5px] text-muted-foreground">
-        {b.remaining === null ? "No yearly limit; deducted in payroll." : `${b.used} used${b.pending ? ` · ${b.pending} waiting for approval` : ""}`}
+        {b.remaining === null ? "No yearly limit. Finance decides any deduction in payroll." : `${b.used} used${b.pending ? ` · ${b.pending} waiting for approval` : ""}`}
       </p>
     </Card>
   );

@@ -106,6 +106,8 @@ export default defineConfig({
         CORS_ORIGIN: WEB_URL,
         // Set here: backend/.env may switch authenticator codes off on a developer's PC, and these tests cover them on.
         TWO_FACTOR: 'on',
+        // The browser tests were written for posting from invoices and bills; the manual books have their own tests (finance-manual).
+        FINANCE_WORKFLOW: 'classic',
         REDIS_KEY_PREFIX: process.env.E2E_REDIS_KEY_PREFIX || 'aceva:e2e:',
         FILE_STORAGE_ROOT: E2E_FILES,
         TRUST_PROXY: '0',

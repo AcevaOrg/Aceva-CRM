@@ -15,19 +15,15 @@ import {
   leaveWaitingFor,
   monthCloseWaitingFor,
   oldestFirst,
-  payrollIsWaiting,
-  payrollWaitingFor,
-  payrollWaitsFor,
-  type PayrollWaitFacts,
 } from './approval-sources';
 
 const holders = { director: 'ACV-0003', owner: 'ACV-0001' };
 
-describe('the five types of the dashboard module', () => {
+describe('the four types of the dashboard module', () => {
   it('are real inbox types and not the two modules that already have a provider', () => {
     for (const type of DASHBOARD_APPROVAL_TYPES) expect(APPROVAL_TYPES).toContain(type);
     for (const done of ['task_review', 'extension', 'scorecard', 'dispute']) expect(DASHBOARD_APPROVAL_TYPES).not.toContain(done);
-    expect([...DASHBOARD_APPROVAL_TYPES].sort()).toEqual(['attendance_correction', 'journal_entry', 'leave', 'month_close', 'payroll']);
+    expect([...DASHBOARD_APPROVAL_TYPES].sort()).toEqual(['attendance_correction', 'journal_entry', 'leave', 'month_close']);
   });
 
   it('every type has a screen that is an app path', () => {
@@ -42,10 +38,8 @@ describe('the answer of decide(): 409 decide_in_module with the module screen', 
     expect(decideInModuleBody('month_close').href).toBe('/finance/close');
   });
 
-  it('opens the one entry or run for journal entries and payroll, but only for a plain id', () => {
+  it('opens the one entry for journal entries, but only for a plain id', () => {
     expect(decideInModuleBody('journal_entry', '3f2b8c0e-1111-4222-8333-444455556666').href).toBe('/finance/ledger/3f2b8c0e-1111-4222-8333-444455556666');
-    expect(decideInModuleBody('payroll', 'abc-123').href).toBe('/payroll/runs/abc-123');
-    expect(approvalHref('payroll', '../../etc/passwd')).toBe('/payroll');
     expect(approvalHref('journal_entry', 'a b')).toBe('/finance/ledger');
     expect(approvalHref('journal_entry')).toBe('/finance/ledger');
     expect(approvalHref('leave', 'abc')).toBe('/leave?tab=approvals');
@@ -86,38 +80,6 @@ describe('who a journal entry waits for', () => {
   });
 });
 
-describe('payroll: who a waiting run waits for', () => {
-  const run = (over: Partial<PayrollWaitFacts> = {}): PayrollWaitFacts => ({ stage: 'prepared', preparerEmpId: 'ACV-0010', preparerLevel: 4, reviewerEmpId: null, ...over });
-
-  it('only prepared and reviewed runs wait', () => {
-    expect(payrollIsWaiting({ stage: 'prepared' })).toBe(true);
-    expect(payrollIsWaiting({ stage: 'reviewed' })).toBe(true);
-    for (const stage of ['draft', 'calculated', 'approved']) expect(payrollIsWaiting({ stage }), stage).toBe(false);
-    expect(payrollWaitingFor(run({ stage: 'approved' }), holders)).toBeNull();
-  });
-
-  it('a run Finance prepared waits for the Director; one the Director prepared waits for the Owner (D26)', () => {
-    expect(payrollWaitingFor(run(), holders)).toBe('ACV-0003');
-    expect(payrollWaitingFor(run({ preparerEmpId: 'ACV-0003', preparerLevel: 2 }), holders)).toBe('ACV-0001');
-  });
-
-  it('waits for the Director only when the Director holds the permission and did not prepare or review it', () => {
-    const director = { empId: 'ACV-0003', level: 2, canApprove: true };
-    expect(payrollWaitsFor(run(), director)).toBe(true);
-    expect(payrollWaitsFor(run(), { ...director, canApprove: false })).toBe(false);
-    expect(payrollWaitsFor(run({ preparerEmpId: 'ACV-0003', preparerLevel: 2 }), director)).toBe(false);
-    expect(payrollWaitsFor(run({ stage: 'reviewed', reviewerEmpId: 'ACV-0003' }), director)).toBe(false);
-    expect(payrollWaitsFor(run({ stage: 'approved' }), director)).toBe(false);
-  });
-
-  it('waits for the Owner only for a run the Director prepared', () => {
-    const owner = { empId: 'ACV-0001', level: 1, canApprove: true };
-    expect(payrollWaitsFor(run(), owner)).toBe(false);
-    expect(payrollWaitsFor(run({ preparerEmpId: 'ACV-0003', preparerLevel: 2 }), owner)).toBe(true);
-    expect(payrollWaitsFor(run({ preparerEmpId: 'ACV-0003', preparerLevel: null }), owner)).toBe(false);
-  });
-});
-
 describe('month close and leave', () => {
   it('a month close waits for the Director, unless the Director ran it', () => {
     expect(monthCloseWaitingFor('ACV-0010', holders)).toBe('ACV-0003');
@@ -151,7 +113,7 @@ describe('oversight: somebody below the viewer must decide', () => {
 
 describe('counts', () => {
   it('counts by type and sorts oldest first', () => {
-    expect(countByType([{ type: 'leave' }, { type: 'payroll' }, { type: 'leave' }])).toEqual({ leave: 2, payroll: 1 });
+    expect(countByType([{ type: 'leave' }, { type: 'month_close' }, { type: 'leave' }])).toEqual({ leave: 2, month_close: 1 });
     expect(countByType([])).toEqual({});
     expect(oldestFirst([{ createdAt: '2026-11-02T00:00:00.000Z' }, { createdAt: '2026-11-01T00:00:00.000Z' }]).map((i) => i.createdAt)).toEqual(['2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z']);
   });

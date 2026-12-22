@@ -1,13 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type { EntryStatus, EntryView, ReceiptView } from '@aceva/contracts';
+import { ENV } from '../config/config.module';
+import type { Env } from '../config/env';
 import type { Actor } from '../access/access.types';
 import { PermissionService } from '../access/permission.service';
 import { correctionOrderProblem } from '../analysis/rules/sheet-edit-rules';
 import { dec, money } from '../common/money';
 import { dayOf } from '../common/pakistan-time';
-import type { JournalEntryStatus, JournalSource } from '../generated/prisma/client';
+import type { AccountGroup, JournalEntryStatus, JournalSource } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { DIRECTOR_LEVEL, labelFor, levelCovers, requiredApprovalLevel } from './approval-tier';
+import { DIRECTOR_LEVEL, labelFor, levelCovers, mayFinalizeAlone, REOPENABLE_SOURCES, requiredApprovalLevel } from './approval-tier';
+import { LedgerLinksService } from './ledger-links.service';
 
 export type { EntryView };
 
@@ -21,10 +24,13 @@ export interface EntryListQuery {
   partyId?: string;
   projectId?: string;
   awaitingMe?: 'true' | 'false';
+  from?: string;
+  to?: string;
+  accountType?: AccountGroup;
   q?: string;
 }
 
-const EVENT_ORDER: Record<string, number> = { created: 0, edited: 1, submitted: 2, approved: 3, rejected: 3, posted: 4, reversal_created: 5, correction_created: 5 };
+const EVENT_ORDER: Record<string, number> = { created: 0, edited: 1, submitted: 2, approved: 3, rejected: 3, finalized: 3, posted: 4, reversal_created: 5, correction_created: 5, reopened: 5, deleted: 6 };
 
 /** The status people see: a posted entry whose reversing entry is posted shows as "reversed" (never stored). */
 export function shownStatus(status: JournalEntryStatus, reversedByStatus: JournalEntryStatus | null | undefined): EntryStatus {
@@ -41,20 +47,22 @@ export class FinanceViews {
   constructor(
     private readonly prisma: PrismaService,
     private readonly permissions: PermissionService,
+    private readonly links: LedgerLinksService,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   async entries(actor: Actor, ids: string[]): Promise<EntryView[]> {
     if (!ids.length) return [];
     const rows = await this.prisma.journalEntry.findMany({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, removedAt: null },
       include: {
         lines: {
           orderBy: { lineNo: 'asc' },
-          include: { account: { select: { code: true, name: true, requiresOwnerApproval: true } }, party: { select: { name: true } }, employee: { select: { empId: true } } },
+          include: { account: { select: { code: true, name: true, group: true, requiresOwnerApproval: true, statementRole: true } }, party: { select: { name: true } }, employee: { select: { empId: true } } },
         },
         events: { orderBy: [{ createdAt: 'asc' }] },
         project: { select: { code: true } },
-        reversalOf: { select: { number: true } },
+        reversalOf: { select: { number: true, approvedBy: true } },
         reversedBy: { where: { status: { not: 'rejected' } }, take: 1, select: { id: true, number: true, status: true } },
         // Module 11: the posted original a corrected copy replaces, and the live corrected copy of a posted entry (a rejected copy does not count).
         corrects: { select: { number: true } },
@@ -72,8 +80,11 @@ export class FinanceViews {
       : [];
     const reversalByOriginal = new Map(reversalsOfOriginals.map((r) => [r.reversalOfId as string, { number: r.number, status: r.status }]));
     const peopleIds = new Set<string>();
+    const linksByEntry = await this.links.linksOf(rows.map((r) => r.id));
+    const manual = this.env.FINANCE_WORKFLOW !== 'classic';
     for (const r of rows) {
       peopleIds.add(r.makerId);
+      if (r.finalizedBy) peopleIds.add(r.finalizedBy);
       if (r.approvedBy) peopleIds.add(r.approvedBy);
       if (r.rejectedBy) peopleIds.add(r.rejectedBy);
       for (const ev of r.events) if (ev.actorId) peopleIds.add(ev.actorId);
@@ -83,6 +94,7 @@ export class FinanceViews {
     const settings = await this.prisma.financeSetting.findUnique({ where: { id: 1 } });
     const stepUpAbove = settings ? dec(settings.stepUpAbove) : dec(0);
     const mayApprove = await this.permissions.can(actor.id, 'finance.entry_approve');
+    const mayCreate = await this.permissions.can(actor.id, 'finance.entry_create');
 
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
@@ -101,6 +113,20 @@ export class FinanceViews {
           r.correctsId !== null && (r.status === 'draft' || r.status === 'pending_approval')
             ? correctionOrderProblem({ correctsId: r.correctsId, correctsNumber: r.corrects?.number ?? null }, reversalByOriginal.get(r.correctsId))
             : null;
+        // The maker's own draft in the manual workflow: finalizing posts it at once, or it goes to the Director.
+        const finalizesAlone =
+          r.status === 'draft' && r.makerId === actor.id
+            ? manual &&
+              (r.correctsId === null || reversalByOriginal.get(r.correctsId)?.status === 'posted') &&
+              mayFinalizeAlone({
+                source: r.source,
+                totalBase: dec(r.totalBase),
+                largeAbove: stepUpAbove,
+                touchesCapitalOrLoan: r.lines.some((l) => l.account.requiresOwnerApproval || l.account.statementRole === 'share_capital' || l.account.statementRole === 'loan'),
+                undoesApprovedEntry: !!r.reversalOf?.approvedBy || r.events.some((ev) => ev.action === 'approved'),
+              })
+            : undefined;
+        if (finalizesAlone) requiredLevel = null;
         return {
           id: r.id,
           number: r.number,
@@ -138,6 +164,17 @@ export class FinanceViews {
           correctedById: r.correctedBy[0]?.id ?? null,
           correctedByNumber: r.correctedBy[0]?.number ?? null,
           approvalWaitsForNumber: orderProblem?.waitsForNumber ?? null,
+          finalizedByEmpId: r.finalizedBy ? (person.get(r.finalizedBy)?.empId ?? null) : null,
+          finalizesAlone,
+          // The maker may open it again to change or delete it (the server checks the month and bank matching when asked).
+          canChange:
+            manual &&
+            mayCreate &&
+            r.makerId === actor.id &&
+            (r.status === 'posted' || r.status === 'pending_approval') &&
+            REOPENABLE_SOURCES.includes(r.source) &&
+            r.reversedBy.length === 0,
+          links: linksByEntry.get(r.id) ?? [],
           lines: r.lines.map((l) => ({
             id: l.id,
             lineNo: l.lineNo,
@@ -152,6 +189,7 @@ export class FinanceViews {
             partyId: l.partyId,
             partyName: l.party?.name ?? null,
             empId: l.employee?.empId ?? null,
+            accountType: l.accountType ?? l.account.group,
           })),
           // Events written in one transaction share its timestamp: break ties by the natural order of the steps.
           events: [...r.events].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (EVENT_ORDER[a.action] ?? 9) - (EVENT_ORDER[b.action] ?? 9)).map((ev) => {

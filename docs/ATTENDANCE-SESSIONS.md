@@ -301,7 +301,7 @@ Other new columns: `sessions.on_the_clock` (section 6); `attendance_corrections.
 
 ### The backfill (copying old days)
 
-Migration `20261222090000_m7_attendance_sessions` copies every old day into one session. Live data was never read to write it.
+Migration `20261225090000_m7_attendance_sessions` copies every old day into one session. Live data was never read to write it.
 
 * A day with an effective check-in gets one session with the day's original and corrected times, `legacy = true`,
   `origin = backfill` (or `correction` when a correction created the day and it has no original check-in).
@@ -321,9 +321,9 @@ Migration `20261222090000_m7_attendance_sessions` copies every old day into one 
 
 | Migration | Adds |
 |---|---|
-| `20261222090000_m7_attendance_sessions` | The table, enums, header columns, correction columns, `sessions.on_the_clock`, the 12-hour check, triggers, index, backfill, then the overlap trigger |
-| `20261222090100_m7_schedule_regular_minutes` | `work_schedules.regular_minutes_per_day` (default 420, check 60 to 1440) |
-| `20261222090200_m8_payroll_attendance_hours` | The three nullable `payroll_lines` columns (never negative) |
+| `20261225090000_m7_attendance_sessions` | The table, enums, header columns, correction columns, `sessions.on_the_clock`, the 12-hour check, triggers, index, backfill, then the overlap trigger |
+| `20261225090100_m7_schedule_regular_minutes` | `work_schedules.regular_minutes_per_day` (default 420, check 60 to 1440) |
+| `20261225090200_m8_payroll_attendance_hours` | The three nullable `payroll_lines` columns (never negative) |
 
 All three are additive. Applying them to the live database needs the owner's explicit OK and a backup first.
 

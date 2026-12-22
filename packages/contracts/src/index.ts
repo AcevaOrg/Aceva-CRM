@@ -19,6 +19,7 @@ export * from './realtime';
 export * from './sales';
 export * from './integrations';
 export * from './statements';
+export * from './finance-statements';
 export * from './sheet';
 export * from './money-math';
 export * from './analysis';

@@ -182,8 +182,9 @@ export class BillingDailyService implements OnModuleInit {
     };
     if (inv.status === 'cancelled') return skip('Invoice cancelled');
     if (inv.status !== 'issued') return skip('The invoice is not issued');
+    // An invoice with its own ledger entry waits for that entry; one without (the manual workflow) stands by itself.
     const entry = inv.journalEntryId ? await tx.journalEntry.findUnique({ where: { id: inv.journalEntryId }, select: { status: true } }) : null;
-    if (!entry || entry.status === 'rejected') return skip('The ledger entry of the invoice was rejected');
+    if (inv.journalEntryId && (!entry || entry.status === 'rejected')) return skip('The ledger entry of the invoice was rejected');
     const totals = (await this.ledger.allocationTotals('invoice', [inv.id], tx)).get(inv.id) ?? { paid: ZERO, committed: ZERO };
     const total = dec(inv.total);
     if (totals.paid.gte(total)) return skip(ALREADY_PAID);
@@ -211,7 +212,7 @@ export class BillingDailyService implements OnModuleInit {
       return 'sent';
     }
     // The client hears nothing about an invoice whose ledger entry is not approved yet (review decision 1).
-    if (entry.status !== 'posted') return skip('The ledger entry of the invoice is not approved yet');
+    if (inv.journalEntryId && entry?.status !== 'posted') return skip('The ledger entry of the invoice is not approved yet');
     const s = await this.billing.settingsValue(tx);
     if (!s.customerEmails.enabled || !s.customerEmails.fromAddress) return skip('Customer emails are switched off in the billing settings');
     if (!inv.party.email) return skip('The client has no email address');
@@ -226,14 +227,14 @@ export class BillingDailyService implements OnModuleInit {
 
   /** The "invoice overdue" event, once per invoice, the first day an issued invoice is past its due date and still open. */
   async runOverdue(day: string, failures: DailyFailure[] = []): Promise<number> {
-    const candidates = await this.prisma.invoice.findMany({ where: { status: 'issued', overdueEventAt: null, dueDate: { lt: dbDate(day) }, journalEntryId: { not: null } }, select: { id: true, number: true, dueDate: true } });
+    const candidates = await this.prisma.invoice.findMany({ where: { status: 'issued', overdueEventAt: null, dueDate: { lt: dbDate(day) } }, select: { id: true, number: true, dueDate: true } });
     let count = 0;
     for (const { id, number, dueDate } of candidates) {
       try {
         const done = await this.prisma.$transaction(async (tx) => {
           const inv = await tx.invoice.findUniqueOrThrow({ where: { id } });
-          const entry = await tx.journalEntry.findUnique({ where: { id: inv.journalEntryId! }, select: { status: true } });
-          if (!entry || entry.status === 'rejected') return false;
+          const entry = inv.journalEntryId ? await tx.journalEntry.findUnique({ where: { id: inv.journalEntryId }, select: { status: true } }) : null;
+          if (inv.journalEntryId && (!entry || entry.status === 'rejected')) return false;
           const paid = (await this.ledger.allocationTotals('invoice', [id], tx)).get(id)?.paid ?? ZERO;
           if (paid.gte(inv.total)) return false;
           const { count: claimed } = await tx.invoice.updateMany({ where: { id, overdueEventAt: null }, data: { overdueEventAt: this.clock.now() } });

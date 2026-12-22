@@ -2,6 +2,8 @@ import { Inject, Logger, Module, OnApplicationBootstrap } from '@nestjs/common';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 import { FinanceModule } from '../finance/finance.module';
+import { FinanceStatementsController } from './finance-statements.controller';
+import { FinanceStatementsService } from './finance-statements.service';
 import { ReportsController } from './reports.controller';
 import { StatementDataService } from './statement-data.service';
 import { StatementExportService } from './statement-export.service';
@@ -30,8 +32,8 @@ import { StatementsService } from './statements.service';
  */
 @Module({
   imports: [FinanceModule],
-  controllers: [StatementsController, ReportsController],
-  providers: [StatementDataService, StatementsService, StatementFinalService, StatementExportService, StatementSnapshotService, StatementSnapshotConsumer, StatementSnapshotBackfill],
+  controllers: [StatementsController, ReportsController, FinanceStatementsController],
+  providers: [StatementDataService, StatementsService, StatementFinalService, StatementExportService, StatementSnapshotService, StatementSnapshotConsumer, StatementSnapshotBackfill, FinanceStatementsService],
   exports: [StatementDataService, StatementsService],
 })
 export class StatementsModule implements OnApplicationBootstrap {

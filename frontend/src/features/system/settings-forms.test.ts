@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SizeRuleView } from "@aceva/contracts";
-import { emptySlabRows, financeYearRange, financeYearStartDay, planSizeUpdates, sizeTableProblem, slabProblem, slabRequest, slabRows, type SizeUpdate } from "./settings-forms";
+import { financeYearRange, financeYearStartDay, planSizeUpdates, sizeTableProblem, type SizeUpdate } from "./settings-forms";
 
 const TABLE: SizeRuleView[] = [
   { size: "XS", meaning: "Very small", hours: 2, hoursLabel: "Up to 2 h", points: 1, days: 0 },
@@ -51,41 +51,6 @@ describe("task sizes", () => {
     const next = edit({ S: { hours: 20, points: 1 }, M: { hours: 30, points: 1 }, L: { points: 1 } });
     expect(sizeTableProblem(next)).toBeNull();
     expect(replay(planSizeUpdates(TABLE, next))).toEqual(next);
-  });
-});
-
-describe("tax slabs", () => {
-  const rows = [
-    { to: 600_000, fixed: 0, ratePercent: 0 },
-    { to: 1_200_000, fixed: 0, ratePercent: 2.5 },
-    { to: null, fixed: 15_000, ratePercent: 12.5 },
-  ];
-
-  it("builds the request: each slab starts where the one before ends, and percents become fractions", () => {
-    expect(slabRequest(rows, " Tax year 2026-27 ", "2026-07-01")).toEqual({
-      label: "Tax year 2026-27",
-      effectiveFrom: "2026-07-01",
-      slabs: [
-        { from: "0.00", to: "600000.00", fixed: "0.00", rate: "0.0000" },
-        { from: "600000.00", to: "1200000.00", fixed: "0.00", rate: "0.0250" },
-        { from: "1200000.00", to: null, fixed: "15000.00", rate: "0.1250" },
-      ],
-    });
-    expect(slabProblem(rows, "Tax year 2026-27", "2026-07-01")).toBeNull();
-  });
-
-  it("says what is missing in plain words", () => {
-    expect(slabProblem(emptySlabRows(), "", "2026-07-01")).toMatch(/name/);
-    expect(slabProblem(rows, "Tax year", "")).toBe("Choose the date the slabs apply from.");
-    expect(slabProblem([{ ...rows[0], to: 0 }, rows[2]], "Tax year", "2026-07-01")).toBe("Slab 1: A slab ends above where it starts.");
-    expect(slabProblem([{ ...rows[0], ratePercent: 120 }, rows[2]], "Tax year", "2026-07-01")).toBe("Slab 1: the rate is from 0% to 100%.");
-  });
-
-  it("reads saved slabs back into the editor", () => {
-    expect(slabRows([{ from: "0.00", to: "600000.00", fixed: "0.00", rate: "0.0250" }, { from: "600000.00", to: null, fixed: "15000.00", rate: "0.1250" }])).toEqual([
-      { to: 600_000, fixed: 0, ratePercent: 2.5 },
-      { to: null, fixed: 15_000, ratePercent: 12.5 },
-    ]);
   });
 });
 

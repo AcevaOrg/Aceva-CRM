@@ -89,20 +89,21 @@ export function commissionAmount(basePkr: Prisma.Decimal | string, ratePercent: 
  * the same in PKR with each allocation at its own payment's recorded exchange rate (rounded half up per allocation), and
  * WHEN it became fully paid: the posting moment (journal_entries.posted_at) of the payment that completed it, taken in
  * posting order. Never the moment an event was handled, and never the payment's own (backdatable) date. A receipt taken
- * back by a posted reversing entry was not collected. This is read when a line is made: a line already recorded never
- * changes (no automatic clawback; the Director or the Finance duty holds or rejects it by hand).
+ * back by a posted reversing entry was not collected. A payment with no ledger entry (the manual finance workflow) counts
+ * from the moment it was recorded, unless it was taken back. This is read when a line is made: a line already recorded
+ * never changes (no automatic clawback; the Director or the Finance duty holds or rejects it by hand).
  */
 export async function collectedValue(db: Db, invoiceId: string, total: Prisma.Decimal): Promise<{ collected: Prisma.Decimal; pkr: Prisma.Decimal; fullyPaidAt: Date | null }> {
   const rows = await db.paymentAllocation.findMany({
-    where: { invoiceId },
-    select: { amount: true, createdAt: true, payment: { select: { exchangeRate: true, journalEntryId: true, direction: true } } },
+    where: { invoiceId, payment: { removedAt: null } },
+    select: { amount: true, createdAt: true, payment: { select: { exchangeRate: true, journalEntryId: true, direction: true, createdAt: true } } },
   });
   const entryIds = [...new Set(rows.map((r) => r.payment.journalEntryId).filter((x): x is string => !!x))];
   const posted = new Map<string, Date>();
   for (const [id, e] of await entryStandings(db, entryIds)) if (e.standing === 'posted' && e.postedAt) posted.set(id, e.postedAt);
   const counted = rows
-    .filter((r) => r.payment.direction === 'received' && r.payment.journalEntryId && posted.has(r.payment.journalEntryId))
-    .map((r) => ({ ...r, postedAt: posted.get(r.payment.journalEntryId!)! }))
+    .filter((r) => r.payment.direction === 'received' && (!r.payment.journalEntryId || posted.has(r.payment.journalEntryId)))
+    .map((r) => ({ ...r, postedAt: r.payment.journalEntryId ? posted.get(r.payment.journalEntryId)! : r.payment.createdAt }))
     .sort((a, b) => a.postedAt.getTime() - b.postedAt.getTime() || a.createdAt.getTime() - b.createdAt.getTime());
   let collected = ZERO;
   let pkr = ZERO;

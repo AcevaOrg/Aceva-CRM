@@ -27,17 +27,22 @@ const schema = z.object({
   ownerEmpId: z.string().min(1, "Choose the responsible person"),
   plan: z.string().trim().min(1, "Plan name"),
   amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Amount in PKR, e.g. 27720 or 18145.50"),
-  period: z.enum(["monthly", "quarterly", "yearly", "usage"]),
+  period: z.enum(["monthly", "quarterly", "yearly", "usage", "custom"]),
+  customMonths: z.string().regex(/^\d{0,3}$/, "Months"),
+  startDate: z.string(),
   renewalDate: z.string().min(1, "Choose the renewal date"),
+  description: z.string(),
+  paymentStatus: z.enum(["", "paid", "unpaid", "pending"]),
+  paymentMethod: z.string(),
+  associatedAccount: z.string().refine((v) => !/\d(?:[ -]?\d){12,18}/.test(v), "Never enter a card number. Write only its last 4 digits."),
   alertDaysBefore: z.string().regex(/^\d{1,3}$/, "Days"),
   seats: z.string().regex(/^\d*$/, "Whole number"),
   notes: z.string(),
   usageMetric: z.string(),
   usageUnit: z.string(),
   usageLimit: z.string().regex(/^(\d+(\.\d{1,4})?)?$/, "A number, e.g. 1000"),
-});
+}).refine((v) => v.period !== "custom" || (Number(v.customMonths) >= 1 && Number(v.customMonths) <= 120), { path: ["customMonths"], message: "1 to 120 months" });
 
-/** Live: cost, plan, period and renewal date change only through a renewal decision (kept in the renewal log). */
 const LIVE = isLive("m13");
 type Values = z.infer<typeof schema>;
 
@@ -63,6 +68,12 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
       plan: sub?.plan ?? "",
       amount: sub ? Number(sub.cost.amount).toFixed(2) : "",
       period: sub?.period ?? "monthly",
+      customMonths: sub?.customMonths ? String(sub.customMonths) : "",
+      startDate: sub?.startDate ? isoDay(sub.startDate) : "",
+      description: sub?.description ?? "",
+      paymentStatus: sub?.paymentStatus ?? "",
+      paymentMethod: sub?.paymentMethod ?? "",
+      associatedAccount: sub?.associatedAccount ?? "",
       renewalDate: sub ? isoDay(sub.renewalDate) : isoDay(new Date(Date.now() + 30 * 86400_000)),
       alertDaysBefore: String(sub?.alertDaysBefore ?? 7),
       seats: sub?.seats ? String(sub.seats) : "",
@@ -84,6 +95,12 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
         plan: v.plan,
         cost: money(Number(v.amount), "PKR"), // costs are kept in PKR
         period: v.period,
+        customMonths: v.period === "custom" ? Number(v.customMonths) : undefined,
+        startDate: v.startDate || undefined,
+        description: v.description.trim() || undefined,
+        paymentStatus: v.paymentStatus || undefined,
+        paymentMethod: v.paymentMethod.trim() || undefined,
+        associatedAccount: v.associatedAccount.trim() || undefined,
         renewalDate: new Date(`${v.renewalDate}T00:00`).toISOString(),
         alertDaysBefore: Number(v.alertDaysBefore),
         seats: v.seats ? Number(v.seats) : undefined,
@@ -130,27 +147,57 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Plan" htmlFor="s-plan" error={errors.plan?.message}>
-                <Input id="s-plan" placeholder="Professional · 3 seats" disabled={LIVE && !!sub} {...register("plan")} />
+                <Input id="s-plan" placeholder="Professional · 3 seats" {...register("plan")} />
               </Field>
               <Field label="Seats (optional)" htmlFor="s-seats" error={errors.seats?.message}>
                 <Input id="s-seats" inputMode="numeric" placeholder="5" {...register("seats")} />
               </Field>
             </div>
             <Field label="Cost (PKR)" htmlFor="s-amount" error={errors.amount?.message}>
-              <Input id="s-amount" inputMode="decimal" placeholder="27720" className="font-mono" disabled={LIVE && !!sub} {...register("amount")} />
+              <Input id="s-amount" inputMode="decimal" placeholder="27720" className="font-mono" {...register("amount")} />
             </Field>
-            {LIVE && sub && <p className="text-[12px] text-muted-foreground">Plan, cost, period and renewal date change through a renewal decision, so the renewal log keeps the history.</p>}
-            <Field label="Billing period" htmlFor="s-period">
-              <NativeSelect id="s-period" disabled={LIVE && !!sub} {...register("period")}>
-                <option value="monthly">Monthly</option>
-                <option value="quarterly">Quarterly</option>
-                <option value="yearly">Yearly</option>
-                <option value="usage">Usage-based</option>
-              </NativeSelect>
-            </Field>
+            {LIVE && sub && <p className="text-[12px] text-muted-foreground">A change of plan, cost or renewal date is kept in the history.</p>}
             <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Billing period" htmlFor="s-period">
+                <NativeSelect id="s-period" {...register("period")}>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                  <option value="yearly">Annually</option>
+                  <option value="custom">Custom</option>
+                  <option value="usage">Usage-based</option>
+                </NativeSelect>
+              </Field>
+              {watch("period") === "custom" && (
+                <Field label="Every how many months" htmlFor="s-months" error={errors.customMonths?.message}>
+                  <Input id="s-months" inputMode="numeric" placeholder="6" {...register("customMonths")} />
+                </Field>
+              )}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Start date" htmlFor="s-start" hint="Optional">
+                <Input id="s-start" type="date" {...register("startDate")} />
+              </Field>
               <Field label="Next renewal" htmlFor="s-renew" error={errors.renewalDate?.message}>
-                <Input id="s-renew" type="date" disabled={LIVE && !!sub} {...register("renewalDate")} />
+                <Input id="s-renew" type="date" {...register("renewalDate")} />
+              </Field>
+              <Field label="Payment status" htmlFor="s-pstatus">
+                <NativeSelect id="s-pstatus" {...register("paymentStatus")}>
+                  <option value="">Not stated</option>
+                  <option value="paid">Paid</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="pending">Pending</option>
+                </NativeSelect>
+              </Field>
+              <Field label="Payment method" htmlFor="s-pmethod" hint="Optional">
+                <Input id="s-pmethod" list="s-pmethods" maxLength={40} placeholder="Card" {...register("paymentMethod")} />
+                <datalist id="s-pmethods">
+                  {["Card", "Bank transfer", "Online", "Cash", "Cheque"].map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </Field>
+              <Field label="Associated account" htmlFor="s-account" hint="Optional. The login, card (last 4 digits only) or ledger account." error={errors.associatedAccount?.message}>
+                <Input id="s-account" maxLength={160} placeholder="billing@aceva.pk · card ending 4821" {...register("associatedAccount")} />
               </Field>
               <Field label="Remind this many days before" htmlFor="s-alert" error={errors.alertDaysBefore?.message}>
                 <Input id="s-alert" inputMode="numeric" placeholder="7" {...register("alertDaysBefore")} />
@@ -168,6 +215,9 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
               </Field>
               <p className="text-[12px] text-muted-foreground sm:col-span-3">Readings are typed in (no provider API is connected). The responsible person is told when usage nears the limit.</p>
             </div>
+            <Field label="Description (optional)" htmlFor="s-desc">
+              <Textarea id="s-desc" rows={2} maxLength={2000} placeholder="For example: The plan includes 5,000 credits a month." {...register("description")} />
+            </Field>
             <Field label="Notes (optional)" htmlFor="s-notes">
               <Textarea id="s-notes" placeholder="For example: Shared by the sales team, 3 seats in use." rows={3} {...register("notes")} />
             </Field>
@@ -298,10 +348,11 @@ export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose:
   const [amount, setAmount] = React.useState(Number(sub.cost.amount).toFixed(2));
   const [estimated, setEstimated] = React.useState(true);
   const [reference, setReference] = React.useState("");
+  const [paymentStatus, setPaymentStatus] = React.useState<"paid" | "unpaid">("unpaid");
   const ok = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && /^\d+(\.\d{1,2})?$/.test(amount);
   const run = async () => {
     try {
-      await save.mutateAsync({ id: sub.id, input: { month, amount, currency: sub.cost.currency, estimated, reference: reference.trim() || undefined } });
+      await save.mutateAsync({ id: sub.id, input: { month, amount, currency: sub.cost.currency, estimated, reference: reference.trim() || undefined, paymentStatus } });
       toast.success("Cost saved", { description: `${sub.vendor} ${month}: ${formatMoney({ amount, currency: sub.cost.currency })}${estimated ? " (estimated)" : ""}` });
       onClose();
     } catch (e) {
@@ -324,6 +375,12 @@ export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose:
               <Input id="cr-amount" inputMode="decimal" placeholder="99" className="font-mono" value={amount} onChange={(e) => setAmount(e.target.value.trim())} />
             </Field>
           </div>
+          <Field label="Payment" htmlFor="cr-paid">
+            <NativeSelect id="cr-paid" value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value as "paid" | "unpaid")}>
+              <option value="unpaid">Unpaid</option>
+              <option value="paid">Paid</option>
+            </NativeSelect>
+          </Field>
           <label className="flex items-center gap-2.5 text-[13px]">
             <Checkbox checked={estimated} onCheckedChange={(c) => setEstimated(!!c)} /> Estimated (the provider gives no exact figure)
           </label>

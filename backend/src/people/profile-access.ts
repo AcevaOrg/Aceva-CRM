@@ -12,7 +12,8 @@ import type { ProfileAccessView } from '@aceva/contracts';
  * Changes:
  *   - the employee changes only their own phone, address and emergency contact
  *   - Director or HR (people.manage) change job-related fields, for people of lower rank or below them
- *   - only the Director (people.manage_pay) changes pay, never their own
+ *   - only the Director (people.manage_pay) changes pay, never their own. One exception, outside this function: the
+ *     Finance duty (payroll.prepare) sets the fixed salary alone from Payroll, never its own
  *   - levels and reporting lines change only through the Director's rules of Module 1 (org.manage); the Director gets
  *     the Job form for people below them anyway (people.manage). The CEO / Founder / Owner sees everything and edits
  *     nobody else's profile.

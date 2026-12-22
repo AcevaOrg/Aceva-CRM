@@ -8,7 +8,7 @@ import type { Currency, Money } from "@/types";
 import type { PreviewInvoice } from "./components/invoice-preview";
 import type {
   Invoice, InvoiceLine, InvoiceStatus, InvoiceType, PaymentMethod, ReminderRule, Subscription, SubscriptionCategory,
-  SubscriptionPeriod, SubscriptionStatus, BillingPeriod,
+  SubscriptionPaymentStatus, SubscriptionPeriod, SubscriptionStatus, BillingPeriod,
 } from "./types";
 
 /**
@@ -108,12 +108,15 @@ export function subscriptionStatus(s: Pick<Subscription, "status" | "renewalDate
 }
 
 /** Monthly equivalent in PKR for the register total. */
-export function monthlyCostPkr(s: Pick<Subscription, "cost" | "period" | "status">) {
+export function monthlyCostPkr(s: Pick<Subscription, "cost" | "period" | "status" | "customMonths">) {
   if (s.status === "cancelled") return 0;
   const pkr = toPkr(s.cost);
-  const div: Record<SubscriptionPeriod, number> = { monthly: 1, quarterly: 3, yearly: 12, usage: 1 };
+  const div: Record<SubscriptionPeriod, number> = { monthly: 1, quarterly: 3, yearly: 12, usage: 1, custom: s.customMonths || 1 };
   return pkr / div[s.period];
 }
+
+/** How often it is paid, in words: "per month", "every 6 months". */
+export const periodText = (s: Pick<Subscription, "period" | "customMonths">) => (s.period === "custom" ? `every ${s.customMonths || 1} months` : SUB_PERIOD[s.period]);
 
 export function usagePercent(used: number, limit?: number) {
   if (!limit) return undefined;
@@ -163,7 +166,13 @@ export const SUB_STATUS: Record<SubscriptionStatus, { label: string; tone: Badge
   changed: { label: "Changed", tone: "info" },
 };
 
-export const SUB_PERIOD: Record<SubscriptionPeriod, string> = { monthly: "per month", quarterly: "per quarter", yearly: "per year", usage: "usage-based" };
+export const SUB_PERIOD: Record<SubscriptionPeriod, string> = { monthly: "per month", quarterly: "per quarter", yearly: "per year", usage: "usage-based", custom: "custom period" };
+
+export const SUB_PAYMENT: Record<SubscriptionPaymentStatus, { label: string; tone: BadgeTone }> = {
+  paid: { label: "Paid", tone: "success" },
+  unpaid: { label: "Unpaid", tone: "warning" },
+  pending: { label: "Pending", tone: "neutral" },
+};
 
 export const SUB_CATEGORY: Record<SubscriptionCategory, string> = {
   sales_tools: "Sales tools",

@@ -5,7 +5,6 @@
 import { taskApprovals } from "@/features/tasks/approvals";
 import { attendanceApprovals } from "@/features/attendance/approvals";
 import { ledgerApprovals } from "@/features/ledger/approvals";
-import { payrollApprovals } from "@/features/payroll/approvals";
 import { salesApprovals } from "@/features/sales/approvals";
 import { performanceApprovals } from "@/features/performance/approvals";
 import type { ApprovalProvider } from "./types";
@@ -14,7 +13,6 @@ export const PROVIDERS: ApprovalProvider[] = [
   taskApprovals,
   attendanceApprovals,
   ledgerApprovals,
-  payrollApprovals,
   salesApprovals,
   performanceApprovals,
 ];
