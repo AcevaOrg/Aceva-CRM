@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
 import { pakistanDay } from '../src/activity/rules/activity-time';
-import { companyDay } from '../src/common/pakistan-time';
+import { companyDay, pkInstant } from '../src/common/pakistan-time';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { addWorkingDays, nextWorkingDay, pakistanInstant, addDays } from '../src/tasks/rules/task-deadlines';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -34,6 +34,14 @@ const DAY = 86_400_000;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
 const EXE = Buffer.from('MZ\x90\x00this is a program', 'latin1');
+/**
+ * The whole file runs at noon in Pakistan on a fixed Tuesday (7 Sep 2027), whatever the real date and time are. Tasks count working days and
+ * company days (the day changes at 2:00 AM), so with real time a run between 00:00 and 02:00, or near a holiday, put two fixtures on the same
+ * company day. The seed has no holiday after 14 Aug 2027, so the weeks after this Tuesday only have weekends in them. The date is in the future on
+ * purpose: a server running on the same database (a dev server's session sweeper reads real time) ends sessions that look idle for 30 minutes,
+ * which a session dated in the past does. The fixtures written straight into the database use nowMs() (the test clock), never Date.now().
+ */
+const NOON = pkInstant('2027-09-07', 12 * 60);
 
 interface TaskBody {
   id: string;
@@ -82,6 +90,7 @@ let recorder: ActivityRecorder;
 
 beforeAll(async () => {
   t = await createTestApp();
+  t.clock.set(NOON); // BEFORE signing in, so every session starts at this moment
   prisma = createTestPrisma();
   await t.signInAll();
   recorder = t.app.get(ActivityRecorder);
@@ -94,7 +103,8 @@ afterAll(async () => {
 
 // ------------------------------------------------------------------------------------------------ helpers
 
-const at = (offsetMs: number): string => new Date(t.clock.now().getTime() + offsetMs).toISOString();
+const nowMs = (): number => t.clock.now().getTime();
+const at = (offsetMs: number): string => new Date(nowMs() + offsetMs).toISOString();
 const inDays = (n: number): string => at(n * DAY);
 
 /** A normal work task for a developer: S size, 1 hour (so nobody becomes overloaded by the tests), a deadline in 10 days. */
@@ -147,7 +157,7 @@ let seeded = 8000;
 async function seedTask(over: { assignee?: string; assignedBy?: string; status?: 'assigned' | 'in_progress' | 'submitted'; deadline?: Date } = {}) {
   const assignee = await prisma.employee.findUniqueOrThrow({ where: { empId: over.assignee ?? DEV3 }, select: { id: true } });
   const by = await prisma.employee.findUniqueOrThrow({ where: { empId: over.assignedBy ?? CTO }, select: { id: true } });
-  const deadline = over.deadline ?? new Date(Date.now() - DAY);
+  const deadline = over.deadline ?? new Date(nowMs() - DAY);
   return prisma.task.create({
     data: {
       number: `TSK-${++seeded}`,
@@ -157,7 +167,7 @@ async function seedTask(over: { assignee?: string; assignedBy?: string; status?:
       size: 'S',
       points: 2,
       estimatedHours: 1,
-      startDate: new Date(Date.now() - 5 * DAY),
+      startDate: new Date(nowMs() - 5 * DAY),
       deadline,
       originalDeadline: deadline,
       status: over.status ?? 'in_progress',
@@ -429,7 +439,7 @@ describe('M5 who sees which tasks', () => {
   it('leaves out tasks closed more than 90 days ago unless closed=all asks for them; open=true leaves out every closed task', async () => {
     const closedAgo = async (days: number) => {
       const old = await seedTask({ assignee: DEV3, status: 'in_progress' });
-      return prisma.task.update({ where: { id: old.id }, data: { status: 'approved', closedAt: new Date(Date.now() - days * DAY) } });
+      return prisma.task.update({ where: { id: old.id }, data: { status: 'approved', closedAt: new Date(nowMs() - days * DAY) } });
     };
     const longAgo = await closedAgo(120);
     const lately = await closedAgo(5);
@@ -822,7 +832,7 @@ describe('M5 the assigner edits a task, reassigns it down the line and moves its
     const plain = await create(CTO, { assignee: DEV2 });
     expect((await t.as(CTO).post(`${API}/tasks/${plain.id}/repeat/stop`).send({}).expect(409)).body.code).toBe('not_repeating');
     await t.as(CTO).post(`${API}/tasks`).send(taskBody({ repeat: { every: 'week', on: 9 } })).expect(400);
-    await t.as(CTO).post(`${API}/tasks`).send(taskBody({ repeat: { every: 'month', on: 5, until: pakistanDay(new Date(Date.now() - 3 * DAY)) } })).expect(400); // ends before it starts
+    await t.as(CTO).post(`${API}/tasks`).send(taskBody({ repeat: { every: 'month', on: 5, until: pakistanDay(new Date(nowMs() - 3 * DAY)) } })).expect(400); // ends before it starts
   });
 });
 
@@ -1039,7 +1049,7 @@ describe('M5 approvals inbox: task reviews and extension requests', () => {
 // ------------------------------------------------------------------------------------------------ stand-ins
 
 describe('M5 the reviewer follows M1 stand-in rules', () => {
-  const day = (offset: number) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
+  const day = (offset: number) => new Date(nowMs() + offset * DAY).toISOString().slice(0, 10);
   let standInId = '';
 
   it('while the assigner is away the stand-in reviews; the assigner cannot, and the stand-in sees the review in the inbox', async () => {
@@ -1095,9 +1105,9 @@ describe('M5 tasks assigned by someone who has left: the next person up the line
         size: 'S',
         points: 2,
         estimatedHours: 1,
-        startDate: new Date(Date.now() - 2 * DAY),
-        deadline: new Date(Date.now() + 5 * DAY),
-        originalDeadline: new Date(Date.now() + 5 * DAY),
+        startDate: new Date(nowMs() - 2 * DAY),
+        deadline: new Date(nowMs() + 5 * DAY),
+        originalDeadline: new Date(nowMs() + 5 * DAY),
         status: 'in_progress',
         ...over,
       } as never,
@@ -1150,7 +1160,7 @@ describe('M5 tasks assigned by someone who has left: the next person up the line
 // ------------------------------------------------------------------------------------------------ reviewer fallbacks
 
 describe('M5 the reviewer when the assigner has left, or when his stand-in is the person doing the task', () => {
-  const day = (offset: number) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
+  const day = (offset: number) => new Date(nowMs() + offset * DAY).toISOString().slice(0, 10);
   /** A task written straight into the database, waiting for its review. */
   const waiting = (assigneeId: string, assignedById: string) =>
     prisma.task.create({
@@ -1162,9 +1172,9 @@ describe('M5 the reviewer when the assigner has left, or when his stand-in is th
         size: 'S',
         points: 2,
         estimatedHours: 1,
-        startDate: new Date(Date.now() - 2 * DAY),
-        deadline: new Date(Date.now() + 5 * DAY),
-        originalDeadline: new Date(Date.now() + 5 * DAY),
+        startDate: new Date(nowMs() - 2 * DAY),
+        deadline: new Date(nowMs() + 5 * DAY),
+        originalDeadline: new Date(nowMs() + 5 * DAY),
         status: 'submitted',
       } as never,
     });

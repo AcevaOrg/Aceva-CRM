@@ -104,7 +104,10 @@ test('logging out in one tab sends the other open tab to the login screen at onc
   const context = await browser.newContext(); // a session of its own (the saved logins of other specs are not touched)
   const first = await context.newPage();
   await loginViaUi(first, DEV3);
-  const second = await context.newPage();
+  // The same session (the same cookie) in a window that shares no BroadcastChannel with the first: only the server can tell it.
+  // (Tabs of one browser also tell each other; m2-live.spec.ts covers that.)
+  const otherContext = await browser.newContext({ storageState: await context.storageState() });
+  const second = await otherContext.newPage();
   await goLive(second, '/messages');
 
   await first
@@ -119,6 +122,7 @@ test('logging out in one tab sends the other open tab to the login screen at onc
   // No click, no request from the second tab: the server closes its socket and the tab leaves.
   await second.waitForURL(/\/login\?expired=1/, { timeout: 15_000 });
   await first.waitForURL(/\/login/, { timeout: 15_000 });
+  await otherContext.close();
   await context.close();
 });
 

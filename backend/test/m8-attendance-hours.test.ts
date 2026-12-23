@@ -2,19 +2,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AttendancePayrollPort } from '../src/attendance/attendance-payroll.port';
 import { headerFrom } from '../src/attendance/attendance-sessions';
 import { pkInstant } from '../src/common/pakistan-time';
-import { SYSTEM_ACCOUNT_ROLES } from '../src/finance/ledger-posting.port';
-import { PayrollItemSource, type PayrollLine, type PrismaClient } from '../src/generated/prisma/client';
-import { runTotals, salaryEntryLines } from '../src/payroll/payroll-calc';
+import type { PayrollLine, PrismaClient } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
-import { API, setPay, TEST_SLABS } from './m8-support';
+import { API, setSalary } from './payroll-support';
 
 /**
- * Attendance hours in payroll (docs/PLAN-ATTENDANCE-SESSIONS.md 7.11, AC7 and AC4.17), with the REAL Module 7 and Module 9 ports.
- * Hours are INFORMATION ONLY: the same month is calculated once with no hours and once with sessions and hours, and every
- * money figure, the run totals, the salary entry in the Ledger and its line count must be identical.
+ * Attendance hours in the fixed salary payroll (docs/PLAN-ATTENDANCE-SESSIONS.md 7.11, AC7 and AC4.17), with the REAL attendance
+ * module. Hours are INFORMATION ONLY: the month is opened once with no hours and refreshed once with sessions and hours, and
+ * every money figure and the month totals must be identical. The hours are copied onto the lines when the month is opened or
+ * refreshed and frozen when it is locked.
  *
  * Sessions and day records are written directly with Prisma (the check-in API has its own tests): the day header is written
  * with the same headerFrom() the attendance module uses.
@@ -32,9 +31,9 @@ let runId = '';
 let dev1Id = '';
 let dev2Id = '';
 let directorId = '';
-/** Stored lines of the October run calculated BEFORE any session or hour existed. */
+/** Stored lines of the October month opened BEFORE any session or hour existed. */
 let before: PayrollLine[] = [];
-let beforeTotals: Record<string, string> = {};
+let beforeTotals: Record<string, unknown> = {};
 
 const as = (who: string) => t.as(who);
 const at = (day: string, clock: string) => {
@@ -42,16 +41,24 @@ const at = (day: string, clock: string) => {
   return pkInstant(day, h * 60 + m);
 };
 
-/** Every column of a line that is NOT an attendance-hours column (money, days, flags), for an exact comparison. */
+/** Every column of a line that is NOT an attendance-hours column (money, days, flags, note), for an exact comparison. */
 const MONEY_AND_FACTS = [
   'employeeId', 'baseSalary', 'allowances', 'bonus', 'unpaidDays', 'unpaidDeduction', 'taxableIncome', 'tax',
-  'advanceDeduction', 'otherDeductions', 'net', 'workingDays', 'presentDays', 'lateDays', 'absentDays', 'flags',
+  'advanceDeduction', 'otherDeductions', 'net', 'workingDays', 'presentDays', 'lateDays', 'absentDays', 'flags', 'note',
 ] as const;
 const facts = (lines: PayrollLine[]) =>
   lines
     .map((l) => Object.fromEntries(MONEY_AND_FACTS.map((k) => [k, k === 'flags' ? l.flags : String(l[k])])))
     .sort((a, b) => String(a.employeeId).localeCompare(String(b.employeeId)));
 const storedLines = (id: string) => prisma.payrollLine.findMany({ where: { runId: id }, orderBy: { employeeId: 'asc' } });
+const hoursOf = (l: { regularMinutes: number | null; additionalMinutes: number | null; autoCheckouts: number | null }) => ({
+  regularMinutes: l.regularMinutes,
+  additionalMinutes: l.additionalMinutes,
+  autoCheckouts: l.autoCheckouts,
+});
+type LineView = { id: string; empId: string; regularMinutes: number | null; additionalMinutes: number | null; autoCheckouts: number | null };
+const detail = async (month: string) => (await as(FINANCE).get(`${API}/payroll/months/${month}`).expect(200)).body as { totals: Record<string, unknown>; lines: LineView[] };
+const viewOf = (lines: LineView[], empId: string) => lines.find((l) => l.empId === empId)!;
 
 /** A day record with the first session's original times only (as a day looked before sessions existed). */
 async function dayRecord(employeeId: string, day: string, firstIn: string, firstOut: string | null): Promise<string> {
@@ -85,15 +92,9 @@ beforeAll(async () => {
   prisma = createTestPrisma();
   t = await createTestApp();
   await t.signInAll();
-  dev1Id = await setPay(t, prisma, DEV1, { base: '100000', allowances: '10000', account: 'PK11HABB0000000000001111' });
-  dev2Id = await setPay(t, prisma, DEV2, { base: '60000', account: 'PK11HABB0000000000002222' });
+  dev1Id = await setSalary(prisma, DEV1, '100000');
+  dev2Id = await setSalary(prisma, DEV2, '60000');
   directorId = (await prisma.employee.findUniqueOrThrow({ where: { empId: DIRECTOR } })).id;
-  await as(DIRECTOR).post(`${API}/settings/tax-slabs`).send(TEST_SLABS).expect(201);
-  // One approved day of unpaid leave for DEV1 (Wednesday 14 October), so the unpaid deduction is part of the comparison.
-  const unpaid = await prisma.leaveType.findUniqueOrThrow({ where: { key: 'unpaid' } });
-  await prisma.leaveRequest.create({
-    data: { employeeId: dev1Id, leaveTypeId: unpaid.id, fromDate: new Date('2026-10-14'), toDate: new Date('2026-10-14'), days: '1', reason: 'Family matter (test)', status: 'approved' },
-  });
   // The days people came in, as they looked before sessions existed (no hours on them).
   await dayRecord(dev1Id, '2026-10-05', '09:00', '18:00');
   await dayRecord(dev1Id, '2026-10-06', '09:00', '12:00');
@@ -108,23 +109,21 @@ afterAll(async () => {
   await resetTestDatabase();
 }, 120000);
 
-describe('Attendance hours reach payroll as information only (AC7)', () => {
-  it('calculating the month with NO hours: lines carry 0 hours (the baseline for the money comparison)', async () => {
-    runId = (await as(FINANCE).post(`${API}/payroll/runs`).send({ month: MONTH }).expect(201)).body.id;
-    await as(FINANCE).post(`${API}/payroll/runs/${runId}/calculate`).expect(200);
-    // A bonus and a deduction, so every kind of salary entry line is in the comparison.
-    await as(FINANCE).post(`${API}/payroll/runs/${runId}/items`).send({ empId: DEV1, kind: 'bonus', label: 'Project bonus', amount: '5000.00' }).expect(201);
-    await as(FINANCE).post(`${API}/payroll/runs/${runId}/items`).send({ empId: DEV2, kind: 'deduction', label: 'Laptop damage', amount: '1000.00' }).expect(201);
-    beforeTotals = (await as(FINANCE).post(`${API}/payroll/runs/${runId}/calculate`).expect(200)).body.totals;
+describe('Attendance hours reach the fixed salary payroll as information only (AC7)', () => {
+  it('opening the month with NO hours: lines carry 0 hours (the baseline for the money comparison)', async () => {
+    await as(FINANCE).post(`${API}/payroll/months`).send({ month: MONTH }).expect(201);
+    runId = (await prisma.payrollRun.findUniqueOrThrow({ where: { month: MONTH } })).id;
+    // Deductions and a note, so every money column is in the comparison.
+    const opened = await detail(MONTH);
+    await as(FINANCE).patch(`${API}/payroll/months/${MONTH}/lines/${viewOf(opened.lines, DEV1).id}`).send({ advance: '20000', tax: '4500.50', other: '1500.25', note: 'Advance taken on the 5th' }).expect(200);
+    await as(FINANCE).patch(`${API}/payroll/months/${MONTH}/lines/${viewOf(opened.lines, DEV2).id}`).send({ other: '1000' }).expect(200);
+    beforeTotals = (await detail(MONTH)).totals;
     before = await storedLines(runId);
-    expect(before).toHaveLength(2);
-    for (const l of before) expect([l.regularMinutes, l.additionalMinutes, l.autoCheckouts]).toEqual([0, 0, 0]);
-    const dev1 = before.find((l) => l.employeeId === dev1Id)!;
-    expect(String(dev1.unpaidDays)).toBe('1');
-    expect(dev1.presentDays).toBe(3);
+    expect(before.length).toBeGreaterThanOrEqual(2);
+    for (const id of [dev1Id, dev2Id]) expect(hoursOf(before.find((l) => l.employeeId === id)!)).toEqual({ regularMinutes: 0, additionalMinutes: 0, autoCheckouts: 0 });
   });
 
-  it('AC7.1: monthSummary sums the stored day totals; calculating stores them on the line', async () => {
+  it('AC7.1: monthSummary sums the stored day totals; refreshing the open month copies them onto the lines', async () => {
     // DEV1: 9 h (7 regular + 2 additional), two sessions of 3 h and 4 h (7 regular), and 10 h 30 m closed by the idle rule.
     await addSessions(dev1Id, '2026-10-05', [{ in: '09:00', out: '18:00' }]);
     await addSessions(dev1Id, '2026-10-06', [{ in: '09:00', out: '12:00' }, { in: '13:00', out: '17:00' }]);
@@ -135,65 +134,57 @@ describe('Attendance hours reach payroll as information only (AC7)', () => {
     await addSessions(dev2Id, '2026-10-31', [{ in: '20:00', out: null }]);
     expect((await prisma.attendanceRecord.findUniqueOrThrow({ where: { employeeId_workDate: { employeeId: dev2Id, workDate: new Date('2026-10-31') } } })).openSession).toBe(true);
 
-    const port = t.app.get(AttendancePayrollPort);
-    const summaries = await port.monthSummary(MONTH, [dev1Id, dev2Id]);
+    const summaries = await t.app.get(AttendancePayrollPort).monthSummary(MONTH, [dev1Id, dev2Id]);
     const s1 = summaries.find((s) => s.employeeId === dev1Id)!;
     const s2 = summaries.find((s) => s.employeeId === dev2Id)!;
     expect({ regular: s1.regularMinutes, additional: s1.additionalMinutes, auto: s1.autoCheckouts }).toEqual({ regular: 420 + 420 + 420, additional: 120 + 0 + 210, auto: 1 });
     expect({ regular: s2.regularMinutes, additional: s2.additionalMinutes, auto: s2.autoCheckouts }).toEqual({ regular: 240, additional: 0, auto: 0 });
-    // The day facts are computed exactly as before.
     expect(s1.presentDays).toBe(3);
-    expect(s1.unpaidLeaveDays.toString()).toBe('1');
 
-    await as(FINANCE).post(`${API}/payroll/runs/${runId}/calculate`).expect(200);
+    // Until the month is refreshed the lines keep the figures they were opened with.
+    expect(hoursOf(viewOf((await detail(MONTH)).lines, DEV1))).toEqual({ regularMinutes: 0, additionalMinutes: 0, autoCheckouts: 0 });
+    await as(FINANCE).post(`${API}/payroll/months/${MONTH}/refresh`).expect(200);
     const after = await storedLines(runId);
-    expect(after.find((l) => l.employeeId === dev1Id)).toMatchObject({ regularMinutes: 1260, additionalMinutes: 330, autoCheckouts: 1 });
-    expect(after.find((l) => l.employeeId === dev2Id)).toMatchObject({ regularMinutes: 240, additionalMinutes: 0, autoCheckouts: 0 });
-    const view = (await as(FINANCE).get(`${API}/payroll/runs/${runId}/lines`).expect(200)).body.lines;
-    expect(view.find((l: { empId: string }) => l.empId === DEV1)).toMatchObject({ regularMinutes: 1260, additionalMinutes: 330, autoCheckouts: 1 });
+    expect(hoursOf(after.find((l) => l.employeeId === dev1Id)!)).toEqual({ regularMinutes: 1260, additionalMinutes: 330, autoCheckouts: 1 });
+    expect(hoursOf(after.find((l) => l.employeeId === dev2Id)!)).toEqual({ regularMinutes: 240, additionalMinutes: 0, autoCheckouts: 0 });
+    expect(hoursOf(viewOf((await detail(MONTH)).lines, DEV1))).toEqual({ regularMinutes: 1260, additionalMinutes: 330, autoCheckouts: 1 });
   });
 
-  it('AC7.2: money identical: every amount, day fact, flag and the run totals are the same with and without hours', async () => {
-    const after = await storedLines(runId);
-    expect(facts(after)).toEqual(facts(before));
-    const run = (await as(FINANCE).get(`${API}/payroll/runs/${runId}`).expect(200)).body;
-    expect(run.totals).toEqual(beforeTotals);
-    expect(await prisma.payrollItem.count({ where: { runId } })).toBe(2); // the two added above, nothing for hours
+  it('AC7.2: money identical: every amount, day fact, flag, note and the month totals are the same with and without hours', async () => {
+    expect(facts(await storedLines(runId))).toEqual(facts(before));
+    expect((await detail(MONTH)).totals).toEqual(beforeTotals);
   });
 
-  it('AC7.2 + AC7.3: approval posts the salary entry computed from the NO-hours lines; no overtime item, line or setting', async () => {
-    await as(FINANCE).post(`${API}/payroll/runs/${runId}/prepare`).expect(200);
-    await t.stepUp(DIRECTOR);
-    const approved = (await as(DIRECTOR).post(`${API}/payroll/runs/${runId}/approve`).expect(200)).body;
-    expect(approved.totals).toEqual(beforeTotals);
+  it('AC7.2 + AC7.3: locking freezes the latest hours with the same money; nothing is posted and nothing is called overtime', async () => {
+    // A last session after the refresh: the lock picks it up (DEV2, 2 h on Tuesday 6 October).
+    await dayRecord(dev2Id, '2026-10-06', '10:00', '12:00');
+    await addSessions(dev2Id, '2026-10-06', [{ in: '10:00', out: '12:00' }]);
+    const locked = (await as(FINANCE).post(`${API}/payroll/months/${MONTH}/lock`).expect(200)).body as { totals: Record<string, unknown>; lines: LineView[] };
+    expect(hoursOf(viewOf(locked.lines, DEV2))).toEqual({ regularMinutes: 360, additionalMinutes: 0, autoCheckouts: 0 });
+    expect(hoursOf(viewOf(locked.lines, DEV1))).toEqual({ regularMinutes: 1260, additionalMinutes: 330, autoCheckouts: 1 });
+    expect(locked.totals).toEqual(beforeTotals);
+    expect(facts(await storedLines(runId))).toEqual(facts(before));
 
-    const entries = await prisma.journalEntry.findMany({ where: { source: 'payroll', sourceRef: runId }, include: { lines: { include: { account: true } } } });
-    expect(entries).toHaveLength(1);
-    const posted = entries[0].lines.map((l) => [l.account.systemRole, Number(l.debit) > 0 ? 'debit' : 'credit', (Number(l.debit) || Number(l.credit)).toFixed(2)]).sort();
-    const expected = salaryEntryLines(runTotals(before)).map((l) => [l.role, l.side, l.amount.toFixed(2)]).sort();
-    expect(posted).toEqual(expected); // same accounts, sides and amounts as the entry the no-hours lines give
-    expect(entries[0].lines).toHaveLength(expected.length); // and the same line count
-    expect(expected.map((l) => l[0]).sort()).toEqual(['payroll_deductions', 'salary_expense', 'salary_payable', 'tax_payable']);
+    // After the lock, new attendance changes nothing on the frozen lines, and the database refuses a direct change.
+    await dayRecord(dev1Id, '2026-10-08', '09:00', '17:00');
+    await addSessions(dev1Id, '2026-10-08', [{ in: '09:00', out: '17:00' }]);
+    expect(hoursOf(viewOf((await detail(MONTH)).lines, DEV1))).toEqual({ regularMinutes: 1260, additionalMinutes: 330, autoCheckouts: 1 });
+    const line = (await storedLines(runId)).find((l) => l.employeeId === dev1Id)!;
+    await expect(prisma.payrollLine.update({ where: { id: line.id }, data: { regularMinutes: 1 } })).rejects.toThrow();
 
-    // AC7.3: nothing about overtime or additional hours exists anywhere money is made.
-    const overtime = /overtime|additional|extra hours/i;
-    for (const l of entries[0].lines) {
-      expect(l.description ?? '').not.toMatch(overtime);
-      expect(l.account.name).not.toMatch(overtime);
-    }
-    for (const i of await prisma.payrollItem.findMany()) expect(i.label).not.toMatch(overtime);
-    expect(Object.values(PayrollItemSource).sort()).toEqual(['adjustment', 'commission', 'manual']);
-    expect(Object.values(SYSTEM_ACCOUNT_ROLES).join(' ')).not.toMatch(overtime);
+    // AC7.3: the fixed salary payroll posts nothing to the ledger, and nothing anywhere is about overtime.
+    expect(await prisma.journalEntry.count({ where: { source: 'payroll' } })).toBe(0);
     expect(await prisma.ledgerAccount.count({ where: { name: { contains: 'overtime', mode: 'insensitive' } } })).toBe(0);
     for (const s of await prisma.systemSetting.findMany()) expect(JSON.stringify(s.values)).not.toMatch(/overtime/i);
     for (const s of await prisma.moduleSetting.findMany()) expect(JSON.stringify(s.value)).not.toMatch(/overtime/i);
-
-    // The payslip is unchanged: no hours on it.
-    const slip = (await as(DEV1).get(`${API}/payslips/me/${MONTH}`).expect(200)).body;
-    expect(JSON.stringify(slip)).not.toMatch(/regularMinutes|additionalMinutes|autoCheckouts|hours/i);
   });
 
-  it('AC4.17: locking the month moved the still-open session to legacy_unclosed first, audited, and the person can check in again', async () => {
+  it('AC4.17: the fixed salary lock leaves attendance open; the attendance month lock unclosed the open session first, audited, and the person can check in again', async () => {
+    // Since the fixed salary payroll (main), locking a payroll month no longer locks the attendance month.
+    expect(await prisma.attendancePeriod.findUnique({ where: { month: MONTH } })).toBeNull();
+    // The attendance month lock itself still works when it is called (here directly, through the port).
+    await t.app.get(PrismaService).$transaction((tx) => t.app.get(AttendancePayrollPort).lockMonth(MONTH, directorId, tx));
+
     const session = await prisma.attendanceSession.findFirstOrThrow({ where: { employeeId: dev2Id, workDate: new Date('2026-10-31') } });
     expect(session).toMatchObject({ state: 'legacy_unclosed', checkOutAt: null, correctedCheckOutAt: null });
     const header = await prisma.attendanceRecord.findUniqueOrThrow({ where: { id: session.recordId } });
@@ -220,27 +211,20 @@ describe('Attendance hours reach payroll as information only (AC7)', () => {
     expect(fresh.state).toBe('active');
   });
 
-  it('AC4.17 (control): before a lock, an open session DOES block a second open session of the same person', async () => {
+  it('AC4.17 (control): an open session in an unlocked month DOES block a second open session of the same person', async () => {
     // DEV2 now has the open 1 December session: another open one is refused by the database.
     const day = '2026-12-02';
     const recordId = await dayRecord(dev2Id, day, '19:00', null);
     await expect(prisma.attendanceSession.create({ data: { employeeId: dev2Id, recordId, workDate: new Date(day), checkInAt: at(day, '19:00'), origin: 'live' } })).rejects.toThrow();
   });
 
-  it('AC7.4: approved lines never change; lines without hours show null ("not recorded"), not 0', async () => {
-    // The approved October lines are frozen by the database, hours included.
-    const line = (await storedLines(runId))[0];
-    await expect(prisma.payrollLine.update({ where: { id: line.id }, data: { regularMinutes: 1 } })).rejects.toThrow();
-    const approvedView = (await as(FINANCE).get(`${API}/payroll/runs/${runId}/lines`).expect(200)).body.lines;
-    expect(approvedView.find((l: { empId: string }) => l.empId === DEV1)).toMatchObject({ regularMinutes: 1260, additionalMinutes: 330, autoCheckouts: 1 });
-    expect(facts(await storedLines(runId))).toEqual(facts(before));
-
-    // A line calculated before the hours existed has nulls (simulated on a calculated November run): the view says null.
-    const november = (await as(FINANCE).post(`${API}/payroll/runs`).send({ month: '2026-11' }).expect(201)).body.id;
-    await as(FINANCE).post(`${API}/payroll/runs/${november}/calculate`).expect(200);
+  it('AC7.4: lines made before attendance hours existed show null ("not recorded"), not 0', async () => {
+    // Simulated on an open November month: the stored hours are cleared, as on a line from before this change.
+    await as(FINANCE).post(`${API}/payroll/months`).send({ month: '2026-11' }).expect(201);
+    const november = (await prisma.payrollRun.findUniqueOrThrow({ where: { month: '2026-11' } })).id;
     await prisma.payrollLine.updateMany({ where: { runId: november }, data: { regularMinutes: null, additionalMinutes: null, autoCheckouts: null } });
-    const old = (await as(FINANCE).get(`${API}/payroll/runs/${november}/lines`).expect(200)).body.lines;
+    const old = (await detail('2026-11')).lines;
     expect(old.length).toBeGreaterThan(0);
-    for (const l of old) expect({ r: l.regularMinutes, a: l.additionalMinutes, c: l.autoCheckouts }).toEqual({ r: null, a: null, c: null });
+    for (const l of old) expect(hoursOf(l)).toEqual({ regularMinutes: null, additionalMinutes: null, autoCheckouts: null });
   });
 });

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AttendanceModule } from '../attendance/attendance.module';
 import { OrgModule } from '../org/org.module';
 import { PeopleModule } from '../people/people.module';
 import { FinalSettlementService } from './final-settlement.service';
@@ -13,7 +14,8 @@ import { PayrollMonthsService } from './payroll-months.service';
  * Module 3 leaver event); a leaver's last month is marked settled when it is locked.
  */
 @Module({
-  imports: [OrgModule, PeopleModule],
+  // AttendanceModule: the month's attendance hours, copied onto each line for information only (never paid).
+  imports: [OrgModule, PeopleModule, AttendanceModule],
   controllers: [PayrollController],
   providers: [PayrollMonthsService, PayrollDocumentsService, FinalSettlementService],
   exports: [PayrollMonthsService],

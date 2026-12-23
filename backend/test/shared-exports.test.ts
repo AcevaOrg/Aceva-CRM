@@ -264,8 +264,11 @@ describe('the finished modules emit the events Modules 10 to 12 read', () => {
     expect(found).toEqual([{ actor: DEV1, payload: { empId: DEV1, date: '2026-10-12', approverEmpId: DIRECTOR } }]);
     expect(JSON.stringify(found)).not.toContain(asked.body.id); // the correction's internal id is not in the event
     expect(JSON.stringify(found)).not.toMatch(UUID_IN_TEXT);
-    // a second request for the same day is refused (one pending per day) and emits nothing more
-    await t.as(DEV1).post(`${API}/attendance/corrections`).send({ date: '2026-10-12', checkOut: '18:30', reason: 'The gate reader was down' }).expect(409);
+    // a second request for the same day is refused (one pending per day) and emits nothing more. Rule: a day with no session is an
+    // "add a session" request and needs a check-in time (400 invalid_times, docs/ATTENDANCE-SESSIONS.md section 7), so the duplicate
+    // carries both times (the same ordering on any work-day boundary); only then does the "one pending" check answer 409.
+    const duplicate = await t.as(DEV1).post(`${API}/attendance/corrections`).send({ date: '2026-10-12', checkIn: '09:10', checkOut: '11:30', reason: 'The gate reader was down' }).expect(409);
+    expect(duplicate.body.code).toBe('correction_pending');
     expect((await eventsOf('attendance.correction.requested')).filter((e) => e.payload.empId === DEV1)).toHaveLength(1);
   });
 

@@ -1,6 +1,6 @@
 # Plan: Attendance sessions, automatic check-out and additional hours (Module 7)
 
-Status: **DRAFT v2**, corrected after the audit of 2026-12-17 with the owner's decisions applied. Waiting for the owner's separate approval before slice 0. Not started. Branch: `working-hours`. `docs/PLAN.md` is a different, earlier plan and is not changed by this work. Nothing is built, migrated or deployed until you approve this plan.
+Status: **BUILT and VERIFIED (2026-12-23), not deployed.** Approved v2 plan, built on branch `working-hours` in 13 slices and merged with main's fixed salary payroll (Slice 11 rebuilt 2026-12-22). Verifier: PASS for every slice (2026-12-23). Security audits: 2026-12-19 (commit 2b0095c) and 2026-12-23 (merge 6ced7c1 and the payroll rebuild), no Critical or High finding in this work. Nothing applied to or queried on Supabase. `docs/PLAN.md` is a different, earlier plan and is not changed by this work.
 
 Section 17 lists every audit finding and where this version fixes it.
 
@@ -14,7 +14,7 @@ Today a person can check in once and check out once a day, only inside working h
 2. The **official schedule (7:00 PM to 2:00 AM)** stays the reference for lateness and absence. Actual work may happen before, during or after it. Nothing is closed because the clock reaches 2:00 AM, and nobody with an open attendance session is signed out at 2:00 AM.
 3. After **more than 30 minutes with no activity**, the person is logged out **and** checked out. The check-out time is the **last recorded activity**, not the time the system noticed. It works with many tabs, many devices, a closed browser and a lost connection.
 4. The day's hours are split: the first **7 hours** are regular hours, anything above is **additional hours**. Both totals are stored apart and shown in summaries and reports. The 7 hours is a setting on the work schedule; changing it never changes past days.
-5. Payroll receives regular and additional hours separately, **for information only**. No overtime pay, rate, multiplier or payslip line is added. Salary, approval, payment and Ledger entries stay exactly as they are.
+5. Payroll receives regular and additional hours separately, **for information only**. No overtime pay, rate, multiplier or pay line is added; the payslip shows the hours as one information line (owner's choice, 2026-12-22, on main's fixed salary payroll). Salary amounts, payment and Ledger entries stay exactly as they are.
 
 ## 2. What exists today (audit summary)
 
@@ -32,6 +32,7 @@ The audit was done by reading the code. Nothing was run against any database.
 | Corrections | Day-level: one requested check-in and check-out per day, one pending request per day, routed approver (never yourself), approval writes corrected times and recomputes lateness, refused in locked months. Clock times are placed with `minuteOnShift`: on the night shift any time before 7:00 PM is read as the **next morning**. | `corrections.service.ts` |
 | Schedules | A new schedule starts today or later; past days cannot get a new schedule (`past_effective_date`). | `attendance-settings.service.ts` (L58) |
 | Payroll | Reads attendance only through `AttendancePayrollPort`. Facts are copied onto `PayrollLine` for information. Only unpaid leave changes pay. Month locked at **approval**. Ledger entry comes from money totals only (`payroll-runs.service.ts` ~L580). | `attendance-payroll.port.ts`, `payroll/payroll-runs.service.ts` |
+| Payroll (since 2026-12-22) | Main replaced the run payroll with the **fixed salary payroll** (`payroll-months.service.ts`): no attendance in the money, nothing posted to the Ledger, and locking a payroll month no longer locks the attendance month. The row above describes the payroll this plan was written against. |
 | Readers of the day record | Activity clock gate, daily summary email (08:30, "absent yesterday" from its own query), `attendance.service.ts` (today, team board, team month), `corrections.service.ts`, `attendance-days.service.ts`, dashboard widgets `check_in` (via `todayFor`, fields whitelisted in `widget-data.ts`) and `team_today` (via `teamToday`). The performance scorecard still uses a stand-in (`NotBuiltAttendanceSource`), so it reads nothing. | `backend/src` |
 | Web sessions | 30 minutes idle (10 on finance screens), 12 hours at most, everyone signed out at 2:00 AM. The 2:00 AM end is applied **three times**: stored `absoluteExpiresAt` at sign-in (`session.service.ts` L89), re-checked from the sign-in time on every request (L200), and the remember-me cookie's lifetime (`session-cookie.ts`). A sweeper checks every minute. Logging out has **no link to attendance**. | `backend/src/auth/session/` |
 | What counts as activity | Every signed-in request, unless the route opts out (`CountsAsActivityWhen`) or the read is marked passive. Chat, notifications, home, attendance "today" and the activity panels are opted out. The heartbeat counts only when the mouse or keyboard was used that minute, so "last active" can be up to about one minute after the last real input. | `backend/src/access/access.guard.ts` (~L66), `frontend/src/lib/api/http.ts` |
@@ -48,7 +49,7 @@ The audit was done by reading the code. Nothing was run against any database.
 | Q2 | **Activity = the existing Aceva-tab signals only** (requests and the "still here" heartbeat with real mouse/keyboard use). The browser companion and Windows helper are **not** expanded. |
 | Q3 | **Same 7-hour rule on every day**, weekends and holidays included. The day type is shown beside the hours. |
 | Q4 | **The 7-hour threshold is a setting on the work schedule**, default 420 minutes. Changing it never changes past days. |
-| Q5 | **No payslip line.** Additional hours are information only. No automatic overtime payment. |
+| Q5 | **No payslip pay line.** Additional hours are information only. No automatic overtime payment. (2026-12-22: on the fixed salary payroll the owner chose to show the hours on the payslip as one information line, never an amount.) |
 | Q6 | **A manual logout does not check the person out.** |
 | Q7 | **Pakistan time (Asia/Karachi) is the company timezone.** No setting is built. |
 | Q9 | Finance screens keep the **10-minute** account logout. Attendance closes only after **more than 30 minutes** without activity. |
@@ -221,8 +222,8 @@ A session from 3:00 AM to 5:00 AM is on the previous evening's attendance day bu
 ### 7.11 Payroll (information only)
 
 * `AttendanceMonthSummary` adds `regularMinutes`, `additionalMinutes` and `autoCheckouts` (sums of the month's stored day values, by work day).
-* New **nullable** columns on `payroll_lines`: `regular_minutes`, `additional_minutes`, `auto_checkouts`. Copied at calculation. Old and approved lines stay empty and show "not recorded".
-* The payroll run screen shows the two hour columns. The payslip is **unchanged** (Q5).
+* New **nullable** columns on `payroll_lines`: `regular_minutes`, `additional_minutes`, `auto_checkouts`. Copied when a payroll month is opened, refreshed and locked (the figures as at the lock). Lines made before this change stay empty and show "not recorded".
+* The payroll Month tab has an "Hours worked" column; the payslip PDF has one information line; the CSV report has three hour columns (Q5).
 * **No change** to `payroll-calc.ts`, approval, payment, adjustments or Ledger posting.
 
 ## 8. Risks and mitigations
@@ -335,11 +336,11 @@ Backend tests run against `aceva_test` with the fake clock. "Session" means a ro
 5. Typed times on work day D: 15:00 → D 15:00; 23:30 → D 23:30; 03:00 → D+1 03:00; 11:59 → D+1 11:59; 12:00 → D 12:00. A check-in outside work day D is refused (H5).
 
 **AC7 Payroll (M6)**
-1. `monthSummary` returns `regularMinutes`, `additionalMinutes`, `autoCheckouts`; calculating a run stores them on the new columns.
+1. `monthSummary` returns `regularMinutes`, `additionalMinutes`, `autoCheckouts`; opening, refreshing and locking a payroll month store them on the new columns.
 2. **Money identical:** the same fixtures before and after give the same base, allowances, unpaid deduction, tax, net, run totals, Ledger entry totals and line counts. Existing m7-m9 and m8 tests pass with no assertion changed.
 3. No overtime setting, rate, payroll item or journal line exists after the change.
 4. Approved lines unchanged; old lines show "not recorded", not 0.
-5. Payroll screen shows both hour columns; payslip unchanged.
+5. Payroll Month tab shows the hours; the payslip shows them as information only; every amount unchanged.
 
 **AC8 Safeguards (M9)**
 1. A person sees only their own sessions. Team views need `attendance.view_team` and the reporting line, as today. IP addresses are never in a view.
@@ -349,17 +350,17 @@ Backend tests run against `aceva_test` with the fake clock. "Session" means a ro
 
 ## 11. Security and permissions checklist (for the security-auditor)
 
-* [ ] Sweeper and idle service run as the system (actor null) through guarded updates. No new route can close someone else's session.
-* [ ] Check-in / check-out keep the same permission and CSRF rules. Nobody can pass a person id, time or someone else's session id; the server uses the signed-in person and its clock.
-* [ ] Corrections: the session named belongs to the requester and that work day. Routing, decider rules and "never yourself" unchanged.
-* [ ] Audit rows for manual check-in, manual check-out, automatic check-out, skipped automatic check-out, `close_day_retired`, `session_unclosed_at_lock` and correction decisions. Ids and times only.
-* [ ] Database rules hold with the app bypassed: one open session, no overlap, originals immutable, no delete, month lock, 12-hour session limit.
-* [ ] 2:00 AM waiver: only while an attendance session is open; cannot exceed 12 hours; idle limits unchanged; `on_the_clock` set only by the server.
-* [ ] The client never sends "I was idle" as a fact; the server decides from its own data (the existing 2-minute tolerance for the logout claim stays).
-* [ ] Replayed or delayed requests cannot create a second open session or a second close.
-* [ ] No secrets, no new env value. `BACKGROUND_WORKERS` gate checked.
-* [ ] Migration safety: additive, LF line endings, checksum checked, all-or-nothing, restore round trip (`pg_dump` / `pg_restore`) with the triggers.
-* [ ] Guard test: background-polled routes still do not count as activity (keeps "last activity" honest).
+* [x] Sweeper and idle service run as the system (actor null) through guarded updates. No new route can close someone else's session.
+* [x] Check-in / check-out keep the same permission and CSRF rules. Nobody can pass a person id, time or someone else's session id; the server uses the signed-in person and its clock.
+* [x] Corrections: the session named belongs to the requester and that work day. Routing, decider rules and "never yourself" unchanged.
+* [x] Audit rows for manual check-in, manual check-out, automatic check-out, skipped automatic check-out, `close_day_retired`, `session_unclosed_at_lock` and correction decisions. Ids and times only.
+* [x] Database rules hold with the app bypassed: one open session, no overlap, originals immutable, no delete, month lock, 12-hour session limit.
+* [x] 2:00 AM waiver: only while an attendance session is open; cannot exceed 12 hours; idle limits unchanged; `on_the_clock` set only by the server.
+* [x] The client never sends "I was idle" as a fact; the server decides from its own data (the existing 2-minute tolerance for the logout claim stays).
+* [x] Replayed or delayed requests cannot create a second open session or a second close.
+* [x] No secrets, no new env value. `BACKGROUND_WORKERS` gate checked.
+* [x] Migration safety: additive, LF line endings, checksum checked, all-or-nothing, restore round trip (`pg_dump` / `pg_restore`) with the triggers.
+* [x] Guard test: background-polled routes still do not count as activity (keeps "last activity" honest).
 
 ## 12. Affected files
 
@@ -370,7 +371,7 @@ Backend tests run against `aceva_test` with the fake clock. "Session" means a ro
 * `backend/src/activity/activity-clock-gate.service.ts` (+ test), `backend/src/activity/rules/on-the-clock.ts` (+ test).
 * `backend/src/notifications/daily-summary.service.ts`.
 * `backend/src/dashboard/rules/widget-data.ts` (+ test); `team_today` through `attendance.service.ts`.
-* `backend/src/payroll/payroll-runs.service.ts` (copy only; `payroll-calc.ts` untouched).
+* `backend/src/payroll/payroll-months.service.ts` and `payroll-documents.service.ts` (copy and show only; `payroll-calc.ts` untouched). Was `payroll-runs.service.ts` before main's fixed salary payroll.
 * `backend/src/settings-admin/rules/security-policy.ts` (2:00 AM wording).
 * `packages/contracts/src/`: `shared.ts`, `attendance.ts`, `payroll.ts`, `events.ts`.
 
@@ -380,11 +381,11 @@ Backend tests run against `aceva_test` with the fake clock. "Session" means a ro
 * `frontend/src/components/layout/topbar-widgets.tsx`.
 * `frontend/src/features/system/components/settings-sections-work.tsx`, `settings-attendance-live.tsx` (threshold field, OQ1 message).
 * `frontend/src/features/auth/components/account-screen.tsx` (2:00 AM text).
-* `frontend/src/features/payroll/` (run screen columns).
+* `frontend/src/features/payroll/` (Month tab "Hours worked" column).
 * `frontend/src/mocks/seed/attendance.ts` (demo mode only where it shares helpers with live screens).
 
 **Tests**
-* Existing backend: `test/m7-checkin`, `m7-overnight`, `m7-corrections`, `m7-leave`, `m7-settings-summary`, `m7-m9-e2e`, `m7-support.ts`, `m8-runs`, `m8-integration`, `m8-access`, `m8-support.ts` (stand-in port gets the new fields), `m11-payroll-hidden`, `m12-mail-routing`, `m2-sessions`, `m2-login`, `m4-on-the-clock`, `m4-alerts`; unit tests listed above; `payroll-calc.test.ts` unchanged.
+* Existing backend: `test/m7-checkin`, `m7-overnight`, `m7-corrections`, `m7-leave`, `m7-settings-summary`, `m7-m9-e2e`, `m7-support.ts`, `m8-runs`, `m8-integration`, `m8-access`, `m8-support.ts` (stand-in port gets the new fields), `m11-payroll-hidden`, `m12-mail-routing`, `m2-sessions`, `m2-login`, `m4-on-the-clock`, `m4-alerts`; unit tests listed above; `payroll-calc.test.ts` unchanged. Since the fixed salary payroll: `payroll-fixed`, `payroll-support.ts` and `m11-payroll-hidden` replace the `m8-*` files.
 * Existing frontend: `features/attendance/check-in.test.ts`, `late-in-hours.test.ts`, `hooks/use-session-timers.test.ts`.
 * Existing end-to-end: `e2e/m7-live.spec.ts`, `e2e/m7-m9-integration.spec.ts` (run against the test database only).
 * New: listed per slice.
@@ -403,78 +404,79 @@ Backend tests run against `aceva_test` with the fake clock. "Session" means a ro
 
 Sizes: S = up to half a day, M = about a day, L = more than a day (split before starting). Every slice follows your global workflow: test-writer, build, verifier PASS, code-reviewer, tick here. Built **in order** on `working-hours`.
 
-- [ ] **Slice 0: One idle timer for all tabs (S)** (frontend only)
+- [x] **Slice 0: One idle timer for all tabs (S)** (frontend only)
   - First a failing test that reproduces it: tab A idle 30 minutes while tab B is used signs the person out.
   - Build: last input shared through `BroadcastChannel` (fallback `localStorage` + `storage` event). Countdown and heartbeat use the newest input of any tab. S2: a sign-out in one tab sends the others to the login screen. The finance 10-minute limit stays per screen.
   - Files: `frontend/src/hooks/use-session-timers.ts`, new `shared-activity.ts`, tests.
   - Tests: AC4.4 with a fake channel; existing `use-session-timers.test.ts` stays.
   - Verify: `npm run test -w frontend -- shared-activity use-session-timers`; by hand in two browsers with a short dev timer.
 
-- [ ] **Slice 1: Sessions table, header columns, backfill, database rules (M)**
+- [x] **Slice 1: Sessions table, header columns, backfill, database rules (M)**
   - Build: migration named after the newest one at build time (today the newest is `20261221090300_bill_edit_cancel`): `attendance_sessions`, header columns (7.3), `sessions.on_the_clock`, the 12-hour check, triggers (originals, no delete, month lock, header match), partial unique index, backfill (7.2, U1, U2: `legacy`, `legacy_unclosed`), header columns filled for old days (threshold 420), **then** the overlap trigger. All-or-nothing (U4). `schema.prisma` models. No app code uses them yet.
   - Tests: new `backend/test/m7-sessions-db.test.ts`: AC1.6, AC8.3, the backfill SQL read from the migration file on every kind of old row, a deliberately failing copy leaves nothing behind, `pg_dump` / `pg_restore` round trip.
   - Verify: `npm run test -w backend -- test/m7-sessions-db.test.ts`; `npm run typecheck`.
 
-- [ ] **Slice 2: Existing writers go through sessions, nothing visible changes (M)**
+- [x] **Slice 2: Existing writers go through sessions, nothing visible changes (M)**
   - Build: `attendance-sessions.ts` (`headerFrom`, effective times, overlap) and `attendance-sessions.service.ts` (open, close, header in the same transaction, originals written once). `checkIn`, `checkOut`, `closeDay` and correction approval write sessions and the header. Still one session a day and the old window.
   - Tests: every existing m7, m7-m9, m8 test passes **unchanged**; new check that the header equals `headerFrom(sessions)` after every operation.
   - Verify: `npm run test -w backend -- test/m7-checkin.test.ts test/m7-overnight.test.ts test/m7-corrections.test.ts test/m7-m9-e2e.test.ts src/attendance`.
 
-- [ ] **Slice 3: Any time, many sessions, noon work day, no 2:00 AM close or sign-out (M)**
+- [x] **Slice 3: Any time, many sessions, noon work day, no 2:00 AM close or sign-out (M)**
   - Build: `workDayOf` replaces `shiftAt` for the day; window check removed (Q1); office network, employment and month lock kept; check-out closes the open session; `closeDay` retired (no-op + audit); `today` adds `sessions[]` and keeps all fields (`checkIn` = first, `checkOut` = last, `checkInWindow` / `nextCheckIn` become information about the official hours, `canCheckIn` follows the open session); `evaluate()` absence until noon (7.5). D2: `on_the_clock`, sign-in end = 12 hours, request / sweeper / cookie rules (7.7). Website: card and top bar by state, today's sessions listed, help and account texts.
   - Files: `attendance.service.ts`, `attendance-rules.ts`, `attendance-days.service.ts`, session files (7.7), `auth.service.ts`, contracts, `logic.ts`, `check-in-state.ts`, `today.ts`, `check-in-card.tsx`, `how-check-in-works.tsx`, `topbar-widgets.tsx`, `account-screen.tsx`, `security-policy.ts`.
   - Tests: new `backend/test/m7-sessions.test.ts` (AC1.1 to 1.5, 1.7, 1.8, AC2.1 to 2.4, 2.6, 2.7, race test); new `backend/test/m2-night-signout.test.ts` (AC5). **Assertions that state a replaced rule and change:** `m7-checkin.test.ts` (second check-in refused; refused outside hours), `m7-overnight.test.ts` (window refusals, the 2:00 AM close, which day a 1 AM check-in belongs to stays the same, a 2:10 AM one changes), `m7-settings-summary.test.ts` where it asserts the window, `session-limits.test.ts` (2:00 AM for everyone), frontend `check-in.test.ts` and `late-in-hours.test.ts` where they assert the window. Every other assertion stays.
   - Verify: the m7 and m2 suites, `npm run test -w frontend -- check-in late-in-hours`, `npm run typecheck`.
 
-- [ ] **Slice 4: Other readers use sessions (S)**
+- [x] **Slice 4: Other readers use sessions (S)**
   - Build: clock gate one span per session; daily summary wording (7.9); `teamToday` from `open_session` / `last_out_at`; `widget-data.ts` whitelist.
   - Files: `activity-clock-gate.service.ts`, `rules/on-the-clock.ts`, `daily-summary.service.ts`, `attendance.service.ts`, `widget-data.ts`.
   - Tests: clock gate with two sessions (activity between them not recorded); `m4-on-the-clock`; daily summary test (`m12-mail-routing`); `widget-data.test.ts` (new fields allowed, "no extra fields" kept); team board test. `docs/ACTIVITY-ONLY-WHEN-CHECKED-IN.md` updated.
   - Verify: `npm run test -w backend -- src/activity src/dashboard test/m4-on-the-clock.test.ts test/m4-alerts.test.ts test/m12-mail-routing.test.ts`.
 
-- [ ] **Slice 5: Stored hours and the 7-hour split (M)**
+- [x] **Slice 5: Stored hours and the 7-hour split (M)**
   - Build: `splitHours`; header minutes and `regular_threshold_minutes` (fixed at first session, 420 until slice 6); `evaluate()`, month, team month and today responses carry worked / regular / additional / automatic check-outs (today live). The card's "Time at work today" comes from the server.
   - Files: `attendance-rules.ts`, `attendance-sessions.ts`, `attendance-days.service.ts`, `attendance.service.ts`, contracts, `check-in-state.ts`.
   - Tests: unit tests (your four examples, seconds, gaps); new `backend/test/m7-hours.test.ts` (AC3.1 to 3.5, 3.7, 3.8, AC2.6); frontend card test.
   - Verify: `npm run test -w backend -- src/attendance test/m7-hours.test.ts`.
 
-- [ ] **Slice 6: Threshold as a schedule setting + OQ1 (S)**
+- [x] **Slice 6: Threshold as a schedule setting + OQ1 (S)**
   - Build: migration adds `work_schedules.regular_minutes_per_day` (default 420, check 60 to 1440). Settings service, contract, audit and the form get the field (with a reason, from a start date). OQ1 check if approved. The day's threshold is still fixed at its first session.
   - Files: `attendance-settings.service.ts`, contracts, `settings-sections-work.tsx`, `settings-attendance-live.tsx`.
   - Tests: AC3.6; `m7-settings-summary.test.ts` new cases (existing ones stay).
   - Verify: `npm run test -w backend -- test/m7-settings-summary.test.ts test/m7-hours.test.ts`.
 
-- [ ] **Slice 7: Server-side automatic check-out (M)**
+- [x] **Slice 7: Server-side automatic check-out (M)**
   - Build: pure `idleCloseAt`; `SessionService.lastActivityOf`; `end()` saves the exact last active time; `AttendanceIdleService` and `AttendanceIdleSweeper` (gated); header and `auto_checkout_count`; `on_the_clock` cleared; locked-month skip audit; `lockMonth` moves open sessions to `legacy_unclosed` (H4); S1 outbox event.
   - Files: `session.service.ts`, `session-store.ts`, new idle files, `attendance.module.ts`, `attendance-payroll.adapter.ts` (`lockMonth`), `packages/contracts/src/events.ts`, `docs/EVENTS.md`.
   - Tests: new `backend/test/m7-idle.test.ts`: AC4.1 to 4.3, 4.5, 4.8 to 4.11, 4.14, 4.16, 4.17; activity guard test (polled routes stay passive).
   - Verify: `npm run test -w backend -- test/m7-idle.test.ts src/attendance src/auth/session`.
 
-- [ ] **Slice 8: Hooks at idle logout, sign-in and check-in (S)**
+- [x] **Slice 8: Hooks at idle logout, sign-in and check-in (S)**
   - Build: `closeIfIdle` on `idle_timeout` end, before sign-in creates a session, at check-in start. Errors in the hook are logged and never block sign-in.
   - Files: `session.service.ts`, `auth.service.ts`, `attendance.service.ts`.
   - Tests: `m7-idle.test.ts` adds AC4.6, 4.7, 4.12, 4.13, 4.15 and two real web sessions; `m2-sessions` and `m2-login` pass unchanged.
   - Verify: `npm run test -w backend -- test/m7-idle.test.ts test/m2-sessions.test.ts test/m2-login.test.ts`.
 
-- [ ] **Slice 9: Corrections per session (M)**
+- [x] **Slice 9: Corrections per session (M)**
   - Build: `sessionId` or "add session"; `instantOnWorkDay`; overlap at request and approval; header and lateness; corrections screen lists the day's sessions.
   - Files: `corrections.service.ts`, contracts `correctionRequestSchema`, `corrections-panel.tsx`, `day-sheet.tsx`, `approvals.ts`.
   - Tests: `m7-corrections.test.ts` unchanged; new `backend/test/m7-session-corrections.test.ts` (AC6.1 to 6.5, AC2.5).
   - Verify: `npm run test -w backend -- test/m7-corrections.test.ts test/m7-session-corrections.test.ts`.
 
-- [ ] **Slice 10: Views (M)**
+- [x] **Slice 10: Views (M)**
   - Build: month view and team month: worked, regular, additional, automatic check-outs per day and month; day detail lists sessions and close reasons (S3); team board "at work" from the open session; day type beside the hours (Q3); S4 report lists.
   - Files: `my-attendance.tsx`, `team-attendance.tsx`, `day-sheet.tsx`, `attendance-screen.tsx`, `logic.ts`, `types.ts`, `live-api.ts`, mock seed.
   - Tests: frontend logic tests for formatting and totals; `npm run typecheck`, `npm run lint`.
   - Verify: `npm run test -w frontend`.
 
-- [ ] **Slice 11: Payroll gets the hours (M)**
-  - Build: port and adapter fields; migration with nullable `payroll_lines` columns; copy at calculation; payroll run screen columns. **No change** to `payroll-calc.ts`, approval, payment or Ledger code. Payslip unchanged.
+- [x] **Slice 11: Payroll gets the hours (M)**
+  - Original build (old run payroll, replaced; see the rebuild note below): port and adapter fields; migration with nullable `payroll_lines` columns; copy at calculation; payroll run screen columns. **No change** to `payroll-calc.ts`, approval, payment or Ledger code. Payslip unchanged.
   - Files: `attendance-payroll.port.ts`, `attendance-payroll.adapter.ts`, `payroll-runs.service.ts`, `schema.prisma`, `packages/contracts/src/payroll.ts`, `frontend/src/features/payroll/`, `backend/test/m8-support.ts`.
   - Tests: new `backend/test/m8-attendance-hours.test.ts` (AC7.1 to 7.4: identical money and Ledger, no new journal line or payroll item); `m8-runs`, `m8-integration`, `m8-access`, `m7-m9-e2e`, `m11-payroll-hidden` unchanged.
-  - Verify: `npm run test -w backend -- test/m8-runs.test.ts test/m8-integration.test.ts test/m7-m9-e2e.test.ts test/m8-attendance-hours.test.ts test/m11-payroll-hidden.test.ts`.
+  - Verify (now): `npm run test -w backend -- test/m8-attendance-hours.test.ts test/payroll-fixed.test.ts test/m7-m9-e2e.test.ts test/m11-payroll-hidden.test.ts` (through the test-database wrapper).
+  - **Rebuilt 2026-12-22 on the fixed salary payroll** (main replaced the payroll runs; owner's choice: keep the hours as information). The hours are copied onto the lines when a month is opened, refreshed and locked (`payroll-months.service.ts`), shown on the Month tab, on the PDF payslip as one information line and as three CSV report columns. Payroll locking no longer locks attendance months (main's change). Files now: `payroll-months.service.ts`, `payroll-documents.service.ts`, `payroll.module.ts`, `packages/contracts/src/payroll.ts`, `frontend/src/features/payroll/logic.ts` and `components/month-tab.tsx`. Tests: `backend/test/m8-attendance-hours.test.ts` (rewritten), `backend/src/payroll/payroll-documents.test.ts`, `frontend/src/features/payroll/logic.test.ts`; `payroll-fixed`, `m7-m9-e2e`, `m11-payroll-hidden` unchanged.
 
-- [ ] **Slice 12: Documents, full check, security (M)**
+- [x] **Slice 12: Documents, full check, security (M)**
   - Build: `docs/ATTENDANCE-SESSIONS.md` (rules, noon day, 2:00 AM change, day boundaries table, known limits, "checking it by hand"); updates to the docs in Section 12. A full-day test: sessions at 3 PM, 9 PM and 2:10 AM, one idle close, one correction, month view, payroll calculate and approve: money identical. End-to-end specs `m7-live` and `m7-m9-integration` updated and run on the test database.
   - Then the **security-auditor**. Do not deploy if it says NO.
   - Verify: `npm run test -w backend`, `npm run test -w frontend`, `npm run test -w @aceva/contracts`, `npm run typecheck`, `npm run lint`, the two end-to-end specs.
@@ -488,10 +490,17 @@ Sizes: S = up to half a day, M = about a day, L = more than a day (split before 
 4. After the deploy, compare one day's backfilled totals with the old screen for a few people, and open the day detail of a few people who had an open day, before telling staff. (The S4 report lists were not built in this round; unclosed sessions show in the day detail as "Unclosed (old day)".)
 5. **Order matters (code review W3, 2026-12-17).** The new backend reads and writes `sessions.on_the_clock` on every request, so it cannot run against a database without migration 1. Apply the migrations first, then restart the backend. Do not rebuild and start the local backend (`npm start` runs `dist/`, and the default `.env` points at the live database) until the live migration is applied.
 6. **Rehearse first (security L4).** Before the live run, restore the latest backup into a scratch local database and apply the three migrations there. The backfill is all-or-nothing, so a surprising old day blocks the deploy rather than damaging data, but the rehearsal finds it in advance.
-7. The migration sets `lock_timeout` to 5 seconds and changes the `sessions` table last, so it fails fast instead of making every request wait if a long query is running. If it fails on the timeout, simply run it again in a quiet moment.
+7. The migration sets `lock_timeout` to 5 seconds and changes the `sessions` table last, so it fails fast instead of making every request wait if a long query is running. If it fails, nothing is kept, but Prisma remembers the failed run and refuses every later one (P3009). Run `npx prisma migrate resolve --rolled-back 20261225090000_m7_attendance_sessions` first, then the deploy again in a quiet moment.
 8. Rolling the code back leaves the header originals as they always were and the new columns unused. Nothing is lost.
+9. **Merging into `main` is the deploy** (`docs/AUTO-DEPLOY.md`): the server takes the newest `main` by itself as soon as the database has its migrations. Merge only when everything in Section 16 is done.
+10. **The gap between the migrations and the new version (code review C1, 2026-12-19).** The server starts building only after the migrations are in, and the old version keeps serving during the build (up to 45 minutes). The old version writes day records without sessions, so a check-in or check-out in that gap is missed by the new one. Therefore: merge first (the version waits: "the database does not have these updates yet"), apply the migrations at the start of the quiet window of note 3 with nobody checked in, ask people not to check in or out until the new version shows in `version.txt`, and follow `aceva-deploy status`.
+11. **Gap check, read-only, right after the new version is live:** `SELECT count(*) FROM attendance_records r WHERE COALESCE(r.corrected_check_in_at, r.check_in_at) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.record_id = r.id);` must be 0. If it is not, the section between the BEGIN and END ATTENDANCE SESSIONS BACKFILL markers of migration 1 can be run again in one transaction (it adds only days without a session), before those people use the new version. Later, such a day needs a correction. This finds missed check-ins; a check-out made in the gap by someone who was checked in before it also needs a correction.
+12. Keep `BACKGROUND_WORKERS` on in production: the automatic check-out sweep runs only then.
+13. Tell staff: on the first night everyone who was signed in before the deploy is signed out once at 2:00 AM (their old web session still carries that end). Attendance is not affected.
 
 ## 16. Definition of done
+
+Status 2026-12-23: all met except the last item's rollout part (nothing deployed yet; see section 15). Assertions changed beyond slice 3, each to an approved rule and kept as strict: `m12-dashboard` (noon work day, check-in at any time), `shared-exports` (an added session needs its check-in time), `m7-idle` (steps off the exact 30-minute edge), and the M8 tests rewritten for the fixed salary payroll.
 
 * Every acceptance criterion passes, with the command and its output shown.
 * The verifier says PASS for each slice; the code-reviewer's Critical items and Warnings are fixed.

@@ -505,3 +505,31 @@ export function averageClock(times: string[]) {
   const avg = Math.round(mins.reduce((a, b) => a + b, 0) / mins.length);
   return `${String(Math.floor(avg / 60)).padStart(2, "0")}:${String(avg % 60).padStart(2, "0")}`;
 }
+
+/* ---------------- Official hours: catching a 2:00 PM typed for 2:00 AM ---------------- */
+
+const clockMinutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+const clockOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** Length of the official hours in minutes. An end earlier than the start runs to the next day (7 PM to 2 AM is 420). */
+export function shiftMinutes(start: string, end: string): number {
+  const length = clockMinutes(end) - clockMinutes(start);
+  return length > 0 ? length : length + 24 * 60;
+}
+
+/** Official hours longer than this are almost always a slip (an end of 2:00 PM chosen for 2:00 AM), so the form asks. */
+export const LONG_SHIFT_MINUTES = 12 * 60;
+
+/**
+ * The time picker keeps AM/PM when only the hour changes: moving the end of 9 AM to 6 PM hours to "2" gives 2:00 PM, so
+ * 7 PM to 2 PM (19 hours) is saved instead of 7 PM to 2 AM. For hours longer than 12 that end in the afternoon or evening, this
+ * is the same clock time in the morning (02:00 for 14:00), when that makes the hours shorter; otherwise null.
+ */
+export function suggestedMorningEnd(start: string, end: string): string | null {
+  if (start === end || shiftMinutes(start, end) <= LONG_SHIFT_MINUTES || clockMinutes(end) < 12 * 60) return null;
+  const morning = clockOf(clockMinutes(end) - 12 * 60);
+  return morning !== start && shiftMinutes(start, morning) < shiftMinutes(start, end) ? morning : null;
+}
+
+/** "the next morning" for an end before noon, "the next day" for a later one (7 PM to 2 PM is not a morning). */
+export const nextDayWord = (end: string) => (clockMinutes(end) < 12 * 60 ? "the next morning" : "the next day");

@@ -427,14 +427,14 @@ Emp-ID in URLs. A month that the earlier payroll locked still refuses every chan
 
 Fixed salary payroll, see [PAYROLL.md](PAYROLL.md). One payroll per month: **fixed salary - advance salary - income tax - other deductions
 = net salary**. Every management route is a finance screen (10-minute idle limit; a refused permission answers **404**). Amounts are exact
-decimals sent as strings (`"59900.00"`). Nothing is posted to the ledger and attendance is not read. A month is `open` (lines can be
+decimals sent as strings (`"59900.00"`). Nothing is posted to the ledger, and attendance never changes an amount: each line only carries the month's attendance hours for information (`regularMinutes`, `additionalMinutes`, `autoCheckouts`). A month is `open` (lines can be
 edited), `locked` (frozen by the database; salaries can be marked paid) or `paid` (locked, every salary paid); a month with no payroll
 yet answers `none`.
 
 | Method and path | Who | What it does |
 |---|---|---|
 | `GET /payroll/months` | `payroll.view` | Every month that has a payroll, newest first: `month`, `number`, `status`, `totals` |
-| `GET /payroll/months/:month` | `payroll.view` | One month with every line (`fixedSalary`, `advance`, `tax`, `other`, `deductions`, `net`, `note`, `payment`), the totals and `missingEmployees` (people who would be added by `refresh`). A month with no payroll answers `status: "none"`, no lines. Viewing is audited without any amount |
+| `GET /payroll/months/:month` | `payroll.view` | One month with every line (`fixedSalary`, `advance`, `tax`, `other`, `deductions`, `net`, `note`, `payment`, and the attendance hours for information only: `regularMinutes`, `additionalMinutes`, `autoCheckouts`, null = not recorded; copied when the month is opened, refreshed or locked), the totals and `missingEmployees` (people who would be added by `refresh`). A month with no payroll answers `status: "none"`, no lines. Viewing is audited without any amount |
 | `POST /payroll/months` `{month}` | `payroll.prepare` (the Finance duty) | Opens `PR-YYYY-MM` with one line per employee who worked in the month and has a fixed salary above zero. 400 `future_month`; 409 `month_exists`, `no_salaries` |
 | `POST /payroll/months/:month/refresh` | `payroll.prepare` | Open month only: adds missing employees and brings fixed salaries up to what People holds; deductions are kept; 409 `negative_net` |
 | `PATCH /payroll/months/:month/lines/:lineId` | `payroll.prepare` | `{advance?, tax?, other?, note?}` (empty = unchanged, `"0"` clears). Open month only: 409 `month_locked`; 409 `negative_net` when the deductions are more than the fixed salary; 400 on a bad or negative amount or an empty body |

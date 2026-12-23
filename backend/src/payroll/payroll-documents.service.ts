@@ -42,6 +42,22 @@ function dayLabel(day: string): string {
   return `${d} ${MONTHS[m - 1].slice(0, 3)} ${y}`;
 }
 
+/**
+ * Attendance minutes as hours and minutes ("152h 30m"), the format of the attendance screens. Null = the line was made before
+ * attendance sessions existed: "Not recorded", never 0.
+ */
+export function hoursLabel(minutes: number | null): string {
+  if (minutes === null) return 'Not recorded';
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+/** One line for the payslip: the month's attendance hours, information only. */
+export function attendanceHoursText(line: Pick<PayrollLineView, 'regularMinutes' | 'additionalMinutes' | 'autoCheckouts'>): string {
+  if (line.regularMinutes === null && line.additionalMinutes === null) return 'Not recorded';
+  const auto = line.autoCheckouts ? ` · ${line.autoCheckouts} automatic check-out${line.autoCheckouts === 1 ? '' : 's'}` : '';
+  return `Regular ${hoursLabel(line.regularMinutes)} · Additional ${hoursLabel(line.additionalMinutes)}${auto}`;
+}
+
 const METHOD_LABELS: Record<string, string> = { bank_transfer: 'Bank transfer', cash: 'Cash', cheque: 'Cheque', other: 'Other' };
 export const methodLabel = (m: string): string => METHOD_LABELS[m] ?? m;
 
@@ -142,6 +158,11 @@ export class PayrollDocumentsService {
     page.text(MARGIN + 10, y + 24, 'Net salary payable', { size: 12, bold: true, color: BLUE });
     page.text(RIGHT - 10, y + 25, `PKR ${groupedAmount(line.net)}`, { size: 14, bold: true, color: BLUE, align: 'right' });
     y += 38 + 18;
+    // Attendance hours: information only, nothing above is paid or deducted for them.
+    page.text(MARGIN, y, 'Hours worked', { size: 9, color: MUTED });
+    page.text(MARGIN + 82, y, fitText(attendanceHoursText(line), RIGHT - MARGIN - 82, 10), { size: 10, color: INK });
+    page.text(MARGIN + 82, y + 13, 'For information only: hours are not paid or deducted.', { size: 8, color: MUTED });
+    y += 30;
     if (line.note) {
       page.text(MARGIN, y, 'Note', { size: 9, color: MUTED });
       page.text(MARGIN + 82, y, fitText(line.note, RIGHT - MARGIN - 82, 10), { size: 10, color: INK });
@@ -172,7 +193,7 @@ export class PayrollDocumentsService {
       ['Paid', { number: t.paidAmount }],
       ['Still to pay', { number: t.unpaidAmount }],
       [],
-      ['Emp ID', 'Name', 'Designation', 'Department', 'Fixed salary', 'Advance salary', 'Income tax', 'Other deductions', 'Total deductions', 'Net salary', 'Status', 'Paid on', 'Method', 'Reference'],
+      ['Emp ID', 'Name', 'Designation', 'Department', 'Fixed salary', 'Advance salary', 'Income tax', 'Other deductions', 'Total deductions', 'Net salary', 'Status', 'Paid on', 'Method', 'Reference', 'Regular hours', 'Additional hours', 'Automatic check-outs'],
       ...detail.lines.map((l) => [
         l.empId,
         l.name,
@@ -188,6 +209,11 @@ export class PayrollDocumentsService {
         l.payment?.paidOn ?? '',
         l.payment ? methodLabel(l.payment.method) : '',
         l.payment?.reference ?? '',
+        // Attendance hours, information only (empty on lines made before attendance sessions existed).
+        // Decimal hours as number cells, so a spreadsheet can add them up.
+        l.regularMinutes === null ? '' : { number: (l.regularMinutes / 60).toFixed(2) },
+        l.additionalMinutes === null ? '' : { number: (l.additionalMinutes / 60).toFixed(2) },
+        l.autoCheckouts === null ? '' : { number: String(l.autoCheckouts) },
       ]),
     ];
     return { fileName: `payroll-${detail.month}.csv`, contentType: 'text/csv; charset=utf-8', body: `\uFEFF${toCsv(rows)}` };

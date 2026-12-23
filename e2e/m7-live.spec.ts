@@ -45,6 +45,7 @@ test('checking in on the attendance screen is recorded by the server, with the s
 });
 
 test('checking out and in again the same work day opens a second session; the hours come from the server', async ({ playwright }) => {
+  test.setTimeout(120_000); // waits out the 30 seconds between a check-out and the next check-in
   const api = await apiAs(playwright, DEV);
   const start = await (await api.get('/attendance/today')).json();
   if (!start.openSession) expect((await api.post('/attendance/check-in', {})).status()).toBe(200);
@@ -56,6 +57,10 @@ test('checking out and in again the same work day opens a second session; the ho
   expect(closed.hours.regularMinutes + closed.hours.additionalMinutes).toBe(closed.hours.workedMinutes);
   expect(closed.hours.regularMinutes).toBeLessThanOrEqual(closed.hours.thresholdMinutes);
   expect(closed.liveWorkedMinutes).toBe(closed.hours.workedMinutes); // nothing running
+  const tooSoon = await api.post('/attendance/check-in', {});
+  expect(tooSoon.status(), await tooSoon.text()).toBe(409); // not within 30 seconds of the check-out
+  expect((await tooSoon.json()).code).toBe('too_soon_after_check_out');
+  await new Promise((resolve) => setTimeout(resolve, 31_000));
   const again = await api.post('/attendance/check-in', {});
   expect(again.status(), await again.text()).toBe(200);
   const reopened = await again.json();

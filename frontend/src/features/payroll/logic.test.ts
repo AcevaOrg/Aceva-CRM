@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  checkLineForm, checkPayForm, deductionsOf, fromPaisa, homeStage, isMonthKey, lineFormFrom, monthActions, monthChoices, netOf, parseOptionalAmount,
+  checkLineForm, checkPayForm, deductionsOf, fromPaisa, homeStage, isMonthKey, lineFormFrom, lineHours, monthActions, monthChoices, netOf, parseOptionalAmount,
   parseSalary, payslipFileName, peopleLabel, reportFileName, salaryProblem, shiftMonth, toPaisa,
 } from "./logic";
 import type { PayrollMonthDetailView } from "./types";
@@ -202,6 +202,17 @@ describe("what the person may do with a month", () => {
     const a = monthActions(month("locked", 5), VIEWER);
     expect([a.open, a.refresh, a.lock, a.payAll, a.reopen, a.editLines, a.payLines, a.report, a.payslips]).toEqual([false, false, false, false, false, false, false, false, false]);
     expect(monthActions(month("locked", 5), { prepare: false, exportFiles: true })).toMatchObject({ report: true, payslips: true });
+  });
+});
+
+describe("attendance hours on a line (information only)", () => {
+  it("shows regular hours, and additional hours and automatic check-outs only when there are some", () => {
+    expect(lineHours({ regularMinutes: 9150, additionalMinutes: 240, autoCheckouts: 2 })).toEqual({ main: "152h 30m regular", detail: "+4h 00m additional · 2 automatic check-outs", sortValue: 9390 });
+    expect(lineHours({ regularMinutes: 420, additionalMinutes: 0, autoCheckouts: 1 }).detail).toBe("1 automatic check-out");
+    expect(lineHours({ regularMinutes: 0, additionalMinutes: 0, autoCheckouts: 0 })).toEqual({ main: "0h 00m regular", detail: null, sortValue: 0 });
+  });
+  it("says Not recorded for lines made before attendance sessions, never 0", () => {
+    expect(lineHours({ regularMinutes: null, additionalMinutes: null, autoCheckouts: null })).toEqual({ main: "Not recorded", detail: null, sortValue: -1 });
   });
 });
 

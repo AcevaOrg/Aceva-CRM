@@ -26,6 +26,7 @@ import { minutesLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { WorkScheduleResponse } from "@aceva/contracts";
 import { liveAttendanceSettingsApi as api, pkToday } from "@/features/attendance/live-api";
+import { hoursMinutes, LONG_SHIFT_MINUTES, nextDayWord, shiftMinutes, suggestedMorningEnd } from "@/features/attendance/logic";
 import { NumberInput } from "./settings-kit";
 
 /** Regular hours per day: 1 to 24 hours (the server takes 60 to 1440 minutes). Time above it is additional, information only. */
@@ -60,8 +61,8 @@ const DAYS = [
   { iso: 5, label: "Fri" }, { iso: 6, label: "Sat" }, { iso: 7, label: "Sun" },
 ];
 
-/** "9:00 AM to 6:00 PM", or "7:00 PM to 2:00 AM the next morning" for a shift that runs past midnight. */
-const shiftText = (s: { start: string; end: string; endsNextDay: boolean }) => `${formatClock(s.start)} to ${formatClock(s.end)}${s.endsNextDay ? " the next morning" : ""}`;
+/** "9:00 AM to 6:00 PM", or "7:00 PM to 2:00 AM the next morning" for a shift that runs past midnight ("the next day" when it ends after noon). */
+const shiftText = (s: { start: string; end: string; endsNextDay: boolean }) => `${formatClock(s.start)} to ${formatClock(s.end)}${s.endsNextDay ? ` ${nextDayWord(s.end)}` : ""}`;
 
 function Row({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -131,6 +132,9 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
   // An end earlier than the start is a shift that runs past midnight (7:00 PM to 2:00 AM); only the same time makes no sense.
   const sameTime = draft.start === draft.end;
   const pastMidnight = draft.end < draft.start;
+  // Hours longer than 12 are almost always a slip: the time picker keeps PM when only the hour changes (2:00 PM for 2:00 AM).
+  const longShift = !sameTime && shiftMinutes(draft.start, draft.end) > LONG_SHIFT_MINUTES;
+  const morningEnd = suggestedMorningEnd(draft.start, draft.end);
 
   return (
     <div className="grid gap-5">
@@ -203,8 +207,21 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
             )}
             {pastMidnight && (
               <p className="mt-2 text-[12px] text-muted-foreground">
-                These hours end the next morning at {formatClock(draft.end)}. The attendance day changes at 12:00 noon: a check-in at 1:00 AM on Tuesday counts for Monday, and Friday&apos;s night may end on Saturday morning.
+                These hours end {nextDayWord(draft.end)} at {formatClock(draft.end)}. The attendance day changes at 12:00 noon: a check-in at 1:00 AM on Tuesday counts for Monday, and Friday&apos;s night may end on Saturday morning.
               </p>
+            )}
+            {longShift && (
+              <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-warning">
+                <span>
+                  {formatClock(draft.start)} to {formatClock(draft.end)} is {hoursMinutes(shiftMinutes(draft.start, draft.end))} long.
+                  {morningEnd && <> Did you mean {formatClock(morningEnd)}?</>}
+                </span>
+                {morningEnd && can && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => set({ end: morningEnd })}>
+                    Use {formatClock(morningEnd)}
+                  </Button>
+                )}
+              </div>
             )}
             <p className="mt-2 text-[12px] text-muted-foreground">
               The rest of the app (tasks, sales, activity, chat) changes the day at 2:00 AM; attendance changes it at 12:00 noon, so between 2:00 AM and noon the two can show different days.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PayrollLineView, PayrollMonthDetailView } from '@aceva/contracts';
 import type { AuditService } from '../access/audit.service';
 import { Clock } from '../common/clock';
-import { groupedAmount, methodLabel, monthLabel, PayrollDocumentsService } from './payroll-documents.service';
+import { attendanceHoursText, groupedAmount, hoursLabel, methodLabel, monthLabel, PayrollDocumentsService } from './payroll-documents.service';
 import type { PayrollMonthsService } from './payroll-months.service';
 
 const clock = { now: () => new Date('2026-12-05T10:00:00.000Z') } as Clock;
@@ -21,6 +21,9 @@ const line = (over: Partial<PayrollLineView> = {}): PayrollLineView => ({
   deductions: '24500.00',
   net: '95500.00',
   note: null,
+  regularMinutes: 9150,
+  additionalMinutes: 240,
+  autoCheckouts: 2,
   payment: null,
   ...over,
 });
@@ -48,6 +51,34 @@ describe('the small formatters', () => {
     expect(groupedAmount('999.50')).toBe('999.50');
     expect(groupedAmount('-1234567.89')).toBe('-1,234,567.89');
     expect(methodLabel('bank_transfer')).toBe('Bank transfer');
+  });
+});
+
+describe('attendance hours (information only)', () => {
+  it('writes minutes as hours and minutes, and says Not recorded for lines made before attendance sessions', () => {
+    expect(hoursLabel(9150)).toBe('152h 30m');
+    expect(hoursLabel(0)).toBe('0h 00m');
+    expect(hoursLabel(null)).toBe('Not recorded');
+    expect(attendanceHoursText(line())).toBe('Regular 152h 30m · Additional 4h 00m · 2 automatic check-outs');
+    expect(attendanceHoursText(line({ autoCheckouts: 1 }))).toContain('1 automatic check-out');
+    expect(attendanceHoursText(line({ autoCheckouts: 0 }))).toBe('Regular 152h 30m · Additional 4h 00m');
+    expect(attendanceHoursText(line({ regularMinutes: null, additionalMinutes: null, autoCheckouts: null }))).toBe('Not recorded');
+  });
+
+  it('puts the hours on the payslip as information, with every amount unchanged', () => {
+    const t = text(service.payslipFile(line(), 'PR-2026-11', '2026-11').body);
+    expect(t).toContain('Hours worked');
+    expect(t).toContain('Regular 152h 30m');
+    expect(t).toContain('For information only: hours are not paid or deducted.');
+    expect(t).toContain('2 automatic check-outs'); // the whole hours text fits on the line
+    expect(t).not.toMatch(/overtime/i);
+    // The same line without hours gives the same amounts on the payslip.
+    const without = text(service.payslipFile(line({ regularMinutes: null, additionalMinutes: null, autoCheckouts: null }), 'PR-2026-11', '2026-11').body);
+    expect(without).toContain('Not recorded');
+    for (const amount of ['120,000.00', '20,000.00', '4,500.00', '95,500.00']) {
+      expect(t).toContain(amount);
+      expect(without).toContain(amount);
+    }
   });
 });
 
@@ -100,6 +131,9 @@ describe('the monthly report', () => {
     expect(csv.startsWith('\uFEFFACEVA Technology (Private) Limited') || csv.startsWith('\uFEFF"ACEVA')).toBe(true);
     expect(csv).toContain('Net salaries payable,95500.00');
     expect(csv.split('\r\n').filter((r) => r.startsWith('ACV-'))).toHaveLength(60);
+    // Attendance hours, information only, as the last three columns (the money columns keep their places).
+    expect(csv).toContain('Reference,Regular hours,Additional hours,Automatic check-outs');
+    expect(csv.split('\r\n').find((r) => r.startsWith('ACV-0001'))).toMatch(/,152\.50,4\.00,2$/); // decimal hours, numbers
     expect(recorded.at(-1)).toMatchObject({ action: 'payroll.report.exported' });
   });
 

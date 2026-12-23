@@ -15,7 +15,9 @@
 -- failing copy of this file and checks that it leaves nothing behind.
 --
 -- Short locks on busy tables: `lock_timeout` makes a statement that waits more than 5 seconds for a table lock fail (the
--- whole file then rolls back and can simply be run again) instead of queueing every request behind it. The web sessions
+-- whole file then rolls back) instead of queueing every request behind it. Prisma remembers the failed run and refuses to
+-- continue (P3009) until `prisma migrate resolve --rolled-back 20261225090000_m7_attendance_sessions`; then run the
+-- deploy again (docs/PLAN-ATTENDANCE-SESSIONS.md section 15). The web sessions
 -- table is read on every request, so its two changes (on_the_clock and the 12-hour rule) are made LAST, just before
 -- COMMIT: its exclusive lock is then held only for the last moments of the transaction, not during the backfill.
 --
@@ -238,6 +240,8 @@ ALTER TABLE "attendance_records" ENABLE TRIGGER "attendance_records_protect";
 -- (legacy) are not checked, so old overlapping corrected days cannot stop it; every later insert and every change of an
 -- effective range or state is checked against all active rows of the person. A per-person transaction lock makes two
 -- writers for one person wait for each other, so both cannot pass the check at the same time. No extension is needed (U3).
+-- A range that only gets shorter is always accepted: it cannot create an overlap, and an open backfilled day that already
+-- overlaps an old corrected day must still be closable (the check-out and the idle close).
 CREATE FUNCTION "attendance_sessions_no_overlap"() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   new_from timestamptz;
@@ -257,6 +261,11 @@ BEGIN
     RETURN NEW; -- the range did not change, so no new overlap is possible
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext(NEW.employee_id::text));
+  IF TG_OP = 'UPDATE' AND OLD.state = NEW.state
+     AND new_from >= COALESCE(OLD.corrected_check_in_at, OLD.check_in_at)
+     AND new_to <= COALESCE(OLD.corrected_check_out_at, OLD.check_out_at, 'infinity'::timestamptz) THEN
+    RETURN NEW; -- the range only got shorter
+  END IF;
   IF EXISTS (
     SELECT 1 FROM attendance_sessions o
     WHERE o.employee_id = NEW.employee_id

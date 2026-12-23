@@ -86,13 +86,6 @@ test.skip('M8 -> M9: the run screen and the ledger screen show the same balanced
   const debit = entry.lines.reduce((a: number, l: { debit: string }) => a + Math.round(Number(l.debit) * 100), 0);
   const credit = entry.lines.reduce((a: number, l: { credit: string }) => a + Math.round(Number(l.credit) * 100), 0);
   expect(debit).toBe(credit);
-  // Attendance hours reach payroll for information only (docs/PLAN-ATTENDANCE-SESSIONS.md AC7): a run calculated now carries them
-  // on every line (whole minutes, never money).
-  const lines = await (await fin.get(`/payroll/runs/${RUN}/lines`)).json();
-  expect(lines.lines.length).toBeGreaterThan(0);
-  for (const line of lines.lines) {
-    for (const key of ['regularMinutes', 'additionalMinutes', 'autoCheckouts']) expect(typeof line[key], `${line.empId} ${key}`).toBe('number');
-  }
 
   const { page, context } = await openAs(browser, FINANCE, '/');
   await screenLoadsFromServer(page, `/payroll/runs/${RUN}`, new RegExp(`/api/v1/payroll/runs/${RUN}/lines$`));

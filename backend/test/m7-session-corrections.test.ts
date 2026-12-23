@@ -1,10 +1,14 @@
+import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AttendanceMonthResponse, CorrectionView } from '@aceva/contracts';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { AttendancePayrollPort } from '../src/attendance/attendance-payroll.port';
+import { AttendanceSessionsService } from '../src/attendance/attendance-sessions.service';
 import { pkInstant } from '../src/common/pakistan-time';
+import { utcPoolConfig } from '../src/prisma/connection';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, type TestApp } from './helpers/app';
+import { testDatabaseUrl } from './helpers/env';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
 import { API, m7Personas, pkAt } from './m7-support';
@@ -292,6 +296,45 @@ describe('AC6.2 overlap is checked again at approval', () => {
     expectCode(decided, [400, 409], 'overlaps_session');
     expect((await prisma.attendanceCorrection.findUniqueOrThrow({ where: { id: res.body.id } })).status).toBe('pending');
     expect(await sessionsOf(DEV3, D)).toHaveLength(3); // the two from before + the direct one, nothing from the request
+  });
+});
+
+describe('two writers of one day, and a corrected open session (review of 2b0095c)', () => {
+  it('a header rewrite waits for another change of the same day and counts it', async () => {
+    const [session] = await sessionsOf(SQA1, D);
+    const before = (await recordOf(SQA1, D))!;
+    expect(before.workedMinutes).toBe(60);
+    const other = new Client(utcPoolConfig(testDatabaseUrl()));
+    await other.connect();
+    try {
+      // Another transaction makes the session an hour longer and writes its totals, but has not committed yet.
+      await other.query('BEGIN');
+      await other.query('UPDATE attendance_sessions SET corrected_check_out_at = $1 WHERE id = $2', [new Date(effOut(session)!.getTime() + 3600_000), session.id]);
+      await other.query('UPDATE attendance_records SET worked_minutes = 120, regular_minutes = 120 WHERE id = $1', [before.id]);
+      const rewrite = t.app.get(PrismaService).$transaction((tx) => t.app.get(AttendanceSessionsService).rewriteHeader(tx, before.id, null), { timeout: 30_000 });
+      await expect
+        .poll(async () => (await prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0].n, { timeout: 15_000 })
+        .toBeGreaterThan(0);
+      await other.query('COMMIT');
+      await rewrite;
+    } finally {
+      await other.end();
+    }
+    expect((await recordOf(SQA1, D))!.workedMinutes).toBe(120);
+    await expectHeaderMatchesSessions(SQA1, D);
+  });
+
+  it('an open session whose check-in was corrected to an earlier time closes at its original check-in at the earliest', async () => {
+    const day = '2027-06-08';
+    await checkIn(SQA1);
+    const [live] = await sessionsOf(SQA1, day);
+    const session = await prisma.attendanceSession.update({ where: { id: live.id }, data: { correctedCheckInAt: new Date(live.checkInAt!.getTime() - 30 * 60_000) } });
+    // The last activity is a moment before the stored check-in (the request of the check-in itself).
+    const at = new Date(live.checkInAt!.getTime() - 5);
+    const result = await t.app.get(PrismaService).$transaction((tx) => t.app.get(AttendanceSessionsService).close(tx, { session, at, reason: 'idle', actorId: null, lastActivityAt: at, autoClosedAt: t.clock.now() }));
+    expect(result).toMatchObject({ closed: true, at: live.checkInAt });
+    expect((await recordOf(SQA1, day))!).toMatchObject({ openSession: false, workedMinutes: 30 });
+    await expectHeaderMatchesSessions(SQA1, day);
   });
 });
 

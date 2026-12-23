@@ -175,6 +175,18 @@ describe('Part 1: the database rules of attendance_sessions (AC1.6), with the ap
     await insertSession({ employeeId: A, recordId: rec, day, in: pk(day, '17:30'), state: 'legacy_unclosed' });
   });
 
+  it('an open backfilled day that already overlaps an old corrected day can be closed, but not stretched', async () => {
+    // Days before every other test's: an open session runs to infinity and must not meet their rows once it is closed.
+    // As the backfill leaves it: the old day's corrected check-out (8:30 PM the next day) lies after the next day's check-in.
+    const old = await insertRecord({ employeeId: A, day: '2030-01-02', in: pk('2030-01-02', '15:00') });
+    await insertSession({ employeeId: A, recordId: old, day: '2030-01-02', in: pk('2030-01-02', '15:00'), correctedOut: pk('2030-01-03', '20:30'), origin: 'backfill', legacy: true });
+    const rec = await insertRecord({ employeeId: A, day: '2030-01-03', in: pk('2030-01-03', '19:00') });
+    const open = await insertSession({ employeeId: A, recordId: rec, day: '2030-01-03', in: pk('2030-01-03', '19:00'), origin: 'backfill', legacy: true });
+    await expect(q('UPDATE attendance_sessions SET corrected_check_in_at = $1 WHERE id = $2', [pk('2030-01-03', '18:30'), open])).rejects.toThrow(/overlaps_session/);
+    await q('UPDATE attendance_sessions SET check_out_at = $1 WHERE id = $2', [pk('2030-01-03', '22:00'), open]); // the check-out
+    await expect(q('UPDATE attendance_sessions SET corrected_check_out_at = $1 WHERE id = $2', [pk('2030-01-03', '23:00'), open])).rejects.toThrow(/overlaps_session/);
+  });
+
   it('keeps the originals, the person, the work day and the day record; never deletes a session', async () => {
     const day = '2030-01-10';
     const rec = await insertRecord({ employeeId: A, day, in: pk(day, '15:00') });

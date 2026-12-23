@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ActivityRecorder } from '../src/activity/activity-recorder.service';
+import { pkInstant } from '../src/common/pakistan-time';
 import { OutboxDispatcher } from '../src/events/outbox-dispatcher.service';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createTestApp, type SignedIn, type TestApp } from './helpers/app';
@@ -16,6 +17,14 @@ import { resetTestDatabase } from './helpers/reset-db';
 const SALES1 = 'ACV-0009';
 const SALES2 = 'ACV-0012';
 const MINUTE = 60_000;
+/**
+ * Every test starts at noon in Pakistan on a fixed Tuesday (7 Sep 2027), whatever the real time is. The clock is "real time plus an offset", and a
+ * person who is not checked in is signed out at 2:00 AM Pakistan time: a test that runs between 00:00 and 02:00 and moves its clock 20 to 31 minutes
+ * across 02:00 would otherwise get a 401, or 'max_duration' instead of 'idle_timeout'. All the tests together move the clock less than 4 hours.
+ * The date is in the future on purpose: a server running on the same database (a dev server's session sweeper reads real time) ends sessions
+ * that look idle for 30 minutes, which a session dated in the past does.
+ */
+const NOON = pkInstant('2027-09-07', 12 * 60);
 
 let t: TestApp;
 let prisma: PrismaClient;
@@ -47,6 +56,7 @@ beforeAll(async () => {
   dispatcher = t.app.get(OutboxDispatcher);
   await settle();
 });
+beforeEach(() => t.clock.set(NOON)); // BEFORE the test signs in, so every session starts at this moment
 afterEach(() => t.clock.reset());
 afterAll(async () => {
   t.clock.reset();

@@ -38,7 +38,7 @@ Month status: *Not opened*, *Open*, *Locked*, *Paid*. The home page card shows o
 ## What it does not do
 
 - It posts nothing to the ledger. Finance records the salary entry by hand in the ledger, as every other entry. The month close item "Payroll posted or locked" is done when a payroll month is locked or a salary entry is posted.
-- It does not read attendance, so unpaid leave or lateness never changes a salary by itself. Finance enters any deduction under "other deductions".
+- Attendance never changes a salary: unpaid leave or lateness does not change pay by itself, and Finance enters any deduction under "other deductions". Each line only shows the month's attendance hours (regular, additional and automatic check-outs) for information, copied when the month is opened, refreshed or locked (docs/ATTENDANCE-SESSIONS.md section 9). Those hours are never paid or deducted.
 - It does not hold allowances. The People form may still store them; payroll ignores them.
 - Sales commission lines are not paid through payroll.
 

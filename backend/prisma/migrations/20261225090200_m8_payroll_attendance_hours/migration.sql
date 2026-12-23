@@ -1,8 +1,9 @@
 -- Attendance sessions (docs/PLAN-ATTENDANCE-SESSIONS.md 7.11): the month's regular and additional minutes and automatic
--- check-outs, copied onto a payroll line when the run is calculated. Information only: no money is computed from them.
--- Nullable: lines calculated before this change (and every approved line) stay empty and show "not recorded".
--- Additive only. Adding columns and a CHECK does not fire the payroll_lines_protect row trigger (approved runs never
--- change): the existing rows get NULL, which the CHECK accepts, and only lines of draft or calculated runs are written later.
+-- check-outs, copied onto a payroll line when the fixed salary payroll month is opened, refreshed or locked (the figures as at
+-- the lock). Information only: no money is computed from them.
+-- Nullable: lines made before this change (and every locked line) stay empty and show "not recorded".
+-- Additive only. Adding columns and a CHECK does not fire the payroll_lines row trigger (locked months never change): the
+-- existing rows get NULL, which the CHECK accepts, and only lines of open (draft or calculated) months are written later.
 
 -- AlterTable
 ALTER TABLE "payroll_lines" ADD COLUMN     "additional_minutes" INTEGER,

@@ -315,8 +315,8 @@ describe('GET /dashboard/home: every role gets its own layout, in order', () => 
 describe('what the widgets show (the viewer is the actor, so each module\'s own scope applies)', () => {
   it('developer: own check-in, own tasks (with the late one), own leave balance (with the pending days)', async () => {
     const home = await homeOf(DEV1);
-    // 7:00 AM: before the 9:00 AM start, so check-in is not open yet.
-    expect(dataOf(home, 'check_in')).toMatchObject({ date: '2027-05-03', workingDay: true, checkIn: null, canCheckIn: false });
+    // 7:00 AM Monday is before the work day starts (9:00 on this database's 9 AM to 6 PM schedule, noon on the 7 PM one): it is still Sunday's work day, 2 May, a day off. Check-in has no window any more, so it is open.
+    expect(dataOf(home, 'check_in')).toMatchObject({ date: '2027-05-02', workingDay: false, checkIn: null, canCheckIn: true });
     const tasks = dataOf(home, 'my_tasks');
     expect(tasks).toMatchObject({ open: 1, overdue: 1 });
     expect(tasks.items.map((i: { id: string }) => i.id)).toEqual([made.overdueTask]);

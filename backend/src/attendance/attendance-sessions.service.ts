@@ -121,7 +121,8 @@ export class AttendanceSessionsService {
   }
 
   /**
-   * Closes an open session at `at` (never before its check-in). One guarded update (`where check_out_at is null`), so of two
+   * Closes an open session at `at` (never before its check-in, neither the corrected nor the original one: the database refuses a
+   * check-out before the original). One guarded update (`where check_out_at is null`), so of two
    * closes at the same moment (a check-out and the idle sweeper, two sweeps) exactly one wins: false means someone else closed it.
    * The day's original check-out is filled once, when its first session (the one holding the original check-in) closes.
    */
@@ -129,8 +130,8 @@ export class AttendanceSessionsService {
     tx: Tx,
     input: { session: AttendanceSession; at: Date; ip?: string | null; reason: 'manual' | 'idle'; actorId: string | null; lastActivityAt?: Date | null; autoClosedAt?: Date | null },
   ): Promise<{ closed: boolean; at: Date; record: AttendanceRecord | null }> {
-    const from = effectiveIn(input.session);
-    const at = from && input.at < from ? from : input.at;
+    const ins = [effectiveIn(input.session), input.session.checkInAt].filter((x): x is Date => x !== null);
+    const at = new Date(Math.max(input.at.getTime(), ...ins.map((x) => x.getTime())));
     const updated = await tx.attendanceSession.updateMany({
       where: { id: input.session.id, ...OPEN_SESSION_WHERE },
       data: {
@@ -156,8 +157,11 @@ export class AttendanceSessionsService {
    * Rewrites the day header from the day's sessions (headerFrom). Lateness is recomputed from the first effective check-in, but
    * only when that check-in changed (a correction adding an earlier session, the day's first session), so a stored day keeps its
    * lateness otherwise. The threshold is the one fixed for the day (null: 420).
+   * The day row is locked before the sessions are read, so of two writers of one day (an approval and a check-out) the second
+   * reads what the first committed. NO KEY UPDATE, as the update below takes: a session insert's foreign key never waits for it.
    */
   async rewriteHeader(tx: Tx, recordId: string, actorId: string | null): Promise<AttendanceRecord> {
+    await tx.$executeRaw`SELECT 1 FROM attendance_records WHERE id = ${recordId}::uuid FOR NO KEY UPDATE`;
     const record = await tx.attendanceRecord.findUniqueOrThrow({ where: { id: recordId } });
     const sessions = await tx.attendanceSession.findMany({ where: { recordId } });
     const header: DayHeader = headerFrom(sessions, record.regularThresholdMinutes);

@@ -19,7 +19,7 @@ This guide replaces some rules of `docs/OVERNIGHT-WORKING-HOURS.md` (the check-i
 | Work day changes at noon | A session that starts between **12:00 PM on day D and 11:59 AM on day D+1** belongs to **work day D**. So 3 PM, 9 PM and 2:10 AM are all the same evening. |
 | A session stays on its day | A session belongs to the work day of its **check-in**, wherever its check-out falls. 11 PM to 3 AM counts 4 hours on the evening's day. |
 | 7 hours regular | The first **7 hours** of a work day are **regular hours**. Everything above is **additional hours**. The same on weekends and holidays. |
-| Additional hours are information | No overtime pay, no rate, no payslip line. Salary, payroll approval, payment and the Ledger are unchanged. |
+| Additional hours are information | No overtime pay and no rate. The payslip shows the hours on one line marked "for information only" (section 9). Salary, payroll approval, payment and the Ledger are unchanged. |
 | Automatic check-out | After **more than 30 minutes without activity** the person is checked out, at the time of their **last activity**. |
 | Logout is not check-out | Pressing Log out does **not** check the person out. |
 | No 2:00 AM sign-out while checked in | A person with an open session is not signed out at 2:00 AM. The 12-hour and idle limits still apply. |
@@ -206,23 +206,33 @@ A correction now fixes **one session**, or **adds a missing session**.
 
 ## 8. Locking a month
 
-When payroll locks a month (`AttendancePayrollPort.lockMonth`, at payroll approval), every session of that month that is
+When the attendance month is locked (`AttendancePayrollPort.lockMonth`), every session of that month that is
 **still open** is first set to `state = legacy_unclosed`, in the same transaction and before the lock row is written. Its day
 header is rewritten (the session counts 0 minutes and is not "open"), and each one gets an audit row
 `attendance.session_unclosed_at_lock`. So an open session can never stay frozen in a locked month and block the person's next
-check-in. Like any other locked-month mistake, it is fixed through a payroll adjustment.
+check-in.
+
+Since the fixed salary payroll (merged from main in December 2026), locking a **payroll** month no longer calls `lockMonth`:
+payroll does not read attendance for money any more, so attendance months stay open and corrections to past months stay
+possible. The lock and its open-session rule are kept and tested (`backend/test/m8-attendance-hours.test.ts`) for whenever
+attendance months are locked again.
 
 ## 9. Payroll (information only)
 
 * The month summary that payroll reads (`AttendanceMonthSummary`) adds `regularMinutes`, `additionalMinutes` and
   `autoCheckouts`: sums of the stored day totals over the month's work days on which the person was employed, weekends and
   holidays included. A running session counts 0.
-* Calculating a run copies them onto three new **nullable** columns of `payroll_lines`: `regular_minutes`,
-  `additional_minutes`, `auto_checkouts`. Lines calculated before this change, and approved lines, stay empty and show
-  "not recorded" (never 0).
-* The payroll run screen shows the two hour columns. The **payslip is unchanged**.
-* **No money changes.** `payroll-calc.ts`, approval, payment, adjustments and the salary Ledger entry are not touched. There is
-  no overtime setting, rate, payroll item or journal line.
+* The fixed salary payroll (`payroll-months.service.ts`) copies them onto three **nullable** columns of `payroll_lines`
+  (`regular_minutes`, `additional_minutes`, `auto_checkouts`) when Finance **opens** or **refreshes** a month, and once more
+  when it **locks** the month (written just before the lock, because the database freezes a locked month's lines). After the
+  lock they are the figures **as at the lock**: a session still running then counts 0, and an attendance correction approved
+  later does not change the payroll line (attendance months stay open). Lines made before this change show "Not recorded"
+  (never 0).
+* The payroll **Month** tab has an "Hours worked" column (regular hours, then additional hours and automatic check-outs when
+  there are some). The **PDF payslip** shows one "Hours worked ... (information only)" line under the net salary, and the
+  monthly CSV report ends with three columns: Regular hours, Additional hours, Automatic check-outs. None of them is an amount.
+* **No money changes.** `payroll-calc.ts`, the line amounts, payments and totals are not touched, and the fixed salary
+  payroll posts nothing to the Ledger. There is no overtime setting, rate or pay line.
 
 ## 10. Schedules
 
@@ -372,7 +382,8 @@ Schedule 7 PM to 2 AM, grace 15, Monday to Friday.
 4. Sign in again and check in at 2:45 AM: the session is on the same (previous evening's) day.
 5. A 9-hour day shows 7 regular and 2 additional hours.
 6. Ask for a correction of one of the sessions, then add a missing session. Approve both as the routed approver.
-7. Calculate the payroll run: the run screen shows both hour columns; net pay is unchanged.
+7. Open (or refresh) the payroll month: the Month tab shows the hours; net pay is unchanged. Lock it and download a payslip:
+   it shows the hours as information.
 
 Tests: `backend/test/m7-sessions.test.ts`, `m7-sessions-db.test.ts`, `m7-hours.test.ts`, `m7-idle.test.ts`,
 `m7-session-corrections.test.ts`, `m2-night-signout.test.ts`, `m8-attendance-hours.test.ts`;

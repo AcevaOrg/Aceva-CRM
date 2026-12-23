@@ -164,6 +164,10 @@ describe('AC4.1 / AC4.5 / AC4.14 the sweeper closes a session at the last activi
     pkAt(t, '2027-05-03', '13:30');
     const body = await checkInWith(web);
     expect(body).toMatchObject({ date: '2027-05-03', openSession: true });
+    // One request in between: 13:30 to 14:00 is exactly the 30-minute web-session limit, and the few milliseconds each request
+    // takes decided at random whether the session was still alive at 14:00 (a flaky test, not an app fault).
+    pkAt(t, '2027-05-03', '13:45');
+    await activity(web);
     pkAt(t, '2027-05-03', '14:00');
     lastActivity = await activity(web);
   });
@@ -262,6 +266,8 @@ describe('AC4.2 the limit is MORE than 30 minutes', () => {
     pkAt(t, '2027-05-03', '15:00');
     const web = await t.signIn(DEV2);
     await checkInWith(web);
+    pkAt(t, '2027-05-03', '15:15'); // a request in between, so 15:00 to 15:30 is not exactly the 30-minute web-session limit
+    await activity(web);
     pkAt(t, '2027-05-03', '15:30');
     const last = await activity(web);
     t.clock.set(new Date(last.getTime() + 30 * 60_000 - 1000)); // the limit itself (the sweep takes a few milliseconds)

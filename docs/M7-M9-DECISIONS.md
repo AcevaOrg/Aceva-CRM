@@ -262,7 +262,7 @@ wins.
 | Q2 | Activity means the existing Aceva-tab signals only (requests that count and the "still here" heartbeat with real mouse or keyboard use). The browser companion and the Windows helper are not used. |
 | Q3 | **Weekends and holidays follow the same rule.** The first 7 hours of every work day are regular, the rest additional, whatever the day type. The day type is shown beside the hours. |
 | Q4 | The 7-hour threshold is a setting on the work schedule (`regularMinutesPerDay`, default 420). It is fixed for a day at its first check-in, so a change never moves past days. |
-| Q5 | **No payslip item.** Additional hours are information only: no overtime pay, rate, multiplier, payroll item or journal line. Payroll lines carry the hours for information. |
+| Q5 | **No paid payslip item.** Additional hours are information only: no overtime pay, rate, multiplier, payroll item or journal line. Payroll lines carry the hours for information, and since 2026-12-22 (owner's choice, fixed salary payroll) the payslip shows them on one line marked "for information only" that never changes an amount. |
 | Q6 | **A manual logout does not check the person out.** The automatic check-out closes the session later if they do not come back. |
 | Q7 | Pakistan time is the company timezone. No setting. |
 | Q9 | Finance screens keep the 10-minute sign-out. Attendance closes only after more than 30 minutes without activity. |
