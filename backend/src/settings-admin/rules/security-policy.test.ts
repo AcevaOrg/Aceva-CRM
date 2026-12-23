@@ -8,6 +8,7 @@ import {
   MAX_FAILED_PASSWORDS,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
+  NIGHTLY_SIGN_OUT_TEXT,
   PASSWORD_HISTORY_DEPTH,
   RESET_LINK_MINUTES,
   TWO_FACTOR_DUTIES,
@@ -112,6 +113,14 @@ describe('the plain-English lines', () => {
     for (const needle of ['at least 10', 'at most 128', 'last 3 passwords', 'locks after 5 wrong passwords', 'after 30 minutes', '10 minutes on finance screens', 'after 12 hours', 'works for 15 minutes', 'Finance duty', 'remember me']) {
       expect(lines, needle).toContain(needle);
     }
+  });
+
+  it('say that a person is signed out at 2:00 AM unless checked in, and after 12 hours at most (attendance plan D2)', () => {
+    const lines = securityPolicyLines().join('\n');
+    expect(NIGHTLY_SIGN_OUT_TEXT).toBe('2:00 AM');
+    expect(lines).toContain('12 hours at most');
+    expect(lines).toContain('at 2:00 AM unless they are checked in');
+    expect(lines).not.toMatch(/everyone is signed out at 2:00 AM/i);
   });
 
   it('follow a view that is passed in', () => {

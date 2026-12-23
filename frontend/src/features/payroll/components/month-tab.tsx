@@ -19,7 +19,7 @@ import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { payrollApi } from "../api";
 import { useLockMonth, useOpenMonth, usePayrollMonth, usePayrollMonths, useRefreshMonth, useReopenMonth, useUnpayLine } from "../hooks";
-import { EARLIEST_MONTH, isZero, MONTH_STATUS, monthActions, monthChoices, payMethodLabel, peopleLabel, shiftMonth } from "../logic";
+import { EARLIEST_MONTH, isZero, lineHours, MONTH_STATUS, monthActions, monthChoices, payMethodLabel, peopleLabel, shiftMonth } from "../logic";
 import type { PayrollLineView, PayrollMonthDetailView, PayrollMonthStatus } from "../types";
 import { EditLineDialog, LockDialog, PayDialog, RemoveLineDialog, type PayTarget } from "./line-dialogs";
 import { KpiCard, messageOf, MonthStatusBadge, PersonCell, useDownload } from "./payroll-bits";
@@ -234,6 +234,22 @@ function MonthBody({ detail, month, bar, onOpenSalaries }: { detail: PayrollMont
     { key: "tax", header: "Income tax", align: "right", sortValue: (l) => Number(l.tax), cell: (l) => <Deduction value={l.tax} /> },
     { key: "other", header: "Other deductions", align: "right", sortValue: (l) => Number(l.other), cell: (l) => <Deduction value={l.other} /> },
     { key: "net", header: "Net salary", align: "right", sortValue: (l) => Number(l.net), cell: (l) => <Money value={Number(l.net)} exact className="font-semibold text-primary" /> },
+    {
+      // Attendance hours of the month: information only, nothing is paid or deducted for them.
+      key: "hours",
+      header: "Hours worked",
+      hideOnMobile: true,
+      sortValue: (l) => lineHours(l).sortValue,
+      cell: (l) => {
+        const h = lineHours(l);
+        return (
+          <span className="grid min-w-0 leading-tight" title="Attendance hours of the month, for information only. Refresh the month to bring them up to date. A locked month keeps the hours as they were when it was locked.">
+            <span className={cn("whitespace-nowrap text-[13px]", h.sortValue < 0 && "text-muted-foreground")}>{h.main}</span>
+            {h.detail && <span className="whitespace-nowrap text-[11.5px] text-muted-foreground">{h.detail}</span>}
+          </span>
+        );
+      },
+    },
     {
       key: "payment",
       header: "Payment",

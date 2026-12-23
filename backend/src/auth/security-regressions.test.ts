@@ -163,7 +163,7 @@ describe('session revocation with a stale Redis entry', () => {
     const prisma = { session: { findFirst: vi.fn(async () => live ? { id: session.id } : null) } };
     const store = { get: async () => ({ ...session }), delete: vi.fn(), set: vi.fn() };
     const service = new SessionService(prisma as never, store as never, { sha256: () => 'token-hash' } as never,
-      { now: () => now } as never, {} as never, {} as never, {} as never);
+      { now: () => now } as never, {} as never, {} as never, {} as never, { attendance: null } as never, {} as never);
     return { service, store, prisma };
   }
 

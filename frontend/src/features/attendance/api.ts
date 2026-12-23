@@ -6,7 +6,7 @@ import { endOfMonth, startOfMonth } from "date-fns";
 import { ApiError, mock, notFound } from "@/lib/api/mock";
 import { isLive } from "@/lib/api/http";
 import { descendantsOf, isInScope } from "@/lib/auth/scope";
-import { useSession } from "@/lib/auth/session";
+import { mockSessionsOf, useSession } from "@/lib/auth/session";
 import { getViewer } from "@/lib/auth/viewer";
 import { employeesTable } from "@/lib/directory";
 import { isoDay, isWorkingDay } from "@/lib/dates";
@@ -19,7 +19,9 @@ import {
 import { tasksTable } from "@/features/tasks/api";
 import { isOpen } from "@/features/tasks/logic";
 import { liveAttendanceApi } from "./live-api";
-import { averageClock, buildLeaveChain, correctionApprover, DEFAULT_SCHEDULE, isPendingLeave, lateMinutes, leaveDays, minutesBetween } from "./logic";
+import {
+  averageClock, buildLeaveChain, correctionApprover, dayHoursOf, DEFAULT_SCHEDULE, hoursTotals, isPendingLeave, lateMinutes, leaveDays, minutesBetween, sessionViewsOf,
+} from "./logic";
 import type {
   AttendanceCorrection, AttendanceDay, LeaveBalanceView, LeaveCalendarEntry, LeaveRequest, LeaveType, NewCorrectionInput,
   NewLeaveInput, TeamMonthRow, TeamTodayRow,
@@ -44,7 +46,7 @@ function hm(day: Date, clock: string) {
   return d;
 }
 
-/** Today's record: the viewer's comes from the session; others from the seed plan. */
+/** Today's record: the viewer's comes from the session; others from the seed plan. Hours count the closed sessions only. */
 function todayRecord(empId: string): AttendanceDay {
   const now = new Date();
   const date = isoDay(now);
@@ -52,10 +54,24 @@ function todayRecord(empId: string): AttendanceDay {
   if (empId === session.empId) {
     const c = session.checks[empId];
     if (c && c.date === date && c.in) {
+      // Lateness comes from the day's first check-in only.
       const lm = lateMinutes(c.in);
-      return { empId, date, checkIn: c.in, checkOut: c.out, status: lm > 0 ? "late" : "on_time", lateMinutes: lm || undefined, firstLogin: session.signedInAt ?? undefined };
+      const sessions = sessionViewsOf(mockSessionsOf(c), `today-${empId}`);
+      const open = sessions.some((s) => s.open);
+      return {
+        empId,
+        date,
+        checkIn: c.in,
+        checkOut: open ? undefined : c.out,
+        status: lm > 0 ? "late" : "on_time",
+        lateMinutes: lm || undefined,
+        firstLogin: session.signedInAt ?? undefined,
+        sessions,
+        hours: dayHoursOf(sessions),
+        autoCheckouts: 0,
+      };
     }
-    return { empId, date, status: "future", firstLogin: session.signedInAt ?? undefined };
+    return { empId, date, status: "future", firstLogin: session.signedInAt ?? undefined, sessions: [] };
   }
   const plan = TODAY_PLAN[empId];
   if (plan?.inAt) {
@@ -63,10 +79,21 @@ function todayRecord(empId: string): AttendanceDay {
     if (inAt <= now) {
       const lm = lateMinutes(inAt);
       const login = new Date(inAt.getTime() + (plan.loginGap ?? 2) * 60_000);
-      return { empId, date, checkIn: inAt.toISOString(), status: lm > 0 ? "late" : "on_time", lateMinutes: lm || undefined, firstLogin: login <= now ? login.toISOString() : undefined };
+      const sessions = sessionViewsOf([{ in: inAt.toISOString() }], `today-${empId}`);
+      return {
+        empId,
+        date,
+        checkIn: inAt.toISOString(),
+        status: lm > 0 ? "late" : "on_time",
+        lateMinutes: lm || undefined,
+        firstLogin: login <= now ? login.toISOString() : undefined,
+        sessions,
+        hours: dayHoursOf(sessions),
+        autoCheckouts: 0,
+      };
     }
   }
-  return { empId, date, status: "future" };
+  return { empId, date, status: "future", sessions: [] };
 }
 
 /** One day for one person, combining weekends, holidays, approved leave and check-ins. */
@@ -74,23 +101,26 @@ function dayFor(empId: string, date: Date): AttendanceDay {
   const iso = isoDay(date);
   const today = isoDay(new Date());
   const emp = employeesTable().find((e) => e.empId === empId);
-  if (iso > today || (emp && iso < isoDay(emp.joiningDate))) return { empId, date: iso, status: "future" };
+  if (iso > today || (emp && iso < isoDay(emp.joiningDate))) return { empId, date: iso, status: "future", sessions: [] };
   const leave = approvedLeaveOn(empId, iso);
   const holiday = holidayName(iso);
   const weekend = date.getDay() === 0 || date.getDay() === 6;
   if (iso === today) {
     const rec = todayRecord(empId);
-    if (rec.checkIn) return { ...rec, note: holiday };
-    if (leave && !weekend && !holiday) return { empId, date: iso, status: "leave", note: leaveTypesTable().find((t) => t.id === leave.leaveTypeId)?.name };
+    // Check-in works on any day; on a weekend or holiday the day keeps its type (the hours are shown beside it), never late.
+    if (rec.checkIn && (holiday || weekend)) return { ...rec, status: holiday ? "holiday" : "weekend", lateMinutes: undefined, note: holiday };
+    if (rec.checkIn) return rec;
+    if (leave && !weekend && !holiday) return { empId, date: iso, status: "leave", sessions: [], note: leaveTypesTable().find((t) => t.id === leave.leaveTypeId)?.name };
     if (holiday) return { ...rec, status: "holiday", note: holiday };
     if (weekend) return { ...rec, status: "weekend" };
     return rec;
   }
-  if (holiday) return { empId, date: iso, status: "holiday", note: holiday };
-  if (weekend) return { empId, date: iso, status: "weekend" };
-  if (leave) return { empId, date: iso, status: "leave", note: leaveTypesTable().find((t) => t.id === leave.leaveTypeId)?.name };
+  // Days with no session carry an empty list, like the server (so the day sheet offers "add a session").
+  if (holiday) return { empId, date: iso, status: "holiday", note: holiday, sessions: [] };
+  if (weekend) return { empId, date: iso, status: "weekend", sessions: [] };
+  if (leave) return { empId, date: iso, status: "leave", sessions: [], note: leaveTypesTable().find((t) => t.id === leave.leaveTypeId)?.name };
   const rec = attendanceTable().find((d) => d.empId === empId && d.date === iso);
-  return rec ?? { empId, date: iso, status: "absent" };
+  return rec ?? { empId, date: iso, status: "absent", sessions: [] };
 }
 
 function monthDays(month: string) {
@@ -166,12 +196,38 @@ export function applyCorrectionDecision(c: AttendanceCorrection, approve: boolea
   const list = attendanceTable();
   let rec = list.find((d) => d.empId === c.empId && d.date === c.date);
   if (!rec) {
-    rec = { empId: c.empId, date: c.date, status: "absent" };
+    rec = { empId: c.empId, date: c.date, status: "absent", sessions: [] };
     list.push(rec);
   }
-  rec.checkIn = c.requested.checkIn ?? rec.checkIn;
-  rec.checkOut = c.requested.checkOut ?? rec.checkOut;
   rec.correctionId = c.id;
+  // Per session (the same rules as the server): fix the named session (its original times are kept), or add the missing one.
+  const sessions = [...(rec.sessions ?? [])];
+  const target = c.sessionId ? sessions.findIndex((s) => s.id === c.sessionId) : sessions.length === 1 ? 0 : -1;
+  if (c.addSession || target < 0) {
+    const [added] = sessionViewsOf([{ in: c.requested.checkIn ?? c.requested.checkOut!, out: c.requested.checkOut, closeReason: "correction", origin: "correction" }], `cor-${c.id}`);
+    // An old one-row request with only a check-in: a past session with no end counts nothing until corrected again.
+    sessions.push(c.requested.checkIn && c.requested.checkOut ? added : { ...added, open: false, unclosed: true });
+  } else {
+    const s = sessions[target];
+    const checkIn = c.requested.checkIn ?? s.checkIn;
+    const checkOut = c.requested.checkOut ?? s.checkOut;
+    sessions[target] = {
+      ...s,
+      checkIn,
+      checkOut,
+      original: s.original ?? { checkIn: s.checkIn, checkOut: s.checkOut },
+      open: false,
+      closeReason: c.requested.checkOut ? "correction" : s.closeReason,
+      minutes: checkIn && checkOut ? Math.floor((Date.parse(checkOut) - Date.parse(checkIn)) / 60_000) : null,
+    };
+  }
+  sessions.sort((a, b) => (a.checkIn ?? "").localeCompare(b.checkIn ?? ""));
+  rec.sessions = sessions;
+  rec.hours = dayHoursOf(sessions);
+  rec.autoCheckouts = sessions.filter((s) => s.closeReason === "idle").length;
+  rec.checkIn = sessions[0]?.checkIn ?? undefined;
+  rec.checkOut = sessions[sessions.length - 1]?.checkOut ?? undefined;
+  // Lateness is recomputed from the first check-in (an added earlier session can make the day on time).
   const lm = rec.checkIn ? lateMinutes(rec.checkIn) : 0;
   rec.lateMinutes = lm || undefined;
   rec.status = !rec.checkIn ? "absent" : lm > 0 ? "late" : "on_time";
@@ -227,13 +283,16 @@ export const mockAttendanceApi = {
         const leave = approvedLeaveOn(empId, today);
         const rec = todayRecord(empId);
         if (rec.checkIn) {
+          // "At work" from the open session; checked out when none is open.
+          const open = rec.sessions?.some((s) => s.open) ?? !rec.checkOut;
           return {
             empId,
-            state: rec.checkOut ? "checked_out" : rec.status === "late" ? "late" : "in",
+            state: !open ? "checked_out" : rec.status === "late" ? "late" : "in",
             checkIn: rec.checkIn,
-            checkOut: rec.checkOut,
+            checkOut: open ? undefined : rec.checkOut,
             firstLogin: rec.firstLogin,
             lateMinutes: rec.lateMinutes,
+            workedMinutes: rec.hours?.workedMinutes ?? 0,
           } satisfies TeamTodayRow;
         }
         if (leave && !off) return { empId, state: "leave", leaveTypeName: leaveTypesTable().find((t) => t.id === leave.leaveTypeId)?.name } satisfies TeamTodayRow;
@@ -250,6 +309,8 @@ export const mockAttendanceApi = {
         const counted = days.filter((d) => !["future", "weekend", "holiday"].includes(d.status));
         const withIn = counted.filter((d) => d.checkIn);
         const gaps = withIn.map((d) => minutesBetween(d.checkIn, d.firstLogin)).filter((g): g is number => g !== null);
+        // Hours count on every day (weekends and holidays included), as the sum of the stored day totals.
+        const totals = hoursTotals(days);
         return {
           empId,
           present: counted.filter((d) => ["on_time", "late", "missed_checkout"].includes(d.status)).length,
@@ -257,6 +318,10 @@ export const mockAttendanceApi = {
           leave: counted.filter((d) => d.status === "leave").length,
           absent: counted.filter((d) => d.status === "absent").length,
           missedCheckout: counted.filter((d) => d.status === "missed_checkout").length,
+          autoCheckouts: totals.autoCheckouts,
+          workedMinutes: totals.workedMinutes,
+          regularMinutes: totals.regularMinutes,
+          additionalMinutes: totals.additionalMinutes,
           workingDays: counted.length,
           avgLoginGapMin: gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null,
           avgCheckIn: averageClock(withIn.map((d) => d.checkIn!)),
@@ -284,12 +349,19 @@ export const mockAttendanceApi = {
       if (correctionsTable().some((c) => c.empId === me && c.date === input.date && c.status === "pending"))
         throw new ApiError("validation", "There is already a pending correction for this day.");
       const rec = attendanceTable().find((d) => d.empId === me && d.date === input.date);
+      const sessions = rec?.sessions ?? [];
+      if (input.addSession && (!input.checkIn || !input.checkOut)) throw new ApiError("validation", "A missing session needs both the check-in and the check-out time.");
+      if (!input.addSession && !input.sessionId && sessions.length > 1) throw new ApiError("validation", "This day has more than one session: choose the one to fix.");
+      const session = input.addSession ? undefined : input.sessionId ? sessions.find((s) => s.id === input.sessionId) : sessions[0];
+      if (input.sessionId && !session) throw new ApiError("validation", "That session was not found on this day.");
       const c: AttendanceCorrection = {
         id: uid("cor"),
         empId: me,
         date: input.date,
-        original: { checkIn: rec?.checkIn, checkOut: rec?.checkOut },
+        original: session ? { checkIn: session.checkIn ?? undefined, checkOut: session.checkOut ?? undefined } : input.addSession ? {} : { checkIn: rec?.checkIn, checkOut: rec?.checkOut },
         requested: { checkIn: input.checkIn, checkOut: input.checkOut },
+        sessionId: session?.id,
+        addSession: input.addSession || undefined,
         reason: input.reason,
         status: "pending",
         at: new Date().toISOString(),

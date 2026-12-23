@@ -35,7 +35,7 @@ export function LiveSecuritySection() {
             ["Old passwords", "The last 3 can't be used again"],
             ["Wrong passwords", "5 wrong tries lock the account until a manager above the person, or HR, unlocks it"],
             ["Signed out when not used", "After 30 min, or 10 min on finance pages"],
-            ["Longest sign-in", "12 h, and everyone is signed out at 2 AM"],
+            ["Longest sign-in", "12 h, and signed out at 2 AM unless checked in"],
             ["“Forgot password” link", "Works once, for 15 min"],
             ["Important changes", "The app asks for your password again. If it is correct, you carry on"],
             ["Two-step login", !twoStep ? "…" : twoStep.available === false ? "Off. Your password is enough" : "On: a code from an authenticator app is also asked"],

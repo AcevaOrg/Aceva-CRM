@@ -6,8 +6,10 @@ export const FINANCE_IDLE_LIMIT_MS = 10 * 60_000; // finance screens
 export const MAX_SESSION_MS = 12 * 3_600_000; // in any case
 
 /**
- * Everyone still signed in is signed out at 2:00 AM Pakistan time, when the company's day changes (working hours 7 PM to
+ * A person who is NOT checked in is signed out at 2:00 AM Pakistan time, when the company's day changes (working hours 7 PM to
  * 2 AM), so a session nobody closed never runs overnight. The web app starts a new day in the chat at the same hour.
+ * A person with an open attendance session (the session is "on the clock") keeps working past 2:00 AM: only the 12-hour
+ * limit and the idle limits end their session (attendance plan D2, section 7.7).
  */
 export const NIGHTLY_SIGN_OUT_HOUR_PK = COMPANY_DAY_CHANGES_AT_HOUR;
 const PK_OFFSET_MS = PAKISTAN_UTC_OFFSET_MS;
@@ -21,9 +23,53 @@ export function nextNightlySignOut(nowMs: number): number {
   return cutoff - PK_OFFSET_MS;
 }
 
-/** When a session started at `createdAtMs` ends at the latest: after 12 hours, or at the next 2:00 AM if that is sooner. */
+/**
+ * The most recent 2:00 AM Pakistan time at or before `nowMs`. A session signed in before it has had its nightly sign-out
+ * moment (nextNightlySignOut(createdAt) <= now exactly when createdAt < this), which is how the sweeper finds them.
+ */
+export function lastNightlySignOutAtOrBefore(nowMs: number): number {
+  return nextNightlySignOut(nowMs) - DAY_MS;
+}
+
+/**
+ * The end stored by sign-ins BEFORE the attendance change: after 12 hours, or at the next 2:00 AM if that is sooner.
+ * Sessions stored that way keep that end (their stored absoluteExpiresAt is the 2:00 AM), whatever the attendance says.
+ */
 export function sessionHardEnd(createdAtMs: number): number {
   return Math.min(createdAtMs + MAX_SESSION_MS, nextNightlySignOut(createdAtMs));
+}
+
+/** The end a NEW sign-in stores (absoluteExpiresAt): exactly 12 hours later. The database refuses anything later. */
+export function newSessionAbsoluteEnd(createdAtMs: number): number {
+  return createdAtMs + MAX_SESSION_MS;
+}
+
+/** The 12-hour limit (or an earlier stored end) has been reached. Never later than 12 hours after sign-in. */
+export function hardLimitReached(input: { nowMs: number; createdAtMs: number; absoluteExpiresAtMs: number }): boolean {
+  return input.nowMs >= Math.min(input.absoluteExpiresAtMs, input.createdAtMs + MAX_SESSION_MS);
+}
+
+/** The 2:00 AM sign-out applies: the first 2:00 AM after sign-in has come, and the person is not checked in. */
+export function nightlySignOutDue(input: { nowMs: number; createdAtMs: number; onTheClock: boolean }): boolean {
+  return !input.onTheClock && input.nowMs >= nextNightlySignOut(input.createdAtMs);
+}
+
+/**
+ * Why a session must end now, or null while it may go on. In this order: the 12-hour limit (or a stored earlier end) or the
+ * 2:00 AM sign-out of a person not checked in ('max_duration', as the 2:00 AM end always was), then more idle time than the
+ * limit ('idle_timeout'). Exactly at the idle limit the session still lives.
+ */
+export function sessionEndReason(input: {
+  nowMs: number;
+  createdAtMs: number;
+  absoluteExpiresAtMs: number;
+  lastActiveAtMs: number;
+  idleLimitMs: number;
+  onTheClock: boolean;
+}): 'max_duration' | 'idle_timeout' | null {
+  if (hardLimitReached(input) || nightlySignOutDue(input)) return 'max_duration';
+  if (input.nowMs - input.lastActiveAtMs > input.idleLimitMs) return 'idle_timeout';
+  return null;
 }
 
 /**

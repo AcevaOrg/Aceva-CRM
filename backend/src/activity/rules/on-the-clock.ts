@@ -3,9 +3,10 @@ import type { ActivityActionName } from '@aceva/contracts';
 /**
  * "On the clock": employee activity is recorded only between check-in and check-out. Pure functions: no Nest, no database.
  *
- *  - The time between check-in and check-out is read from the person's attendance record (the corrected times when a
- *    correction was approved, as everywhere in attendance). A night shift runs past midnight, so a record from the day
- *    before can still cover this morning.
+ *  - The time between check-in and check-out is read from the person's attendance SESSIONS, one span per session (a person
+ *    checks in and out many times a day; the gaps between sessions are off the clock), with the corrected times when a
+ *    correction was approved, as everywhere in attendance. A session belongs to the work day of its check-in (noon to noon),
+ *    so a session from the day before can still cover this morning. An open session runs on until it is closed.
  *  - Before check-in and after check-out nothing is recorded about what the person does: no screens, tabs, programs, "still
  *    here" signals or ordinary actions, and the active and idle time of the day does not count those hours either.
  *  - What stays recorded whatever the time, because it protects the company and the person (see keepsOffTheClock): signing in
@@ -16,8 +17,8 @@ import type { ActivityActionName } from '@aceva/contracts';
 const MINUTE_MS = 60_000;
 
 /**
- * A shift is at most 24 hours (the working-hours rule). A record that was never closed (no check-out, and the automatic
- * close did not run) stops counting after that long, so a forgotten check-out from last week does not switch recording on.
+ * A safety limit: an open span stops counting 24 hours after its check-in, so a session that somehow stayed open (the
+ * 30-minute automatic check-out did not run) never switches recording on for days. Old unclosed days are not read at all.
  */
 export const LONGEST_SHIFT_MS = 24 * 3_600_000;
 
@@ -41,7 +42,7 @@ export interface AttendanceTimes {
   correctedCheckOutAt: Date | null;
 }
 
-/** One attendance record as a span, or null when the person never checked in that day. */
+/** One attendance session (or a day record, which has the same columns) as a span, or null without a check-in. */
 export function spanOf(record: AttendanceTimes): ClockSpan | null {
   const from = record.correctedCheckInAt ?? record.checkInAt;
   if (!from) return null;

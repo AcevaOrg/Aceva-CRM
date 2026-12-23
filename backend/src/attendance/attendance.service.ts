@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { AttendanceMonthResponse, CheckInWindow, TeamMonthResponse, TeamTodayResponse, TeamTodayState, TodayResponse } from '@aceva/contracts';
+import { SessionService } from '../auth/session/session.service';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
@@ -7,20 +8,30 @@ import { PermissionService } from '../access/permission.service';
 import { ScopeService } from '../access/scope.service';
 import { Clock } from '../common/clock';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
-import { addDays, clockLabel, dayOf, daysBetween, dbDate, firstDayOfMonth, lastDayOfMonth, monthOf, pkDate, pkInstant, pkMinuteOfDay, pkMinutesSince } from '../common/pakistan-time';
+import { addDays, dayOf, daysBetween, dbDate, firstDayOfMonth, lastDayOfMonth, monthOf, pkDate, pkMinuteOfDay, pkMinutesSince } from '../common/pakistan-time';
+import type { AttendanceSession } from '../generated/prisma/client';
 import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { averageClock, checkInAllowedFrom, clockOf, isOvernight, lateMinutesFor, shiftNow } from './attendance-rules';
+import { averageClock, checkInAllowedFrom, clockOf, DEFAULT_REGULAR_MINUTES, shiftNow } from './attendance-rules';
 import { AttendanceDaysService, type EmployeeSpan, type LoadedPeriod } from './attendance-days.service';
-import { badRequest, conflict, forbidden, notFound, periodLocked } from './errors';
+import { lockAttendanceMonth } from './attendance-month-lock';
+import { checkInRefusal, effectiveIn, effectiveOut } from './attendance-sessions';
+import { AttendanceSessionsService, sessionView } from './attendance-sessions.service';
+import { badRequest, conflict, forbidden, isOverlapError, notFound, periodLocked, tooManySessions, tooSoonAfterCheckOut } from './errors';
 import { type CalendarSlice, scheduleView, WorkCalendarService } from './work-calendar.service';
 
+/**
+ * The old "close the day at the end of working hours" job. Retired (docs/PLAN-ATTENDANCE-SESSIONS.md 7.6, D2): nothing is closed
+ * because the clock reaches the end of hours any more. Jobs planned before the change still run once and only write an audit row.
+ */
 export const CLOSE_DAY_JOB = 'attendance.close_day';
 /** How far ahead "check-in opens again" is looked for. */
 const NEXT_CHECK_IN_DAYS = 31;
 
 /**
- * Check-in, check-out, the missed check-out job and the attendance views (plan section 11).
+ * Check-in, check-out and the attendance views (plan section 11, docs/PLAN-ATTENDANCE-SESSIONS.md). A person checks in and out
+ * at any time, many times a day: each check-in opens a work session, each check-out closes it. The work day of a session is the
+ * work day of its check-in (WorkCalendarService / CalendarSlice.workDayOf: noon to noon for the 7 PM schedule).
  * The time ALWAYS comes from the server clock; anything the browser sends is ignored.
  */
 @Injectable()
@@ -36,6 +47,8 @@ export class AttendanceService {
     private readonly audit: AuditService,
     private readonly jobs: JobRunner,
     private readonly clock: Clock,
+    private readonly sessions: AttendanceSessionsService,
+    private readonly webSessions: SessionService,
   ) {
     this.jobs.register(CLOSE_DAY_JOB, async (payload) => this.closeDay(String(payload.recordId), String(payload.closeAt)));
   }
@@ -45,11 +58,11 @@ export class AttendanceService {
   }
 
   /**
-   * The work day a moment belongs to, and whether check-in is open. Normally it is today. After midnight, while last night's shift
-   * is still running (7 PM to 2 AM: until 2 AM), it is YESTERDAY: a 1 AM check-in is the check-in of the night that began yesterday.
-   * `slice` must cover yesterday and today.
+   * Where a moment falls against the OFFICIAL hours, for information only (check-in is allowed at any time; the official hours decide
+   * lateness and absence): 'open' inside them, else before, after or a day off. After midnight the tail of last night's overnight
+   * shift counts as inside. `slice` must cover yesterday and today.
    */
-  private shiftAt(now: Date, slice: CalendarSlice): { date: string; window: CheckInWindow } {
+  private officialWindow(now: Date, slice: CalendarSlice): { date: string; window: CheckInWindow } {
     const calendarDay = pkDate(now);
     const yesterday = addDays(calendarDay, -1);
     const shiftOf = (d: string) => ({ schedule: slice.scheduleOn(d), working: slice.isWorkingDay(d) });
@@ -57,10 +70,13 @@ export class AttendanceService {
     return { date: shift.dayOffset === -1 ? yesterday : calendarDay, window: shift.window };
   }
 
-  /** The work day it is right now (see shiftAt). */
-  private async workDayNow(now: Date): Promise<string> {
-    const calendarDay = pkDate(now);
-    return this.shiftAt(now, await this.calendar.slice(addDays(calendarDay, -1), calendarDay)).date;
+  /** Tells the person's web sessions whether they are checked in (the 2:00 AM sign-out waits while they are). Never fails the request. */
+  private async onTheClock(employeeId: string, on: boolean): Promise<void> {
+    try {
+      await this.webSessions.setOnTheClock(employeeId, on);
+    } catch (error) {
+      this.logger.warn(`Could not mark the web sessions ${on ? 'on' : 'off'} the clock: ${(error as Error).message}`);
+    }
   }
 
   private async officeNetworks(employeeId: string): Promise<string[]> {
@@ -71,7 +87,7 @@ export class AttendanceService {
 
   // ------------------------------------------------------------------ today
 
-  /** When check-in opens again: later today, or the start of the next working day. */
+  /** When the official hours start again: later today, or the start of the next working day (information only). */
   private async nextCheckIn(date: string, window: CheckInWindow, todayStartMinute: number | undefined): Promise<TodayResponse['nextCheckIn']> {
     if (window === 'open') return null;
     if (window === 'before_hours' && todayStartMinute !== undefined) return { date, start: clockOf(todayStartMinute) };
@@ -82,20 +98,28 @@ export class AttendanceService {
     return day ? { date: day, start: clockOf(slice.scheduleOn(day)!.startMinute) } : null;
   }
 
+  /**
+   * The person's attendance card. The day is the work day it is now, or the work day of the session still open (a session that
+   * runs past noon stays on the day it started). `checkIn` is the first effective check-in, `checkOut` the last check-out.
+   */
   async todayFor(actor: Actor, client: RequestInfo): Promise<TodayResponse> {
     const now = this.clock.now();
     const calendarDay = pkDate(now);
     const yesterday = addDays(calendarDay, -1);
-    // The records and whether the month is locked are independent reads: together (one round trip, not two). Yesterday is loaded too,
-    // because after midnight the day it is may still be last night's shift.
-    const [period, lockedMonths] = await Promise.all([this.days.load([actor.id], yesterday, calendarDay, calendarDay), this.calendar.lockedMonthsIn(yesterday, calendarDay)]);
-    const { date, window } = this.shiftAt(now, period.slice);
+    const [slice, open] = await Promise.all([this.calendar.slice(yesterday, calendarDay), this.sessions.openOf(actor.id)]);
+    const date = open ? dayOf(open.workDate) : slice.workDayOf(now);
+    const official = this.officialWindow(now, slice);
+    const [period, lockedMonths] = await Promise.all([this.days.load([actor.id], date, date, calendarDay), this.calendar.lockedMonthsIn(date, date)]);
     const locked = lockedMonths.includes(monthOf(date));
     const employee = period.employees[0];
     const day = this.days.evaluate(period, employee, date);
     const schedule = period.slice.scheduleOn(date);
     const allowed = checkInAllowedFrom(client.ip, !!schedule?.officeOnlyCheckIn, schedule?.officeOnlyCheckIn ? await this.officeNetworks(actor.id) : []);
-    const hasIn = !!day.record?.checkInAt;
+    // The work day of a new check-in (the open session aside) decides employment and the lock for the check-in button.
+    const checkInDay = slice.workDayOf(now);
+    const checkInLocked = checkInDay === date ? locked : await this.calendar.isMonthLocked(monthOf(checkInDay));
+    const employedForCheckIn = checkInDay >= employee.joiningDate && (!employee.lastWorkingDay || checkInDay <= employee.lastWorkingDay);
+    const hours = day.hours ?? { workedMinutes: 0, regularMinutes: 0, additionalMinutes: 0, thresholdMinutes: schedule?.regularMinutesPerDay ?? DEFAULT_REGULAR_MINUTES };
     return {
       empId: actor.empId,
       date,
@@ -109,137 +133,108 @@ export class AttendanceService {
       lateMinutes: day.lateMinutes,
       missedCheckout: day.missedCheckout,
       status: day.status,
-      canCheckIn: day.employed && !hasIn && !locked && allowed && window === 'open',
-      canCheckOut: day.employed && !!day.effectiveIn && !day.record?.checkOutAt && !locked,
+      sessions: day.sessions.map(sessionView),
+      openSession: !!open,
+      hours,
+      liveWorkedMinutes: liveMinutes(day.sessions, now),
+      autoCheckouts: day.autoCheckouts,
+      canCheckIn: employedForCheckIn && !open && !checkInLocked && allowed,
+      canCheckOut: !!open && !locked,
       checkInAllowedHere: allowed,
-      checkInWindow: window,
-      nextCheckIn: await this.nextCheckIn(date, window, schedule?.startMinute),
+      checkInWindow: official.window,
+      nextCheckIn: await this.nextCheckIn(official.date, official.window, slice.scheduleOn(official.date)?.startMinute),
     };
   }
 
   // ------------------------------------------------------------------ check-in / check-out
 
+  /**
+   * Check in now: opens a work session on the work day it is now. Allowed at ANY time (decision Q1); refused only while a session
+   * is open, outside the person's employment, in a locked month, from outside the office network when the schedule asks for it,
+   * and by the session limits (security M1): 30 sessions a day at most, and not within 30 seconds of the day's last check-out.
+   */
   async checkIn(actor: Actor, client: RequestInfo): Promise<TodayResponse> {
+    // First, an open session left idle for more than 30 minutes is closed at its last activity (the check-in hook, plan 7.6).
+    // Through the session code's guarded call: a failing idle check is logged there and never fails the check-in (review W4).
+    await this.webSessions.closeIdleAttendance(actor.id);
     const now = this.clock.now();
     const calendarDay = pkDate(now);
     const [employee, slice] = await Promise.all([
       this.prisma.employee.findUniqueOrThrow({ where: { id: actor.id }, select: { joiningDate: true, lastWorkingDay: true } }),
       this.calendar.slice(addDays(calendarDay, -1), calendarDay),
     ]);
-    // The work day: today, or yesterday while last night's shift (past midnight) is still running.
-    const { date, window } = this.shiftAt(now, slice);
+    const date = slice.workDayOf(now);
     if (date < dayOf(employee.joiningDate) || (employee.lastWorkingDay && date > dayOf(employee.lastWorkingDay))) {
       throw badRequest('not_employed', 'You can check in only while you work here');
     }
     if (await this.calendar.isMonthLocked(monthOf(date))) throw periodLocked(monthOf(date));
+    if (await this.sessions.openOf(actor.id)) throw conflict('already_checked_in', 'You are already checked in. Check out first');
     const schedule = slice.scheduleOn(date);
     const working = slice.isWorkingDay(date);
 
-    const existing = await this.prisma.attendanceRecord.findUnique({ where: { employeeId_workDate: { employeeId: actor.id, workDate: dbDate(date) } } });
-    if (existing?.checkInAt) throw conflict('already_checked_in', 'You have already checked in today');
-
-    const refused = async (code: string, message: string) => {
-      await this.audit.record({ actorId: actor.id, action: 'attendance.check_in_refused', targetType: 'employee', targetId: actor.empId, outcome: 'denied', reason: code, details: { date }, ...client });
-      return forbidden(code, message);
-    };
-    if (schedule && window !== 'open') {
-      const hours = `Working hours are ${clockLabel(schedule.startMinute)} to ${clockLabel(schedule.endMinute)}${isOvernight(schedule) ? ' the next morning' : ''} (Pakistan time).`;
-      const holiday = slice.holiday(date);
-      const why = {
-        before_hours: `Check-in opens at ${clockLabel(schedule.startMinute)}. ${hours}`,
-        after_hours: `Check-in closed at ${clockLabel(schedule.endMinute)}. ${hours}`,
-        day_off: holiday ? `No check-in today: ${holiday} is a public holiday.` : 'No check-in today: it is not a working day.',
-      }[window];
-      throw await refused('outside_working_hours', why);
-    }
     if (schedule?.officeOnlyCheckIn && !checkInAllowedFrom(client.ip, true, await this.officeNetworks(actor.id))) {
-      throw await refused('outside_office_network', 'Check-in is only allowed from the office network');
+      await this.audit.record({ actorId: actor.id, action: 'attendance.check_in_refused', targetType: 'employee', targetId: actor.empId, outcome: 'denied', reason: 'outside_office_network', details: { date }, ...client });
+      throw forbidden('outside_office_network', 'Check-in is only allowed from the office network');
     }
-    // Minutes since the midnight that starts the work day, so a check-in after midnight on a night shift is counted from the evening before.
-    const late = schedule ? lateMinutesFor(pkMinutesSince(date, now), schedule, working) : 0;
 
     try {
       await withDbRules(() =>
         this.prisma.$transaction(async (tx) => {
-          let recordId: string;
-          if (existing) {
-            // A row made by an approved correction for today (no original check-in yet): the original is filled once.
-            const updated = await tx.attendanceRecord.updateMany({
-              where: { id: existing.id, checkInAt: null },
-              data: { checkInAt: now, checkInIp: client.ip, lateMinutes: existing.correctedCheckInAt ? existing.lateMinutes : late, scheduleId: schedule?.id ?? null, updatedBy: actor.id },
-            });
-            if (updated.count === 0) throw conflict('already_checked_in', 'You have already checked in today');
-            recordId = existing.id;
-          } else {
-            const created = await tx.attendanceRecord.create({
-              data: { employeeId: actor.id, workDate: dbDate(date), checkInAt: now, checkInIp: client.ip, lateMinutes: late, scheduleId: schedule?.id ?? null, createdBy: actor.id },
-              select: { id: true },
-            });
-            recordId = created.id;
-          }
-          if (schedule) {
-            // A check-in is only taken before the end of hours, so the day is closed then if there is no check-out.
-            const closeAt = pkInstant(date, schedule.endMinute);
-            await this.jobs.schedule(CLOSE_DAY_JOB, `attendance.close:${recordId}`, closeAt, { recordId, closeAt: closeAt.toISOString() }, actor.id, tx);
-          }
-          await this.audit.record({ actorId: actor.id, action: 'attendance.checked_in', targetType: 'attendance_record', targetId: recordId, details: { date, lateMinutes: late, workingDay: working }, ...client }, tx);
+          // The month lock first (W5: a lockMonth of this month waits for this check-in, or this check-in sees the month locked).
+          await lockAttendanceMonth(tx, monthOf(date), 'shared');
+          if (await this.calendar.isMonthLocked(monthOf(date), tx)) throw periodLocked(monthOf(date));
+          // The limits read inside the transaction (the one-open-session index keeps a person's check-ins one at a time).
+          const refusal = checkInRefusal(await this.sessions.ofDay(actor.id, date, tx), now.getTime());
+          if (refusal === 'too_many_sessions') throw tooManySessions();
+          if (refusal === 'too_soon_after_check_out') throw tooSoonAfterCheckOut();
+          const { session, record } = await this.sessions.open(tx, { employeeId: actor.id, date, at: now, ip: client.ip, actorId: actor.id });
+          await this.audit.record(
+            { actorId: actor.id, action: 'attendance.checked_in', targetType: 'attendance_record', targetId: record.id, details: { date, sessionId: session.id, lateMinutes: record.lateMinutes, workingDay: working }, ...client },
+            tx,
+          );
         }),
       );
     } catch (error) {
-      if (isUniqueViolation(error)) throw conflict('already_checked_in', 'You have already checked in today');
+      // The one-open-session index: two check-ins at the same moment make exactly one session.
+      if (isUniqueViolation(error) || isOverlapError(error)) throw conflict('already_checked_in', 'You are already checked in. Check out first');
       throw error;
     }
+    await this.onTheClock(actor.id, true);
     return this.todayFor(actor, client);
   }
 
+  /** Check out now: closes the person's one open session, whatever the clock says (it keeps its own work day). */
   async checkOut(actor: Actor, client: RequestInfo): Promise<TodayResponse> {
     const now = this.clock.now();
-    const calendarDay = pkDate(now);
-    const yesterday = addDays(calendarDay, -1);
-    const [slice, rows, lockedMonths] = await Promise.all([
-      this.calendar.slice(yesterday, calendarDay),
-      this.prisma.attendanceRecord.findMany({ where: { employeeId: actor.id, workDate: { in: [dbDate(yesterday), dbDate(calendarDay)] } } }),
-      this.calendar.lockedMonthsIn(yesterday, calendarDay),
-    ]);
-    const byDay = new Map(rows.map((r) => [dayOf(r.workDate), r]));
-    const shiftDay = this.shiftAt(now, slice).date;
-    // Past the end of a night shift whose automatic close has not run yet, the check-out still belongs to that night.
-    const lateForLastNight = shiftDay === calendarDay && !byDay.has(calendarDay) && byDay.has(yesterday) && isOvernight(slice.scheduleOn(yesterday) ?? { endMinute: 0 });
-    const date = lateForLastNight ? yesterday : shiftDay;
-    if (lockedMonths.includes(monthOf(date))) throw periodLocked(monthOf(date));
-    const record = byDay.get(date) ?? null;
-    if (!record || !(record.correctedCheckInAt ?? record.checkInAt)) throw conflict('not_checked_in', 'Check in first');
-    if (record.checkOutAt) throw conflict('already_checked_out', 'You have already checked out today');
-    const effectiveIn = record.correctedCheckInAt ?? record.checkInAt!;
-    const at = now < effectiveIn ? effectiveIn : now;
+    const open = await this.sessions.openOf(actor.id);
+    if (!open) {
+      // Nothing to close. A locked month answers period_locked first, as before sessions (locking the month marks a session
+      // that was still open as legacy_unclosed, so "already checked out" would be misleading there). Otherwise say why.
+      const date = await this.calendar.workDayOf(now);
+      if (await this.calendar.isMonthLocked(monthOf(date))) throw periodLocked(monthOf(date));
+      const any = await this.prisma.attendanceSession.count({ where: { employeeId: actor.id, workDate: dbDate(date) } });
+      if (any === 0) throw conflict('not_checked_in', 'Check in first');
+      throw conflict('already_checked_out', 'You have already checked out');
+    }
+    const date = dayOf(open.workDate);
+    if (await this.calendar.isMonthLocked(monthOf(date))) throw periodLocked(monthOf(date));
     await withDbRules(() =>
       this.prisma.$transaction(async (tx) => {
-        const updated = await tx.attendanceRecord.updateMany({ where: { id: record.id, checkOutAt: null }, data: { checkOutAt: at, checkOutIp: client.ip, updatedBy: actor.id } });
-        if (updated.count === 0) throw conflict('already_checked_out', 'You have already checked out today');
-        await this.audit.record({ actorId: actor.id, action: 'attendance.checked_out', targetType: 'attendance_record', targetId: record.id, details: { date }, ...client }, tx);
+        const result = await this.sessions.close(tx, { session: open, at: now, ip: client.ip, reason: 'manual', actorId: actor.id });
+        if (!result.closed) throw conflict('already_checked_out', 'You have already checked out');
+        await this.audit.record({ actorId: actor.id, action: 'attendance.checked_out', targetType: 'attendance_record', targetId: open.recordId, details: { date, sessionId: open.id }, ...client }, tx);
       }),
     );
+    await this.onTheClock(actor.id, false);
     return this.todayFor(actor, client);
   }
 
   /**
-   * The missed check-out job (plan: "the system closes the day at end of working hours and marks it missed check-out").
-   * Safe to run again: it does nothing once there is a check-out, or when the month is locked.
+   * The old missed check-out job, retired: it no longer closes anything (nothing is closed because the clock reaches the end of
+   * hours, decision D2). A job planned before the change runs once and writes `attendance.close_day_retired`.
    */
   async closeDay(recordId: string, closeAtIso: string): Promise<void> {
-    const record = await this.prisma.attendanceRecord.findUnique({ where: { id: recordId } });
-    if (!record || record.checkOutAt || !record.checkInAt) return;
-    if (await this.calendar.isMonthLocked(monthOf(dayOf(record.workDate)))) return;
-    const closeAt = new Date(closeAtIso);
-    const at = closeAt < record.checkInAt ? record.checkInAt : closeAt;
-    const updated = await this.prisma.attendanceRecord.updateMany({
-      where: { id: recordId, checkOutAt: null },
-      data: { checkOutAt: at, missedCheckout: true, autoClosedAt: this.clock.now() },
-    });
-    if (updated.count > 0) {
-      await this.audit.record({ actorId: null, action: 'attendance.auto_closed', targetType: 'attendance_record', targetId: recordId, details: { date: dayOf(record.workDate) } });
-      this.logger.log(`Closed attendance day ${dayOf(record.workDate)} (missed check-out)`);
-    }
+    await this.audit.record({ actorId: null, action: 'attendance.close_day_retired', targetType: 'attendance_record', targetId: recordId, details: { plannedCloseAt: closeAtIso } });
   }
 
   // ------------------------------------------------------------------ views
@@ -256,10 +251,15 @@ export class AttendanceService {
     const employee = period.employees[0];
     if (!employee) throw notFound('Employee not found');
     const evals = daysBetween(from, to).map((d) => this.days.evaluate(period, employee, d));
-    const totals = { workingDays: 0, present: 0, late: 0, leave: 0, absent: 0, missedCheckouts: 0 };
+    const totals = { workingDays: 0, present: 0, late: 0, leave: 0, absent: 0, missedCheckouts: 0, autoCheckouts: 0, workedMinutes: 0, regularMinutes: 0, additionalMinutes: 0 };
     for (const d of evals) {
       if (!d.employed) continue;
       if (d.missedCheckout) totals.missedCheckouts++;
+      // Hours count on every day, weekends and holidays included (decision Q3).
+      totals.autoCheckouts += d.autoCheckouts;
+      totals.workedMinutes += d.hours?.workedMinutes ?? 0;
+      totals.regularMinutes += d.hours?.regularMinutes ?? 0;
+      totals.additionalMinutes += d.hours?.additionalMinutes ?? 0;
       if (!d.working) continue;
       totals.workingDays++;
       if (d.effectiveIn) totals.present++;
@@ -292,15 +292,18 @@ export class AttendanceService {
   /** Who is in today (or on `date`) among the people below the caller. */
   async teamToday(actor: Actor, date?: string): Promise<TeamTodayResponse> {
     const today = this.today();
-    // By default the work day it is now: after midnight on a night shift that is still yesterday.
-    const day = date ?? (await this.workDayNow(this.clock.now()));
+    // By default the attendance work day it is now: until noon that is still yesterday on the 7 PM schedule.
+    const day = date ?? (await this.calendar.workDayOf(this.clock.now()));
     if (day > today) throw badRequest('future_date', 'Choose today or a past day');
     const ids = await this.peopleBelow(actor.id, day, day);
     const period = await this.days.load(ids, day, day, today);
     const rows = period.employees.map((e) => {
       const d = this.days.evaluate(period, e, day);
       let state: TeamTodayState;
-      if (d.effectiveIn) state = d.effectiveOut ? 'checked_out' : d.lateMinutes > 0 ? 'late' : 'in';
+      // At work now only with an open session. Any other day with a check-in is no longer at work: checked out, or a session
+      // never closed (legacy_unclosed, no check-out) that reads as checked out too, never as "in" (gap a; no new state needed).
+      if (d.open) state = d.lateMinutes > 0 ? 'late' : 'in';
+      else if (d.effectiveIn) state = 'checked_out';
       else if (d.leave) state = 'leave';
       else if (!d.working) state = 'off';
       else state = 'not_in';
@@ -313,6 +316,7 @@ export class AttendanceService {
         firstLogin: this.days.firstLogin(period, e.id, day)?.toISOString() ?? null,
         lateMinutes: d.lateMinutes,
         leaveTypeName: d.leave?.typeName ?? null,
+        workedMinutes: d.hours?.workedMinutes ?? 0,
       };
     });
     return { date: day, workingDay: period.slice.isWorkingDay(day), rows };
@@ -333,7 +337,22 @@ export class AttendanceService {
   }
 
   private teamRow(period: LoadedPeriod, e: EmployeeSpan) {
-    const row = { empId: e.empId, name: e.fullName, present: 0, late: 0, leave: 0, absent: 0, missedCheckouts: 0, workingDays: 0, avgCheckIn: null as string | null, avgLoginGapMin: null as number | null };
+    const row = {
+      empId: e.empId,
+      name: e.fullName,
+      present: 0,
+      late: 0,
+      leave: 0,
+      absent: 0,
+      missedCheckouts: 0,
+      autoCheckouts: 0,
+      workedMinutes: 0,
+      regularMinutes: 0,
+      additionalMinutes: 0,
+      workingDays: 0,
+      avgCheckIn: null as string | null,
+      avgLoginGapMin: null as number | null,
+    };
     const checkIns: number[] = [];
     const gaps: number[] = [];
     const lastCounted = period.to < period.today ? period.to : period.today;
@@ -341,6 +360,10 @@ export class AttendanceService {
       const day = this.days.evaluate(period, e, d);
       if (!day.employed) continue;
       if (day.missedCheckout) row.missedCheckouts++;
+      row.autoCheckouts += day.autoCheckouts;
+      row.workedMinutes += day.hours?.workedMinutes ?? 0;
+      row.regularMinutes += day.hours?.regularMinutes ?? 0;
+      row.additionalMinutes += day.hours?.additionalMinutes ?? 0;
       if (!day.working) continue;
       if (d <= lastCounted) row.workingDays++;
       if (day.effectiveIn) {
@@ -357,4 +380,20 @@ export class AttendanceService {
     row.avgLoginGapMin = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null;
     return row;
   }
+}
+
+/**
+ * Worked minutes of a day INCLUDING the running session up to `now`, for the card only (never stored): the closed sessions'
+ * milliseconds plus the open one's, rounded down once.
+ */
+function liveMinutes(sessions: readonly AttendanceSession[], now: Date): number {
+  let ms = 0;
+  for (const s of sessions) {
+    if (s.state === 'legacy_unclosed') continue;
+    const from = effectiveIn(s);
+    if (!from) continue;
+    const to = effectiveOut(s) ?? now;
+    ms += Math.max(0, to.getTime() - from.getTime());
+  }
+  return Math.floor(ms / 60_000);
 }

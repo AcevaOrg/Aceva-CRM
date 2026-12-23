@@ -45,6 +45,40 @@ export function companyDayEnd(day: string): Date {
   return new Date(companyDayStart(day).getTime() + DAY_MS);
 }
 
+/**
+ * The ATTENDANCE work day changes at 12:00 noon Pakistan time (owner decision D1, docs/PLAN-ATTENDANCE-SESSIONS.md): a session
+ * that starts between 12:00 PM on day D and 11:59 AM on day D+1 belongs to work day D. So a 3 PM (early), a 9 PM and a 2:10 AM
+ * check-in all belong to the same evening. Only attendance uses it; the rest of the app keeps the 2:00 AM company day.
+ */
+export const ATTENDANCE_DAY_CHANGES_AT_MINUTE = 720;
+const ATTENDANCE_DAY_SHIFT_MS = PAKISTAN_UTC_OFFSET_MS - ATTENDANCE_DAY_CHANGES_AT_MINUTE * 60_000;
+
+/** The attendance work day ('YYYY-MM-DD') of a moment: 11:59 AM on the 11th is the 10th, 12:00 PM on the 11th is the 11th. */
+export function attendanceWorkDayOf(at: Date | number): string {
+  return new Date(ms(at) + ATTENDANCE_DAY_SHIFT_MS).toISOString().slice(0, 10);
+}
+
+/** When an attendance work day starts: 12:00 noon Pakistan time on that date, as a UTC instant. It ends 24 hours later (not included). */
+export function attendanceWorkDayStart(day: string): Date {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) - ATTENDANCE_DAY_SHIFT_MS);
+}
+
+/**
+ * A clock time typed for work day D ('HH:MM', Pakistan time) as an instant: 12:00 to 23:59 is on D, 00:00 to 11:59 is on D+1.
+ * Used by attendance corrections (15:00 is the same evening, 03:00 the morning after).
+ *
+ * `boundaryMinute` is where work day D starts on its own calendar date. It is noon for every schedule that starts at or after noon
+ * (the live 7 PM schedule, and every new schedule: Settings refuses earlier starts). Only an OLD schedule that starts before noon
+ * (for example 9 AM to 6 PM) moves it earlier, to its start, so a 9:10 check-in stays on its own day (the server passes
+ * min(720, schedule start); see docs/PLAN-ATTENDANCE-SESSIONS.md 7.1).
+ */
+export function instantOnWorkDay(day: string, clock: string, boundaryMinute: number = ATTENDANCE_DAY_CHANGES_AT_MINUTE): Date {
+  const [h, m] = clock.split(':').map(Number);
+  const minute = h * 60 + m;
+  const offsetDays = minute < boundaryMinute ? 1 : 0;
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) + offsetDays * DAY_MS + minute * 60_000 - PAKISTAN_UTC_OFFSET_MS);
+}
+
 /** A Pakistan calendar day, 'YYYY-MM-DD'. */
 export const daySchema = z.iso.date();
 

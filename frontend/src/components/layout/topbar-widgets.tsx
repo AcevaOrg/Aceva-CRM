@@ -21,36 +21,39 @@ import { useMarkRead, useNotifications, useUnreadCount } from "@/features/system
 import { notificationHref } from "@/features/system/live-map";
 import { NOTIFICATION_GROUP, type Notification } from "@/features/system/types";
 import { useCheckInState } from "@/features/attendance/check-in-state";
-import { canCheckInNow, startLabel } from "@/features/attendance/logic";
+import { hoursMinutes, sessionRangeLabel } from "@/features/attendance/logic";
 import { API_MODE, isLive } from "@/lib/api/http";
 import { ROLE_LABEL } from "@/lib/auth/permissions";
 import { useSession } from "@/lib/auth/session";
 import { useViewer } from "@/lib/auth/viewer";
-import { formatRelative, formatTime } from "@/lib/dates";
-import { minutesToHours } from "@/lib/format";
+import { formatRelative } from "@/lib/dates";
 import { useUi } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 import { EMPLOYEES } from "@/mocks/seed/people";
 
 /* ---------------- Check-in pill ---------------- */
 
+/**
+ * The top bar's check-in: a Check in button whenever a check-in is possible (at any time, many times a day), the running time with a
+ * Check out button while a session is open, and the reason when the server does not allow a check-in (office network, locked month).
+ */
 export function CheckInPill() {
   const { state, checkIn, checkOut, checkingIn, checkingOut } = useCheckInState(5_000);
   if (!state) return null;
   const { phase, message } = state;
 
-  if (canCheckInNow(phase)) {
+  if (!state.openSession && state.canCheckIn) {
+    const title = state.sessions.length ? `Checked out. Time at work today: ${hoursMinutes(state.workedMinutes)}. ${state.infoLine ?? ""}` : [message.detail, state.infoLine].filter(Boolean).join(" ");
     return (
-      <Button size="sm" variant="signal" loading={checkingIn} title={message.detail} onClick={() => void checkIn()}>
-        <LogIn /> <span className="hidden sm:inline">Check in</span>
+      <Button size="sm" variant="signal" loading={checkingIn} title={title} onClick={() => void checkIn()}>
+        <LogIn /> <span className="hidden sm:inline">{state.sessions.length ? "Check in again" : "Check in"}</span>
       </Button>
     );
   }
 
-  // Check-in is not possible right now: say so, and say why when it is opened.
-  if (!state.checkIn) {
-    const short =
-      phase === "before_hours" && state.hours ? `Opens ${startLabel(state.hours)}` : phase === "day_off" ? "Day off" : phase === "office_only" ? "Office network only" : "Check-in closed";
+  // Check-in is not possible right now (office network, locked month, employment dates): say why.
+  if (!state.openSession) {
+    const short = phase === "office_only" ? "Office network only" : "Check-in unavailable";
     return (
       <Popover>
         <PopoverTrigger asChild>
@@ -71,30 +74,33 @@ export function CheckInPill() {
     );
   }
 
-  const elapsed = minutesToHours(state.workedMinutes);
+  // A session is open: the time at work today (live, all sessions) and the Check out button.
+  const elapsed = hoursMinutes(state.workedMinutes);
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12.5px] font-medium shadow-strata transition hover:bg-muted">
-          <span className={cn("size-2 rounded-full", state.checkOut ? "bg-muted-foreground" : "bg-signal animate-pulse-signal")} aria-hidden />
-          <span className="tabular">{state.checkOut ? "Day ended" : elapsed}</span>
+          <span className="size-2 rounded-full bg-signal animate-pulse-signal" aria-hidden />
+          <span className="tabular">{elapsed}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64">
+      <PopoverContent align="end" className="w-72">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Today</p>
-        <dl className="mt-2 grid grid-cols-2 gap-y-1 text-[13px]">
-          <dt className="text-muted-foreground">Checked in</dt>
-          <dd className="text-right tabular">{formatTime(state.checkIn)}</dd>
-          <dt className="text-muted-foreground">Checked out</dt>
-          <dd className="text-right tabular">{state.checkOut ? formatTime(state.checkOut) : "—"}</dd>
-          <dt className="text-muted-foreground">Time at work</dt>
+        <ol className="mt-2 grid gap-0.5 text-[13px] tabular" aria-label="Today's sessions">
+          {state.sessions.map((x) => (
+            <li key={x.id} className="flex justify-between gap-2">
+              <span>{sessionRangeLabel(x)}</span>
+              {x.minutes !== null && <span className="text-muted-foreground">{hoursMinutes(x.minutes)}</span>}
+            </li>
+          ))}
+        </ol>
+        <dl className="mt-2 grid grid-cols-2 gap-y-1 border-t border-border pt-2 text-[13px]">
+          <dt className="text-muted-foreground">Time at work (live)</dt>
           <dd className="text-right tabular">{elapsed}</dd>
         </dl>
-        {!state.checkOut && (
-          <Button className="mt-3 w-full" variant="outline" loading={checkingOut} onClick={() => void checkOut()}>
-            <LogOut /> Check out
-          </Button>
-        )}
+        <Button className="mt-3 w-full" variant="outline" loading={checkingOut} disabled={!state.canCheckOut} onClick={() => void checkOut()}>
+          <LogOut /> Check out
+        </Button>
         <Link href="/attendance" className="mt-2 block text-center text-[12.5px] text-primary hover:underline">
           My attendance
         </Link>
@@ -116,7 +122,7 @@ export function SessionRing({ secondsLeft, limitMin, isIdle }: { secondsLeft: nu
       content={
         <span className="grid gap-0.5">
           <span className="font-semibold">{isIdle ? "Idle" : "Active"} · signs out in {Math.ceil(secondsLeft / 60)} min</span>
-          <span className="opacity-80">After {limitMin} minutes without activity{limitMin === 10 ? " on finance screens" : ""}. 12 hours maximum, and everyone is signed out at 2 AM.</span>
+          <span className="opacity-80">After {limitMin} minutes without activity{limitMin === 10 ? " on finance screens" : ""}. Signed out after 12 hours in any case, and at 2:00 AM unless you are checked in.</span>
         </span>
       }
     >

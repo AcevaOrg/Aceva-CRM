@@ -94,6 +94,7 @@ const SETTINGS: Record<SettingsSectionKey, SettingsValues> = {
     internCapacity: 20,
     autoCloseMissedCheckout: true,
     officeOnlyCheckIn: false,
+    regularMinutesPerDay: 420,
     officeNetworks: ["Dadu HQ · 39.45.12.0/24", "Karachi Studio · 110.93.4.0/24"],
   },
   holidays: { holidays: HOLIDAYS },

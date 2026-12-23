@@ -422,13 +422,13 @@ model Department {
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedBy      String?   @map("updated_by") @db.Uuid
 
-  employees Employee[]
-  head      Employee?      @relation("DepartmentHead", fields: [headEmployeeId], references: [id])
+  employees      Employee[]
+  head           Employee?                @relation("DepartmentHead", fields: [headEmployeeId], references: [id])
   weightVersions ScoreWeightVersion[]
   /// Module 14 department channels (back-relation only).
-  channels  Conversation[]
+  channels       Conversation[]
   /// Module 14 announcements sent to this department (back-relation only).
-  announcements AnnouncementDepartment[]
+  announcements  AnnouncementDepartment[]
 
   @@index([headEmployeeId])
   @@map("departments")
@@ -543,6 +543,7 @@ model Employee {
   // M7, M8, M9 (back-relations only; added by the schema owner in the shared foundation migration)
   attendanceRecords     AttendanceRecord[]
   attendanceCorrections AttendanceCorrection[]
+  attendanceSessions    AttendanceSession[]
   leaveEntitlements     LeaveEntitlement[]
   leaveRequests         LeaveRequest[]
   payrollLines          PayrollLine[]
@@ -581,48 +582,48 @@ model Employee {
   meetingTaskLinks        MeetingTaskLink[]
 
   // Module 15 (back-relations only)
-  salesLeadsOwned         SalesLead[]               @relation("SalesLeadOwner")
-  salesDealsOwned         SalesDeal[]               @relation("SalesDealOwner")
-  salesWonRequested       SalesDeal[]               @relation("SalesDealWonRequester")
-  salesWonConfirmed       SalesDeal[]               @relation("SalesDealWonConfirmer")
-  salesDealHistory        SalesDealHistory[]
-  salesActivities         SalesActivity[]
-  salesDncEntries         SalesDncEntry[]
-  salesImportsMade        SalesImportBatch[]        @relation("SalesImportCreatedBy")
-  salesImportsOwned       SalesImportBatch[]        @relation("SalesImportOwner")
-  salesLeadsArchived      SalesLeadArchive[]
-  integrationsConnected   IntegrationConnection[]   @relation("IntegrationConnectedBy")
-  integrationLinks        IntegrationUserLink[]     @relation("IntegrationLinkEmployee")
-  integrationItems        IntegrationItem[]         @relation("IntegrationItemEmployee")
-  hubspotDeals            IntegrationHubspotDeal[]  @relation("HubspotDealEmployee")
-  integrationEmailChecks  IntegrationEmailCheck[]   @relation("IntegrationEmailCheckedBy")
-  integrationFlagsRaised  IntegrationCountFlag[]    @relation("IntegrationFlagRaiser")
-  integrationFlagsDecided IntegrationCountFlag[]    @relation("IntegrationFlagDecider")
-  salesReassignIssues     SalesReassignmentIssue[]  @relation("SalesReassignLeaver")
-  salesReassignResolved   SalesReassignmentIssue[]  @relation("SalesReassignResolvedTo")
-  salesWonExceptionsMade  SalesWonException[]       @relation("SalesWonExceptionDecider")
-  salesWonExceptionsAsked SalesWonException[]       @relation("SalesWonExceptionRequester")
-  salesWonExceptionsWas   SalesWonException[]       @relation("SalesWonExceptionOwnerAtRequest")
-  salesWonExceptionsOwner SalesWonException[]       @relation("SalesWonExceptionCurrentOwner")
-  salesDailyTargets       SalesDailyTarget[]        @relation("SalesDailyTargetFor")
-  salesDailyTargetsSet    SalesDailyTarget[]        @relation("SalesDailyTargetSetBy")
-  salesMonthlyTargets     SalesMonthlyTarget[]      @relation("SalesMonthlyTargetFor")
-  salesMonthlyTargetsSet  SalesMonthlyTarget[]      @relation("SalesMonthlyTargetSetBy")
-  salesDailyLogs          SalesDailyLog[]
-  salesDailyReports       SalesDailyReport[]
-  salesProofRequests      SalesProofRequest[]       @relation("SalesProofFor")
-  salesProofRequested     SalesProofRequest[]       @relation("SalesProofRequestedBy")
-  salesProofClosed        SalesProofRequest[]       @relation("SalesProofClosedBy")
+  salesLeadsOwned              SalesLead[]                  @relation("SalesLeadOwner")
+  salesDealsOwned              SalesDeal[]                  @relation("SalesDealOwner")
+  salesWonRequested            SalesDeal[]                  @relation("SalesDealWonRequester")
+  salesWonConfirmed            SalesDeal[]                  @relation("SalesDealWonConfirmer")
+  salesDealHistory             SalesDealHistory[]
+  salesActivities              SalesActivity[]
+  salesDncEntries              SalesDncEntry[]
+  salesImportsMade             SalesImportBatch[]           @relation("SalesImportCreatedBy")
+  salesImportsOwned            SalesImportBatch[]           @relation("SalesImportOwner")
+  salesLeadsArchived           SalesLeadArchive[]
+  integrationsConnected        IntegrationConnection[]      @relation("IntegrationConnectedBy")
+  integrationLinks             IntegrationUserLink[]        @relation("IntegrationLinkEmployee")
+  integrationItems             IntegrationItem[]            @relation("IntegrationItemEmployee")
+  hubspotDeals                 IntegrationHubspotDeal[]     @relation("HubspotDealEmployee")
+  integrationEmailChecks       IntegrationEmailCheck[]      @relation("IntegrationEmailCheckedBy")
+  integrationFlagsRaised       IntegrationCountFlag[]       @relation("IntegrationFlagRaiser")
+  integrationFlagsDecided      IntegrationCountFlag[]       @relation("IntegrationFlagDecider")
+  salesReassignIssues          SalesReassignmentIssue[]     @relation("SalesReassignLeaver")
+  salesReassignResolved        SalesReassignmentIssue[]     @relation("SalesReassignResolvedTo")
+  salesWonExceptionsMade       SalesWonException[]          @relation("SalesWonExceptionDecider")
+  salesWonExceptionsAsked      SalesWonException[]          @relation("SalesWonExceptionRequester")
+  salesWonExceptionsWas        SalesWonException[]          @relation("SalesWonExceptionOwnerAtRequest")
+  salesWonExceptionsOwner      SalesWonException[]          @relation("SalesWonExceptionCurrentOwner")
+  salesDailyTargets            SalesDailyTarget[]           @relation("SalesDailyTargetFor")
+  salesDailyTargetsSet         SalesDailyTarget[]           @relation("SalesDailyTargetSetBy")
+  salesMonthlyTargets          SalesMonthlyTarget[]         @relation("SalesMonthlyTargetFor")
+  salesMonthlyTargetsSet       SalesMonthlyTarget[]         @relation("SalesMonthlyTargetSetBy")
+  salesDailyLogs               SalesDailyLog[]
+  salesDailyReports            SalesDailyReport[]
+  salesProofRequests           SalesProofRequest[]          @relation("SalesProofFor")
+  salesProofRequested          SalesProofRequest[]          @relation("SalesProofRequestedBy")
+  salesProofClosed             SalesProofRequest[]          @relation("SalesProofClosedBy")
   // Module 15.7: commission
-  salesCommissionRulesSet       SalesCommissionRule[]      @relation("SalesCommissionRuleSetBy")
-  salesCommissionEarned         SalesCommissionLine[]      @relation("SalesCommissionEarner")
-  salesCommissionWonOwned       SalesCommissionLine[]      @relation("SalesCommissionWonOwner")
-  salesCommissionHeld           SalesCommissionLine[]      @relation("SalesCommissionHeldBy")
-  salesCommissionApproved       SalesCommissionLine[]      @relation("SalesCommissionApprovedBy")
-  salesCommissionRejected       SalesCommissionLine[]      @relation("SalesCommissionRejectedBy")
-  salesCommissionLeaverDecided  SalesCommissionLine[]      @relation("SalesCommissionLeaverDecidedBy")
-  salesCommissionEvents         SalesCommissionLineEvent[]
-  salesCommissionEligibility    SalesCommissionEligibility[]
+  salesCommissionRulesSet      SalesCommissionRule[]        @relation("SalesCommissionRuleSetBy")
+  salesCommissionEarned        SalesCommissionLine[]        @relation("SalesCommissionEarner")
+  salesCommissionWonOwned      SalesCommissionLine[]        @relation("SalesCommissionWonOwner")
+  salesCommissionHeld          SalesCommissionLine[]        @relation("SalesCommissionHeldBy")
+  salesCommissionApproved      SalesCommissionLine[]        @relation("SalesCommissionApprovedBy")
+  salesCommissionRejected      SalesCommissionLine[]        @relation("SalesCommissionRejectedBy")
+  salesCommissionLeaverDecided SalesCommissionLine[]        @relation("SalesCommissionLeaverDecidedBy")
+  salesCommissionEvents        SalesCommissionLineEvent[]
+  salesCommissionEligibility   SalesCommissionEligibility[]
 
   @@index([departmentId])
   @@index([officeId])
@@ -830,8 +831,11 @@ model Session {
   os                  String?
   city                String?
   lastActiveAt        DateTime  @default(now()) @map("last_active_at") @db.Timestamptz(3)
-  /// Hard limit: 12 hours after login, whatever the activity.
+  /// Hard limit: 12 hours after login, whatever the activity. Database rule sessions_absolute_within_12h:
+  /// never later than created_at + 12 hours.
   absoluteExpiresAt   DateTime  @map("absolute_expires_at") @db.Timestamptz(3)
+  /// True while the person has an open attendance session: the 2:00 AM sign-out is skipped (the 12-hour and idle limits still apply).
+  onTheClock          Boolean   @default(false) @map("on_the_clock")
   revokedAt           DateTime? @map("revoked_at") @db.Timestamptz(3)
   revokedReason       String?   @map("revoked_reason")
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1279,12 +1283,12 @@ model Task {
   project    Project?        @relation(fields: [projectId], references: [id], onDelete: Restrict)
   repeatRule TaskRepeatRule? @relation(fields: [repeatRuleId], references: [id], onDelete: Restrict)
 
-  checklist   TaskChecklistItem[]
-  comments    TaskComment[]
-  attachments TaskAttachment[]
-  extensions  TaskExtension[]
-  reviews     TaskReview[]
-  history     TaskHistory[]
+  checklist      TaskChecklistItem[]
+  comments       TaskComment[]
+  attachments    TaskAttachment[]
+  extensions     TaskExtension[]
+  reviews        TaskReview[]
+  history        TaskHistory[]
   scorecardTasks ScorecardTask[]
   /// Module 14 links (back-relations only).
   messageLinks   MessageTaskLink[]
@@ -1760,6 +1764,33 @@ enum CorrectionStatus {
   @@map("correction_status")
 }
 
+/// How an attendance session was created: the check-in button, an approved correction, or copied from an old day by the migration.
+enum AttendanceSessionOrigin {
+  live
+  correction
+  backfill
+
+  @@map("attendance_session_origin")
+}
+
+/// Why an attendance session was closed. end_of_hours is the old 2:00 AM close (backfilled rows only).
+enum AttendanceSessionCloseReason {
+  manual
+  idle
+  end_of_hours
+  correction
+
+  @@map("attendance_session_close_reason")
+}
+
+/// legacy_unclosed = an old day with a check-in and no check-out: no hours, no invented end time, shown for correction.
+enum AttendanceSessionState {
+  active
+  legacy_unclosed
+
+  @@map("attendance_session_state")
+}
+
 enum PayrollStage {
   draft
   calculated
@@ -1866,23 +1897,25 @@ enum FinancePeriodStatus {
 /// Working hours and grace period. The row in force on a day is the latest effective_from <= that day.
 /// Values are settings (plan section 11); the seeded row is a development default only.
 model WorkSchedule {
-  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  effectiveFrom     DateTime @unique @map("effective_from") @db.Date
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  effectiveFrom        DateTime @unique @map("effective_from") @db.Date
   /// Minutes after midnight, Pakistan time.
-  startMinute       Int      @map("start_minute")
+  startMinute          Int      @map("start_minute")
   /// Minutes after the midnight of the day the shift STARTS, so a shift can run past midnight: 7 PM to 2 AM is 1140 to 1560.
   /// Up to 2880, and never more than 24 hours after the start (database rule work_schedules_hours).
-  endMinute         Int      @map("end_minute")
-  graceMinutes      Int      @map("grace_minutes")
+  endMinute            Int      @map("end_minute")
+  graceMinutes         Int      @map("grace_minutes")
   /// ISO weekdays that are working days (1 = Monday ... 7 = Sunday).
-  workingWeekdays   Int[]    @map("working_weekdays")
+  workingWeekdays      Int[]    @map("working_weekdays")
   /// Office staff may check in only from their office network (management decides; off by default).
-  officeOnlyCheckIn Boolean  @default(false) @map("office_only_check_in")
-  note              String?
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdBy         String?  @map("created_by") @db.Uuid
-  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedBy         String?  @map("updated_by") @db.Uuid
+  officeOnlyCheckIn    Boolean  @default(false) @map("office_only_check_in")
+  /// Worked minutes per day counted as regular; the rest is additional. Fixed on each day at its first session (60 to 1440).
+  regularMinutesPerDay Int      @default(420) @map("regular_minutes_per_day")
+  note                 String?
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy            String?  @map("created_by") @db.Uuid
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy            String?  @map("updated_by") @db.Uuid
 
   @@map("work_schedules")
 }
@@ -1907,29 +1940,45 @@ model OfficeNetwork {
 /// One working day of one employee. check_in_at / check_out_at are the ORIGINAL server times and never change;
 /// an approved correction is applied through corrected_* so the original is always kept (plan section 11).
 model AttendanceRecord {
-  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  employeeId          String    @map("employee_id") @db.Uuid
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employeeId              String    @map("employee_id") @db.Uuid
   /// The calendar day in Pakistan time.
-  workDate            DateTime  @map("work_date") @db.Date
-  checkInAt           DateTime? @map("check_in_at") @db.Timestamptz(3)
-  checkOutAt          DateTime? @map("check_out_at") @db.Timestamptz(3)
-  checkInIp           String?   @map("check_in_ip")
-  checkOutIp          String?   @map("check_out_ip")
+  workDate                DateTime  @map("work_date") @db.Date
+  checkInAt               DateTime? @map("check_in_at") @db.Timestamptz(3)
+  checkOutAt              DateTime? @map("check_out_at") @db.Timestamptz(3)
+  checkInIp               String?   @map("check_in_ip")
+  checkOutIp              String?   @map("check_out_ip")
   /// Minutes after start + grace (0 = on time). Recomputed when a correction is approved.
-  lateMinutes         Int       @default(0) @map("late_minutes")
+  lateMinutes             Int       @default(0) @map("late_minutes")
   /// The system closed the day at the end of working hours because nobody checked out.
-  missedCheckout      Boolean   @default(false) @map("missed_checkout")
-  autoClosedAt        DateTime? @map("auto_closed_at") @db.Timestamptz(3)
-  correctedCheckInAt  DateTime? @map("corrected_check_in_at") @db.Timestamptz(3)
-  correctedCheckOutAt DateTime? @map("corrected_check_out_at") @db.Timestamptz(3)
-  scheduleId          String?   @map("schedule_id") @db.Uuid
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdBy           String?   @map("created_by") @db.Uuid
-  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedBy           String?   @map("updated_by") @db.Uuid
+  missedCheckout          Boolean   @default(false) @map("missed_checkout")
+  autoClosedAt            DateTime? @map("auto_closed_at") @db.Timestamptz(3)
+  correctedCheckInAt      DateTime? @map("corrected_check_in_at") @db.Timestamptz(3)
+  correctedCheckOutAt     DateTime? @map("corrected_check_out_at") @db.Timestamptz(3)
+  scheduleId              String?   @map("schedule_id") @db.Uuid
+  /// Day header, rewritten from the day's sessions in the same transaction as every session change (headerFrom).
+  /// Earliest effective check-in of the day. Used for lateness and "checked in at".
+  firstInAt               DateTime? @map("first_in_at") @db.Timestamptz(3)
+  /// Latest effective check-out (null while a session is open).
+  lastOutAt               DateTime? @map("last_out_at") @db.Timestamptz(3)
+  /// True while one session of the day is open ("at work now").
+  openSession             Boolean   @default(false) @map("open_session")
+  /// Stored totals of the CLOSED sessions, whole minutes rounded down once. regular + additional = worked (database rule).
+  workedMinutes           Int       @default(0) @map("worked_minutes")
+  regularMinutes          Int       @default(0) @map("regular_minutes")
+  additionalMinutes       Int       @default(0) @map("additional_minutes")
+  /// The regular-hours threshold fixed at the day's first session. Null = 420.
+  regularThresholdMinutes Int?      @map("regular_threshold_minutes")
+  /// Sessions closed by the idle rule. Never counted as missed check-outs.
+  autoCheckoutCount       Int       @default(0) @map("auto_checkout_count")
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy               String?   @map("created_by") @db.Uuid
+  updatedAt               DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy               String?   @map("updated_by") @db.Uuid
 
   employee    Employee               @relation(fields: [employeeId], references: [id])
   corrections AttendanceCorrection[]
+  sessions    AttendanceSession[]
 
   @@unique([employeeId, workDate])
   @@index([workDate])
@@ -1944,6 +1993,10 @@ model AttendanceCorrection {
   recordId            String?          @map("record_id") @db.Uuid
   requestedCheckInAt  DateTime?        @map("requested_check_in_at") @db.Timestamptz(3)
   requestedCheckOutAt DateTime?        @map("requested_check_out_at") @db.Timestamptz(3)
+  /// The session to fix. Null for a day with one session (old requests) or when adding a session.
+  sessionId           String?          @map("session_id") @db.Uuid
+  /// True when the request adds a missing session instead of fixing one.
+  addSession          Boolean          @default(false) @map("add_session")
   reason              String
   status              CorrectionStatus @default(pending)
   decidedBy           String?          @map("decided_by") @db.Uuid
@@ -1954,13 +2007,57 @@ model AttendanceCorrection {
   updatedAt           DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedBy           String?          @map("updated_by") @db.Uuid
 
-  employee Employee          @relation(fields: [employeeId], references: [id])
-  record   AttendanceRecord? @relation(fields: [recordId], references: [id])
+  employee Employee           @relation(fields: [employeeId], references: [id])
+  record   AttendanceRecord?  @relation(fields: [recordId], references: [id])
+  session  AttendanceSession? @relation(fields: [sessionId], references: [id])
 
   @@index([employeeId, workDate])
   @@index([status])
   @@index([recordId])
+  @@index([sessionId])
   @@map("attendance_corrections")
+}
+
+/// One check-in to check-out of one employee, under the day record (the day header). Many per work day.
+/// check_in_at / check_out_at are the ORIGINAL server times: set once, never changed. Approved corrections go to corrected_*.
+/// Database rules (migration 20261225090000_m7_attendance_sessions): one open session per person (partial unique index),
+/// no overlapping effective ranges (trigger, legacy_unclosed ignored), never deleted, locked months refused,
+/// work_date and employee equal the day record's.
+model AttendanceSession {
+  id                  String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employeeId          String                        @map("employee_id") @db.Uuid
+  recordId            String                        @map("record_id") @db.Uuid
+  /// The work day of the check-in (noon to noon, Pakistan time). Equals the day record's work_date.
+  workDate            DateTime                      @map("work_date") @db.Date
+  /// Null only for a session added by a correction (origin = correction).
+  checkInAt           DateTime?                     @map("check_in_at") @db.Timestamptz(3)
+  checkOutAt          DateTime?                     @map("check_out_at") @db.Timestamptz(3)
+  correctedCheckInAt  DateTime?                     @map("corrected_check_in_at") @db.Timestamptz(3)
+  correctedCheckOutAt DateTime?                     @map("corrected_check_out_at") @db.Timestamptz(3)
+  /// Never shown to managers.
+  checkInIp           String?                       @map("check_in_ip")
+  checkOutIp          String?                       @map("check_out_ip")
+  origin              AttendanceSessionOrigin
+  /// Null while open.
+  closeReason         AttendanceSessionCloseReason? @map("close_reason")
+  state               AttendanceSessionState        @default(active)
+  /// True for rows copied from old days by the migration.
+  legacy              Boolean                       @default(false)
+  /// Set when the system closed it: the last activity used, and the moment it noticed.
+  lastActivityAt      DateTime?                     @map("last_activity_at") @db.Timestamptz(3)
+  autoClosedAt        DateTime?                     @map("auto_closed_at") @db.Timestamptz(3)
+  createdAt           DateTime                      @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy           String?                       @map("created_by") @db.Uuid
+  updatedAt           DateTime                      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy           String?                       @map("updated_by") @db.Uuid
+
+  employee    Employee               @relation(fields: [employeeId], references: [id])
+  record      AttendanceRecord       @relation(fields: [recordId], references: [id])
+  corrections AttendanceCorrection[]
+
+  @@index([employeeId, workDate])
+  @@index([recordId])
+  @@map("attendance_sessions")
 }
 
 /// Leave types (casual, sick, annual, unpaid...). Set in settings; the seeded rows are development defaults only.
@@ -2135,30 +2232,34 @@ model PayrollRun {
 
 /// One employee's salary in one run. Amounts are a snapshot taken at calculation; an approved run's lines never change.
 model PayrollLine {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  runId            String   @map("run_id") @db.Uuid
-  employeeId       String   @map("employee_id") @db.Uuid
-  baseSalary       Decimal  @map("base_salary") @db.Decimal(12, 2)
-  allowances       Decimal  @db.Decimal(12, 2)
-  bonus            Decimal  @default(0) @db.Decimal(12, 2)
-  unpaidDays       Decimal  @default(0) @map("unpaid_days") @db.Decimal(5, 1)
-  unpaidDeduction  Decimal  @default(0) @map("unpaid_deduction") @db.Decimal(12, 2)
-  taxableIncome    Decimal  @default(0) @map("taxable_income") @db.Decimal(12, 2)
-  tax              Decimal  @default(0) @db.Decimal(12, 2)
-  advanceDeduction Decimal  @default(0) @map("advance_deduction") @db.Decimal(12, 2)
-  otherDeductions  Decimal  @default(0) @map("other_deductions") @db.Decimal(12, 2)
-  net              Decimal  @db.Decimal(12, 2)
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId             String   @map("run_id") @db.Uuid
+  employeeId        String   @map("employee_id") @db.Uuid
+  baseSalary        Decimal  @map("base_salary") @db.Decimal(12, 2)
+  allowances        Decimal  @db.Decimal(12, 2)
+  bonus             Decimal  @default(0) @db.Decimal(12, 2)
+  unpaidDays        Decimal  @default(0) @map("unpaid_days") @db.Decimal(5, 1)
+  unpaidDeduction   Decimal  @default(0) @map("unpaid_deduction") @db.Decimal(12, 2)
+  taxableIncome     Decimal  @default(0) @map("taxable_income") @db.Decimal(12, 2)
+  tax               Decimal  @default(0) @db.Decimal(12, 2)
+  advanceDeduction  Decimal  @default(0) @map("advance_deduction") @db.Decimal(12, 2)
+  otherDeductions   Decimal  @default(0) @map("other_deductions") @db.Decimal(12, 2)
+  net               Decimal  @db.Decimal(12, 2)
   /// Attendance facts for information (plan: only unpaid leave is deducted).
-  workingDays      Int      @map("working_days")
-  presentDays      Int      @default(0) @map("present_days")
-  lateDays         Int      @default(0) @map("late_days")
-  absentDays       Int      @default(0) @map("absent_days")
+  workingDays       Int      @map("working_days")
+  presentDays       Int      @default(0) @map("present_days")
+  lateDays          Int      @default(0) @map("late_days")
+  absentDays        Int      @default(0) @map("absent_days")
+  /// Worked hours for information only (no money changes). Null on lines calculated before they were recorded ("not recorded").
+  regularMinutes    Int?     @map("regular_minutes")
+  additionalMinutes Int?     @map("additional_minutes")
+  autoCheckouts     Int?     @map("auto_checkouts")
   /// Things a person must look at (joined or left during the month, no pay on file...). JSON array of codes.
-  flags            Json     @default("[]")
+  flags             Json     @default("[]")
   /// Fixed salary payroll: a short note on the line, typed by Finance while the month is open.
-  note             String?
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  note              String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   run      PayrollRun      @relation(fields: [runId], references: [id])
   employee Employee        @relation(fields: [employeeId], references: [id])
@@ -2310,34 +2411,34 @@ model FinalSettlement {
 
 /// Chart of accounts: 1000 assets, 2000 liabilities, 3000 equity, 4000 income, 5000 expenses.
 model LedgerAccount {
-  id                    String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code                  String       @unique
+  id                    String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                  String                @unique
   name                  String
-  group                 AccountGroup @map("account_group")
-  parentId              String?      @map("parent_id") @db.Uuid
-  currency              Currency     @default(PKR)
-  isBank                Boolean      @default(false) @map("is_bank")
+  group                 AccountGroup          @map("account_group")
+  parentId              String?               @map("parent_id") @db.Uuid
+  currency              Currency              @default(PKR)
+  isBank                Boolean               @default(false) @map("is_bank")
   /// Share capital and loan accounts: every entry touching them needs the Owner (plan section 13).
-  requiresOwnerApproval Boolean      @default(false) @map("requires_owner_approval")
+  requiresOwnerApproval Boolean               @default(false) @map("requires_owner_approval")
   /// Feeds other comprehensive income (the accountant confirms which, plan section 14).
-  isOci                 Boolean      @default(false) @map("is_oci")
+  isOci                 Boolean               @default(false) @map("is_oci")
   /// A system role used by automatic postings, e.g. salary_expense, salary_payable, tax_payable, employee_advances.
-  systemRole            String?      @unique @map("system_role")
+  systemRole            String?               @unique @map("system_role")
   /// A longer note (up to 2000 characters, checked by the database too). Bank accounts are ledger accounts: their note is here.
   notes                 String?
   /// Module 10: what the account IS (24 roles), which decides its place in the statements. Null = not mapped yet. The database
   /// checks it against the group, forces `cash` on a bank account and refuses a change once the account has posted lines in a closed month.
   statementRole         AccountStatementRole? @map("statement_role")
-  archivedAt            DateTime?    @map("archived_at") @db.Timestamptz(3)
-  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdBy             String?      @map("created_by") @db.Uuid
-  updatedAt             DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedBy             String?      @map("updated_by") @db.Uuid
+  archivedAt            DateTime?             @map("archived_at") @db.Timestamptz(3)
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy             String?               @map("created_by") @db.Uuid
+  updatedAt             DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy             String?               @map("updated_by") @db.Uuid
 
-  parent   LedgerAccount?     @relation("AccountParent", fields: [parentId], references: [id])
-  children LedgerAccount[]    @relation("AccountParent")
-  lines    JournalLine[]
-  bank     BankAccountDetail?
+  parent                LedgerAccount?         @relation("AccountParent", fields: [parentId], references: [id])
+  children              LedgerAccount[]        @relation("AccountParent")
+  lines                 JournalLine[]
+  bank                  BankAccountDetail?
   financeStatementLines FinanceStatementLine[]
 
   @@index([group])
@@ -2505,17 +2606,17 @@ model JournalEntry {
   updatedAt      DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedBy      String?            @map("updated_by") @db.Uuid
 
-  project    FinanceProject?     @relation(fields: [projectId], references: [id])
-  reversalOf JournalEntry?       @relation("Reversal", fields: [reversalOfId], references: [id])
-  reversedBy JournalEntry[]      @relation("Reversal")
+  project       FinanceProject?     @relation(fields: [projectId], references: [id])
+  reversalOf    JournalEntry?       @relation("Reversal", fields: [reversalOfId], references: [id])
+  reversedBy    JournalEntry[]      @relation("Reversal")
   /// Module 11: the posted original this entry is the corrected copy of, and the copies of this entry (one at most is not rejected).
-  corrects    JournalEntry?      @relation("Correction", fields: [correctsId], references: [id])
-  correctedBy JournalEntry[]     @relation("Correction")
-  lines      JournalLine[]
-  events     JournalEntryEvent[]
-  receipts   Receipt[]
+  corrects      JournalEntry?       @relation("Correction", fields: [correctsId], references: [id])
+  correctedBy   JournalEntry[]      @relation("Correction")
+  lines         JournalLine[]
+  events        JournalEntryEvent[]
+  receipts      Receipt[]
   dailyExpenses DailyExpense[]
-  links      JournalEntryLink[]
+  links         JournalEntryLink[]
 
   @@unique([source, sourceRef, purpose])
   @@index([entryDate])
@@ -2526,22 +2627,22 @@ model JournalEntry {
 }
 
 model JournalLine {
-  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  entryId     String   @map("entry_id") @db.Uuid
-  lineNo      Int      @map("line_no")
-  accountId   String   @map("account_id") @db.Uuid
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entryId     String        @map("entry_id") @db.Uuid
+  lineNo      Int           @map("line_no")
+  accountId   String        @map("account_id") @db.Uuid
   description String?
   /// In the entry currency.
-  debit       Decimal  @default(0) @db.Decimal(14, 2)
-  credit      Decimal  @default(0) @db.Decimal(14, 2)
+  debit       Decimal       @default(0) @db.Decimal(14, 2)
+  credit      Decimal       @default(0) @db.Decimal(14, 2)
   /// In PKR (amount x exchange rate, rounded to 2 decimals).
-  baseDebit   Decimal  @default(0) @map("base_debit") @db.Decimal(14, 2)
-  baseCredit  Decimal  @default(0) @map("base_credit") @db.Decimal(14, 2)
-  partyId     String?  @map("party_id") @db.Uuid
-  employeeId  String?  @map("employee_id") @db.Uuid
+  baseDebit   Decimal       @default(0) @map("base_debit") @db.Decimal(14, 2)
+  baseCredit  Decimal       @default(0) @map("base_credit") @db.Decimal(14, 2)
+  partyId     String?       @map("party_id") @db.Uuid
+  employeeId  String?       @map("employee_id") @db.Uuid
   /// The account type shown in the ledger for this line; null = the type of its account.
   accountType AccountGroup? @map("account_type")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   entry    JournalEntry        @relation(fields: [entryId], references: [id])
   account  LedgerAccount       @relation(fields: [accountId], references: [id])
@@ -2625,16 +2726,16 @@ model Invoice {
   paidEventAt       DateTime?     @map("paid_event_at") @db.Timestamptz(3)
   overdueEventAt    DateTime?     @map("overdue_event_at") @db.Timestamptz(3)
 
-  party         Party                  @relation(fields: [partyId], references: [id])
-  lines         InvoiceLine[]
-  allocations   PaymentAllocation[]
-  recurringRule RecurringBillingRule?  @relation(fields: [recurringRuleId], references: [id])
+  party               Party                  @relation(fields: [partyId], references: [id])
+  lines               InvoiceLine[]
+  allocations         PaymentAllocation[]
+  recurringRule       RecurringBillingRule?  @relation(fields: [recurringRuleId], references: [id])
   /// Module 15.7: the commission line of a deal's own invoice (a relation only; no column on invoices).
   salesCommissionLine SalesCommissionLine?
-  assignedTo    Employee?              @relation("InvoiceAssignee", fields: [assignedToId], references: [id])
-  reminders     InvoiceReminder[]
-  emails        BillingCustomerEmail[]
-  attachments   Receipt[]
+  assignedTo          Employee?              @relation("InvoiceAssignee", fields: [assignedToId], references: [id])
+  reminders           InvoiceReminder[]
+  emails              BillingCustomerEmail[]
+  attachments         Receipt[]
 
   @@unique([recurringRuleId, periodStart])
   @@index([partyId])
@@ -2795,9 +2896,9 @@ model Receipt {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   createdBy        String?   @map("created_by") @db.Uuid
 
-  bill  Bill?         @relation(fields: [billId], references: [id])
-  entry JournalEntry? @relation(fields: [entryId], references: [id])
-  invoice Invoice?    @relation(fields: [invoiceId], references: [id])
+  bill    Bill?         @relation(fields: [billId], references: [id])
+  entry   JournalEntry? @relation(fields: [entryId], references: [id])
+  invoice Invoice?      @relation(fields: [invoiceId], references: [id])
 
   @@index([billId])
   @@index([entryId])
@@ -3217,41 +3318,41 @@ model BillingCustomerEmail {
 
 /// Aceva's own tools and services (Apollo, domains, mailboxes, AI tools, hosting, APIs...).
 model Subscription {
-  id              String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// SUB-2026-0001, from a database sequence.
-  number          String             @unique @default(dbgenerated("((('SUB-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('subscription_seq'::regclass))::text, 4, '0'::text))"))
-  vendor          String
-  product         String
-  category        String
+  number            String             @unique @default(dbgenerated("((('SUB-'::text || to_char(now(), 'YYYY'::text)) || '-'::text) || lpad((nextval('subscription_seq'::regclass))::text, 4, '0'::text))"))
+  vendor            String
+  product           String
+  category          String
   /// The person responsible: renewal alerts go to them.
-  ownerId         String             @map("owner_id") @db.Uuid
-  plan            String
-  cost            Decimal            @db.Decimal(14, 2)
-  currency        Currency
-  period          SubscriptionPeriod
-  renewalDate     DateTime           @map("renewal_date") @db.Date
-  alertDaysBefore Int                @map("alert_days_before")
-  seats           Int?
-  usageMetric     String?            @map("usage_metric")
-  usageUnit       String?            @map("usage_unit")
-  usageLimit      Decimal?           @map("usage_limit") @db.Decimal(18, 4)
-  notes           String?
-  description     String?
-  startDate       DateTime?          @map("start_date") @db.Date
+  ownerId           String             @map("owner_id") @db.Uuid
+  plan              String
+  cost              Decimal            @db.Decimal(14, 2)
+  currency          Currency
+  period            SubscriptionPeriod
+  renewalDate       DateTime           @map("renewal_date") @db.Date
+  alertDaysBefore   Int                @map("alert_days_before")
+  seats             Int?
+  usageMetric       String?            @map("usage_metric")
+  usageUnit         String?            @map("usage_unit")
+  usageLimit        Decimal?           @map("usage_limit") @db.Decimal(18, 4)
+  notes             String?
+  description       String?
+  startDate         DateTime?          @map("start_date") @db.Date
   /// For the 'custom' period: how many months one payment covers.
-  customMonths    Int?               @map("custom_months")
+  customMonths      Int?               @map("custom_months")
   /// 'paid', 'unpaid' or 'pending': the current billing period, set by hand.
-  paymentStatus   String             @default("pending") @map("payment_status")
-  paymentMethod   String?            @map("payment_method")
-  associatedAccount String?          @map("associated_account")
-  removedAt       DateTime?          @map("removed_at") @db.Timestamptz(3)
-  removedBy       String?            @map("removed_by") @db.Uuid
-  status          SubscriptionStatus @default(active)
-  cancelledAt     DateTime?          @map("cancelled_at") @db.Timestamptz(3)
-  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  createdBy       String?            @map("created_by") @db.Uuid
-  updatedAt       DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedBy       String?            @map("updated_by") @db.Uuid
+  paymentStatus     String             @default("pending") @map("payment_status")
+  paymentMethod     String?            @map("payment_method")
+  associatedAccount String?            @map("associated_account")
+  removedAt         DateTime?          @map("removed_at") @db.Timestamptz(3)
+  removedBy         String?            @map("removed_by") @db.Uuid
+  status            SubscriptionStatus @default(active)
+  cancelledAt       DateTime?          @map("cancelled_at") @db.Timestamptz(3)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy         String?            @map("created_by") @db.Uuid
+  updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy         String?            @map("updated_by") @db.Uuid
 
   owner         Employee                   @relation("SubscriptionOwner", fields: [ownerId], references: [id])
   renewalEvents SubscriptionRenewalEvent[]
@@ -3307,23 +3408,23 @@ model UsageSnapshot {
 
 /// What a subscription cost in a month. Estimated unless it is backed by a Module 9 bill or the provider's invoice reference.
 model SubscriptionCost {
-  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  subscriptionId String   @map("subscription_id") @db.Uuid
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subscriptionId String    @map("subscription_id") @db.Uuid
   /// YYYY-MM
   month          String
-  amount         Decimal  @db.Decimal(14, 2)
+  amount         Decimal   @db.Decimal(14, 2)
   currency       Currency
   estimated      Boolean
-  billId         String?  @map("bill_id") @db.Uuid
+  billId         String?   @map("bill_id") @db.Uuid
   reference      String?
   paymentStatus  String    @default("unpaid") @map("payment_status")
   paidOn         DateTime? @map("paid_on") @db.Date
   paymentMethod  String?   @map("payment_method")
   note           String?
-  enteredBy      String?  @map("entered_by") @db.Uuid
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  updatedBy      String?  @map("updated_by") @db.Uuid
+  enteredBy      String?   @map("entered_by") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedBy      String?   @map("updated_by") @db.Uuid
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id])
 
@@ -3404,7 +3505,7 @@ model Conversation {
   pins             PinnedMessage[]
   departmentAccess DepartmentChannelAccess[]
 
-  files          CommsFile[]
+  files CommsFile[]
 
   @@index([departmentId])
   @@index([projectId])
@@ -3501,8 +3602,8 @@ model Message {
   saves        SavedMessage[]
   pin          PinnedMessage?
 
-  files        CommsFile[]
-  taskLink     MessageTaskLink?
+  files    CommsFile[]
+  taskLink MessageTaskLink?
 
   @@unique([conversationId, seq])
   @@unique([authorId, clientKey])
@@ -3871,13 +3972,13 @@ model SalesLead {
   /// M15.4: the import that added the lead (who imported it and when is on the batch).
   importBatchId   String?         @map("import_batch_id") @db.Uuid
 
-  company    SalesCompany?   @relation(fields: [companyId], references: [id])
-  deals      SalesDeal[]
-  activities SalesActivity[]
-  owner   Employee      @relation("SalesLeadOwner", fields: [ownerId], references: [id])
-  importBatch SalesImportBatch? @relation(fields: [importBatchId], references: [id])
-  dncEntries  SalesDncEntry[]
-  archives    SalesLeadArchive[]
+  company          SalesCompany?           @relation(fields: [companyId], references: [id])
+  deals            SalesDeal[]
+  activities       SalesActivity[]
+  owner            Employee                @relation("SalesLeadOwner", fields: [ownerId], references: [id])
+  importBatch      SalesImportBatch?       @relation(fields: [importBatchId], references: [id])
+  dncEntries       SalesDncEntry[]
+  archives         SalesLeadArchive[]
   integrationItems IntegrationItem[]
   emailChecks      IntegrationEmailCheck[]
 
@@ -3974,15 +4075,15 @@ model SalesDeal {
   updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   updatedBy        String?          @map("updated_by") @db.Uuid
 
-  lead           SalesLead          @relation(fields: [leadId], references: [id])
-  company        SalesCompany       @relation(fields: [companyId], references: [id])
-  owner          Employee           @relation("SalesDealOwner", fields: [ownerId], references: [id])
-  wonRequestedBy Employee?          @relation("SalesDealWonRequester", fields: [wonRequestedById], references: [id])
-  wonConfirmedBy Employee?          @relation("SalesDealWonConfirmer", fields: [wonConfirmedById], references: [id])
-  history        SalesDealHistory[]
-  activities     SalesActivity[]
-  wonExceptions  SalesWonException[]
-  commissionLine SalesCommissionLine?
+  lead                  SalesLead                   @relation(fields: [leadId], references: [id])
+  company               SalesCompany                @relation(fields: [companyId], references: [id])
+  owner                 Employee                    @relation("SalesDealOwner", fields: [ownerId], references: [id])
+  wonRequestedBy        Employee?                   @relation("SalesDealWonRequester", fields: [wonRequestedById], references: [id])
+  wonConfirmedBy        Employee?                   @relation("SalesDealWonConfirmer", fields: [wonConfirmedById], references: [id])
+  history               SalesDealHistory[]
+  activities            SalesActivity[]
+  wonExceptions         SalesWonException[]
+  commissionLine        SalesCommissionLine?
   commissionEligibility SalesCommissionEligibility?
 
   @@index([ownerId, stage])
@@ -4057,9 +4158,9 @@ model SalesActivity {
   externalId  String?           @map("external_id")
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  lead  SalesLead  @relation(fields: [leadId], references: [id])
-  deal  SalesDeal? @relation(fields: [dealId], references: [id])
-  actor Employee?  @relation(fields: [actorId], references: [id])
+  lead             SalesLead         @relation(fields: [leadId], references: [id])
+  deal             SalesDeal?        @relation(fields: [dealId], references: [id])
+  actor            Employee?         @relation(fields: [actorId], references: [id])
   integrationItems IntegrationItem[]
 
   @@index([leadId, occurredAt])

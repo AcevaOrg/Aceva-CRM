@@ -4,7 +4,7 @@ import { JobRunner } from '../src/jobs/job-runner.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
-import { API, m7Personas, pkAt } from './m7-support';
+import { API, m7Personas, pkAt, workUntil } from './m7-support';
 
 /**
  * Working hours that run past midnight: 7:00 PM to 2:00 AM, Monday to Friday, 15 minutes grace. A shift belongs to the day it
@@ -76,14 +76,18 @@ describe('saving working hours that run past midnight', () => {
 });
 
 describe('the evening: check-in opens at 7:00 PM and stays open until midnight', () => {
-  it('is closed at 6:59 PM and says when it opens and that the hours end the next morning', async () => {
+  it('at 6:59 PM says when the official hours start and that they end the next morning; an early check-in is accepted', async () => {
     pkAt(t, '2027-03-01', '18:59');
     const res = await today(DEV1);
-    expect(res).toMatchObject({ date: '2027-03-01', workingDay: true, canCheckIn: false, checkInWindow: 'before_hours', nextCheckIn: { date: '2027-03-01', start: '19:00' } });
+    // Replaced rule (Q1): check-in is possible at any time, so canCheckIn is true before the official start.
+    expect(res).toMatchObject({ date: '2027-03-01', workingDay: true, canCheckIn: true, checkInWindow: 'before_hours', nextCheckIn: { date: '2027-03-01', start: '19:00' } });
     expect(res.schedule).toMatchObject({ start: '19:00', end: '02:00', endsNextDay: true });
-    const refused = await checkIn(DEV1);
-    expect(refused.status).toBe(403);
-    expect(refused.body).toMatchObject({ code: 'outside_working_hours', message: 'Check-in opens at 7:00 PM. Working hours are 7:00 PM to 2:00 AM the next morning (Pakistan time).' });
+    // Replaced rule (Q1): this check-in was refused with 403 outside_working_hours. Another person checks in early (on time) and
+    // out again, so DEV1's evening below is unchanged.
+    const early = await checkIn(DIRECTOR);
+    expect(early.status).toBe(200);
+    expect(early.body).toMatchObject({ date: '2027-03-01', lateMinutes: 0, status: 'on_time' });
+    expect((await checkOut(DIRECTOR)).status).toBe(200);
     expect(await recordOf(DEV1, '2027-03-01')).toBeNull();
   });
 
@@ -96,23 +100,24 @@ describe('the evening: check-in opens at 7:00 PM and stays open until midnight',
     expect(res.body).toMatchObject({ date: '2027-03-01', lateMinutes: 0, status: 'on_time', canCheckIn: false, canCheckOut: true });
   });
 
-  it('7:16 PM is one minute late, and the day is closed at 2:00 AM the next morning', async () => {
+  it('7:16 PM is one minute late, and nothing is planned to close the day at 2:00 AM', async () => {
     pkAt(t, '2027-03-01', '19:16');
     expect((await checkIn(DEV2)).body).toMatchObject({ lateMinutes: 1, status: 'late' });
     const record = await recordOf(DEV2, '2027-03-01');
-    const job = await prisma.scheduledJob.findUniqueOrThrow({ where: { dedupeKey: `attendance.close:${record!.id}` } });
-    expect(job.runAt.toISOString()).toBe('2027-03-01T21:00:00.000Z'); // 2:00 AM on 2 March in Pakistan
+    // Replaced rule (D2): the 2:00 AM close job is retired; nothing is planned.
+    expect(await prisma.scheduledJob.findUnique({ where: { dedupeKey: `attendance.close:${record!.id}` } })).toBeNull();
   });
 
   it('shows a night shift that is still going as not over: nobody is absent from it yet', async () => {
-    pkAt(t, '2027-03-01', '23:30');
+    await workUntil(t, as, [DEV1, DEV2], '2027-03-01', '23:30'); // the two checked-in people work through the evening
     expect((await monthDay(DEV3, '2027-03', '2027-03-01')).status).toBe('future');
   });
 });
 
 describe('after midnight: still last night’s shift', () => {
   it('a person who checked in last evening sees the same day and checks out at 12:30 AM on it', async () => {
-    pkAt(t, '2027-03-02', '00:30');
+    // DEV1 and DEV2 work through the evening (more than 30 minutes without activity would check them out automatically).
+    await workUntil(t, as, [DEV1, DEV2], '2027-03-02', '00:30');
     const before = await today(DEV1);
     expect(before).toMatchObject({ date: '2027-03-01', canCheckIn: false, canCheckOut: true, checkInWindow: 'open', status: 'on_time' });
     const res = await checkOut(DEV1);
@@ -125,7 +130,7 @@ describe('after midnight: still last night’s shift', () => {
   });
 
   it('a person who has not checked in yet can still check in at 1:00 AM; it counts for Monday and is late from 7:15 PM', async () => {
-    pkAt(t, '2027-03-02', '01:00');
+    await workUntil(t, as, [DEV2], '2027-03-02', '01:00'); // DEV2 is still checked in and working
     const before = await today(SQA1);
     expect(before).toMatchObject({ date: '2027-03-01', canCheckIn: true, checkInWindow: 'open', status: 'future' });
     const res = await checkIn(SQA1);
@@ -134,8 +139,8 @@ describe('after midnight: still last night’s shift', () => {
     const record = await recordOf(SQA1, '2027-03-01');
     expect(record!.lateMinutes).toBe(345);
     expect(await recordOf(SQA1, '2027-03-02')).toBeNull();
-    const job = await prisma.scheduledJob.findUniqueOrThrow({ where: { dedupeKey: `attendance.close:${record!.id}` } });
-    expect(job.runAt.toISOString()).toBe('2027-03-01T21:00:00.000Z');
+    // Replaced rule (D2): no 2:00 AM close job is planned.
+    expect(await prisma.scheduledJob.findUnique({ where: { dedupeKey: `attendance.close:${record!.id}` } })).toBeNull();
   });
 
   it('the team board shows Monday’s night until it ends, not an empty Tuesday', async () => {
@@ -147,37 +152,39 @@ describe('after midnight: still last night’s shift', () => {
     expect(row(DEV3)?.state).toBe('not_in');
   });
 
-  it('closes the people who did not check out at 2:00 AM and marks it a missed check-out', async () => {
+  it('closes nobody at 2:00 AM: a session that runs past the end of hours stays open and is no missed check-out', async () => {
+    // Replaced rule (D2): the people who had not checked out were closed at 2:00 AM and marked missed check-out.
+    await workUntil(t, as, [DEV2], '2027-03-02', '02:00'); // DEV2 is still checked in and working
     pkAt(t, '2027-03-02', '02:00', 5);
     await t.app.get(JobRunner).tick();
     const dev2 = await recordOf(DEV2, '2027-03-01');
-    expect(dev2).toMatchObject({ missedCheckout: true });
-    expect(dev2!.checkOutAt!.toISOString()).toBe('2027-03-01T21:00:00.000Z');
-    expect((await recordOf(SQA1, '2027-03-01'))!.missedCheckout).toBe(true);
+    expect(dev2).toMatchObject({ missedCheckout: false, checkOutAt: null, openSession: true });
+    expect(await recordOf(SQA1, '2027-03-01')).toMatchObject({ missedCheckout: false, checkOutAt: null });
     expect((await recordOf(DEV1, '2027-03-01'))!.missedCheckout).toBe(false); // checked out by hand
-    expect(await prisma.auditLog.count({ where: { action: 'attendance.auto_closed' } })).toBe(2);
+    expect(await prisma.auditLog.count({ where: { action: 'attendance.auto_closed' } })).toBe(0);
   });
 
-  it('at 2:05 AM the night is over: check-in is for the evening, the person who was closed cannot check out again, and a no-show is absent', async () => {
-    pkAt(t, '2027-03-02', '02:05');
+  it('at 2:05 AM the official hours are over but the work day is not: the open session checks out, and a no-show is not absent yet', async () => {
+    // Replaced rules (D1, D2, Q1): until noon a moment still belongs to Monday's work day, check-in is possible at any time, the
+    // session left open at 2:00 AM checks out normally, and nobody is absent from Monday before the work day ends at noon.
+    await workUntil(t, as, [DEV2], '2027-03-02', '02:05'); // DEV2 is still checked in and working
     const res = await today(DEV3);
-    expect(res).toMatchObject({ date: '2027-03-02', canCheckIn: false, checkInWindow: 'before_hours', nextCheckIn: { date: '2027-03-02', start: '19:00' } });
-    const refused = await checkIn(DEV3);
-    expect(refused.status).toBe(403);
-    expect(refused.body.message).toBe('Check-in opens at 7:00 PM. Working hours are 7:00 PM to 2:00 AM the next morning (Pakistan time).');
-    const again = await checkOut(DEV2);
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe('already_checked_out');
-    expect((await monthDay(DEV3, '2027-03', '2027-03-01')).status).toBe('absent');
-    expect((await monthDay(DEV2, '2027-03', '2027-03-01')).status).toBe('missed_checkout');
+    expect(res).toMatchObject({ date: '2027-03-01', canCheckIn: true, checkInWindow: 'before_hours', nextCheckIn: { date: '2027-03-02', start: '19:00' } });
+    const out = await checkOut(DEV2);
+    expect(out.status).toBe(200);
+    expect(out.body).toMatchObject({ date: '2027-03-01', canCheckOut: false });
+    expect((await monthDay(DEV3, '2027-03', '2027-03-01')).status).toBe('future');
+    expect((await monthDay(DEV2, '2027-03', '2027-03-01')).status).toBe('late');
     expect((await monthDay(DEV1, '2027-03', '2027-03-01')).status).toBe('on_time');
   });
 
-  it('a person who never checked in cannot check out, in the daytime either', async () => {
+  it('a person who never checked in cannot check out, in the daytime either; from noon the no-show is absent', async () => {
     pkAt(t, '2027-03-02', '12:00');
     const res = await checkOut(DEV3);
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('not_checked_in');
+    // Moved here from 2:05 AM (D1): Monday's work day ended at noon.
+    expect((await monthDay(DEV3, '2027-03', '2027-03-01')).status).toBe('absent');
   });
 });
 
@@ -209,7 +216,7 @@ describe('Friday night runs into Saturday', () => {
   });
 
   it('Saturday 1:00 AM is still Friday’s shift even though Saturday is a weekend: check-in and check-out work', async () => {
-    pkAt(t, '2027-03-06', '00:50');
+    await workUntil(t, as, [DEV1], '2027-03-06', '00:50'); // DEV1 works through Friday evening
     expect(await today(DEV3)).toMatchObject({ date: '2027-03-05', workingDay: true, canCheckIn: true, checkInWindow: 'open' });
     pkAt(t, '2027-03-06', '01:00');
     expect((await checkIn(DEV3)).status).toBe(200);
@@ -219,36 +226,30 @@ describe('Friday night runs into Saturday', () => {
     expect(await recordOf(DEV1, '2027-03-06')).toBeNull();
   });
 
-  it('Saturday after 2:00 AM and all weekend: a day off, and nothing from Saturday night', async () => {
+  it('Saturday after 2:00 AM is still Friday’s work day until noon; the weekend is a day off where check-in is still possible', async () => {
+    // Replaced rules (D1, Q1): a moment belongs to the work day until noon, and check-in is possible on any day. The official
+    // hours (checkInWindow, nextCheckIn) are unchanged information.
     pkAt(t, '2027-03-06', '02:10');
     const sat = await today(DEV2);
-    expect(sat).toMatchObject({ date: '2027-03-06', workingDay: false, canCheckIn: false, checkInWindow: 'day_off' });
+    expect(sat).toMatchObject({ date: '2027-03-05', workingDay: true, canCheckIn: true, checkInWindow: 'day_off' });
     expect(sat.nextCheckIn).toEqual({ date: '2027-03-08', start: '19:00' });
     pkAt(t, '2027-03-06', '20:00');
-    expect(await today(DEV2)).toMatchObject({ date: '2027-03-06', canCheckIn: false, checkInWindow: 'day_off' });
-    // Sunday 1:00 AM follows Saturday, which was not a working day: there is no night shift to join.
+    expect(await today(DEV2)).toMatchObject({ date: '2027-03-06', canCheckIn: true, checkInWindow: 'day_off' });
+    // Sunday 1:00 AM belongs to Saturday's work day, a day off: the check-in is accepted and is never late.
     pkAt(t, '2027-03-07', '01:00');
-    expect(await today(DEV2)).toMatchObject({ date: '2027-03-07', canCheckIn: false, checkInWindow: 'day_off' });
-    expect((await checkIn(DEV2)).status).toBe(403);
+    expect(await today(DEV2)).toMatchObject({ date: '2027-03-06', canCheckIn: true, checkInWindow: 'day_off' });
+    const sunday = await checkIn(DEV2);
+    expect(sunday.status).toBe(200);
+    expect(sunday.body).toMatchObject({ date: '2027-03-06', workingDay: false, lateMinutes: 0 });
   });
 });
 
 describe('an ordinary day shift is not changed by any of this', () => {
-  it('a 9:00 AM to 6:00 PM schedule still refuses a check-in at 12:30 AM, belongs to today, and closes at 6:00 PM', async () => {
-    // Switch back to day hours from Monday 8 March and look at Monday.
-    await (await as(DIRECTOR)).post(`${API}/settings/work-schedule`).send({ ...night, effectiveFrom: '2027-03-08', start: '09:00', end: '18:00', reason: 'Back to day hours' }).expect(201);
-    pkAt(t, '2027-03-08', '00:30');
-    const early = await today(DEV1);
-    expect(early).toMatchObject({ date: '2027-03-08', checkInWindow: 'before_hours', nextCheckIn: { date: '2027-03-08', start: '09:00' } });
-    expect(early.schedule).toMatchObject({ start: '09:00', end: '18:00', endsNextDay: false });
-    pkAt(t, '2027-03-08', '09:00');
-    const res = await checkIn(DEV1);
-    expect(res.status).toBe(200);
-    const record = await recordOf(DEV1, '2027-03-08');
-    const job = await prisma.scheduledJob.findUniqueOrThrow({ where: { dedupeKey: `attendance.close:${record!.id}` } });
-    expect(job.runAt.toISOString()).toBe('2027-03-08T13:00:00.000Z');
-    // The day before (Sunday) was never a shift: the new calendar day is not pulled back by the old night shift.
-    pkAt(t, '2027-03-09', '00:30');
-    expect(await today(DEV1)).toMatchObject({ date: '2027-03-09', checkInWindow: 'before_hours' });
+  it('a new 9:00 AM to 6:00 PM schedule is refused: working hours must start at or after noon', async () => {
+    // Replaced rule (OQ1, approved): a new schedule that starts before noon is refused, because the attendance day changes at noon.
+    // The old 9:00 to 6:00 behaviour is still covered by the seeded schedule in m7-checkin.test.ts.
+    const refused = await (await as(DIRECTOR)).post(`${API}/settings/work-schedule`).send({ ...night, effectiveFrom: '2027-03-08', start: '09:00', end: '18:00', reason: 'Back to day hours' }).expect(400);
+    expect(refused.body.code).toBe('schedule_starts_before_noon');
+    expect(await prisma.workSchedule.count({ where: { effectiveFrom: new Date('2027-03-08T00:00:00.000Z') } })).toBe(0);
   });
 });

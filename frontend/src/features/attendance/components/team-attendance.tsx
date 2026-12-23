@@ -16,14 +16,14 @@ import type { BadgeTone } from "@/components/ui/badge";
 import { companyMonthKey, companyTodayDate, formatClock, formatMonth, formatTime, monthKey } from "@/lib/dates";
 import { isWorkingDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { useWorkHours } from "../check-in-state";
+import { useRegularMinutes, useWorkHours } from "../check-in-state";
 import { useHolidayList, useTeamMonth, useTeamToday } from "../hooks";
-import { minutesBetween, onTimeUntilLabel } from "../logic";
+import { hoursMinutes, minutesBetween, onTimeUntilLabel } from "../logic";
 import { useAttendanceToday } from "../today";
 import type { TeamTodayRow, TodayState } from "../types";
 
 export const TODAY_STATE: Record<TodayState, { label: string; tone: BadgeTone }> = {
-  in: { label: "In", tone: "success" },
+  in: { label: "At work", tone: "success" },
   late: { label: "Late", tone: "warning" },
   not_in: { label: "Not in yet", tone: "outline" },
   leave: { label: "On leave", tone: "finance" },
@@ -62,7 +62,7 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
           <div className="grid gap-4">
             {!compact && (
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="In" value={count(["in", "checked_out"])} icon={<LogIn />} accent="var(--success)" hint="checked in today" />
+                <StatCard label="At work now" value={count(["in", "late"])} icon={<LogIn />} accent="var(--success)" hint={`a session is open · ${count(["checked_out"])} checked out`} />
                 <StatCard label="Late" value={count(["late"])} icon={<Clock />} accent="var(--warning)" hint={hours ? `after ${onTimeUntilLabel(hours)}` : "after the grace period"} />
                 <StatCard label="Not in yet" value={count(["not_in"])} icon={<UserX />} accent="var(--muted-foreground)" hint={holiday ? `${holiday.name} today` : "no check-in"} />
                 <StatCard label="On leave" value={count(["leave"])} icon={<Palmtree />} accent="var(--zone-finance)" hint="approved leave" />
@@ -70,7 +70,7 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
             )}
             {(holiday || !isWorkingDay(today, holidays.map((h) => h.date))) && (
               <p className="rounded-lg border border-signal/60 bg-signal/20 px-3 py-2 text-[12.5px]">
-                {holiday ? `Today is ${holiday.name}, a public holiday.` : "Today is a weekend."} Check-in is closed today and nobody is marked absent.
+                {holiday ? `Today is ${holiday.name}, a public holiday.` : "Today is a weekend."} Nobody is marked late or absent today; check-ins are still recorded with their hours.
               </p>
             )}
             <ul className={cn("grid gap-2", !compact && "sm:grid-cols-2 xl:grid-cols-3")}>
@@ -83,6 +83,7 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
                   <div className="grid shrink-0 justify-items-end gap-1">
                     <StatusBadge {...TODAY_STATE[r.state]} label={r.state === "leave" && r.leaveTypeName ? `${r.leaveTypeName} leave` : r.state === "late" && r.lateMinutes ? `Late ${minutesLabel(r.lateMinutes)}` : TODAY_STATE[r.state].label} />
                     {r.checkIn && <span className="font-mono text-[11.5px] text-muted-foreground tabular">{formatTime(r.checkIn)}{r.checkOut ? `–${formatTime(r.checkOut)}` : ""}</span>}
+                    {!!r.workedMinutes && <span className="text-[11.5px] text-muted-foreground tabular" title="Closed sessions only; an open session is not counted yet">Worked (closed sessions) {hoursMinutes(r.workedMinutes)}</span>}
                   </div>
                 </li>
               ))}
@@ -98,16 +99,17 @@ export function TeamAttendance() {
   const [month, setMonth] = React.useState(() => companyTodayDate());
   const q = useTeamMonth(monthKey(month));
   const isCurrent = monthKey(month) === companyMonthKey();
+  const regular = hoursMinutes(useRegularMinutes());
   return (
     <div className="grid gap-8">
       <section>
-        <SectionTitle title="Today" description="Check-in time next to the first login from activity tracking, so gaps are easy to spot." />
+        <SectionTitle title="Today" description="Who is at work now (a session is open), the first check-in next to the first login from activity tracking, and the hours worked so far." />
         <TeamTodayBoard />
       </section>
       <section>
         <SectionTitle
           title={`Month summary · ${formatMonth(month)}`}
-          description={isCurrent ? "Working days so far this month." : undefined}
+          description={`${isCurrent ? "Working days so far this month. " : ""}Hours are the sum of each day's closed sessions; the regular hours of each day (now ${regular}) count as regular, the rest as additional (information only).`}
           actions={
             <div className="flex gap-1">
               <Button size="icon-sm" variant="outline" onClick={() => setMonth((m) => addMonths(m, -1))} aria-label="Previous month">
@@ -131,6 +133,23 @@ export function TeamAttendance() {
             { key: "leave", header: "Leave", align: "right", cell: (r) => <span className="tabular">{r.leave}</span>, sortValue: (r) => r.leave },
             { key: "absent", header: "Absent", align: "right", cell: (r) => <span className={cn("tabular", r.absent > 0 && "font-semibold text-danger")}>{r.absent}</span>, sortValue: (r) => r.absent },
             { key: "missed", header: "Missed check-out", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular">{r.missedCheckout}</span>, sortValue: (r) => r.missedCheckout },
+            { key: "worked", header: "Worked (closed sessions)", align: "right", cell: (r) => <span className="tabular">{hoursMinutes(r.workedMinutes)}</span>, sortValue: (r) => r.workedMinutes },
+            { key: "regular", header: "Regular", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular">{hoursMinutes(r.regularMinutes)}</span>, sortValue: (r) => r.regularMinutes },
+            {
+              key: "additional",
+              header: (
+                <Tip content={`Time above the regular hours of each day (now ${regular}). Information only: it changes no pay.`}>
+                  <span tabIndex={0} className="outline-none">
+                    Additional
+                  </span>
+                </Tip>
+              ),
+              align: "right",
+              hideOnMobile: true,
+              cell: (r) => <span className="tabular">{hoursMinutes(r.additionalMinutes)}</span>,
+              sortValue: (r) => r.additionalMinutes,
+            },
+            { key: "auto", header: "Auto check-outs", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular">{r.autoCheckouts}</span>, sortValue: (r) => r.autoCheckouts },
             { key: "avgIn", header: "Avg check-in", align: "right", cell: (r) => <span className="font-mono tabular">{r.avgCheckIn ? formatClock(r.avgCheckIn) : "—"}</span>, sortValue: (r) => r.avgCheckIn ?? "" },
           ]}
         />

@@ -6,7 +6,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createTestPrisma } from './helpers/prisma';
 import { resetTestDatabase } from './helpers/reset-db';
-import { API, m7Personas, pkAt } from './m7-support';
+import { API, m7Personas, pkAt, workUntil } from './m7-support';
 
 /** M7 attendance corrections (plan section 11), April 2027 (5 April 2027 is a Monday). */
 const OWNER = 'ACV-0001';
@@ -57,7 +57,8 @@ describe('M7 corrections: asking', () => {
     pkAt(t, '2027-04-05', '09:40');
     const res = await (await as(DEV1)).post(`${API}/attendance/check-in`).send({}).expect(200);
     expect(res.body.lateMinutes).toBe(25);
-    pkAt(t, '2027-04-05', '18:10');
+    // DEV1 works through the day (more than 30 minutes without activity would check them out automatically).
+    await workUntil(t, as, [DEV1], '2027-04-05', '18:10');
     await (await as(DEV1)).post(`${API}/attendance/check-out`).send({}).expect(200);
   });
 

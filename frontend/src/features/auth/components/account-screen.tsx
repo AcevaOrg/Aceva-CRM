@@ -118,8 +118,7 @@ function Overview() {
           </CardHeader>
           <CardContent>
             <ul className="grid gap-2 text-[13px]">
-              <li className="flex gap-2"><Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> Signed out after 30 minutes without activity (10 minutes on finance screens).</li>
-              <li className="flex gap-2"><Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> Signed out after 12 hours in any case, and everyone is signed out at 2:00 AM.</li>
+              <li className="flex gap-2"><Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> You are signed out after 30 minutes without activity (10 minutes on finance screens), after 12 hours at most, and at 2:00 AM unless you are checked in.</li>
               <li className="flex gap-2"><KeyRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> 5 wrong passwords lock the account until a manager above you, or HR, unlocks it.</li>
             </ul>
           </CardContent>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Env } from '../config/env';
 import { ActivityClockGate } from './activity-clock-gate.service';
 
-/** The check-in rule at the point where records are written, with the attendance table as a stub. */
+/** The check-in rule at the point where records are written, with the attendance sessions table as a stub. */
 const pk = (time: string, day = '2027-03-01') => new Date(`${day}T${time}:00+05:00`);
 
 interface AttendanceRow {
@@ -12,6 +12,7 @@ interface AttendanceRow {
   checkOutAt: Date | null;
   correctedCheckInAt: Date | null;
   correctedCheckOutAt: Date | null;
+  state?: 'active' | 'legacy_unclosed';
 }
 const row = (employeeId: string, checkInAt: Date | null, checkOutAt: Date | null, extra: Partial<AttendanceRow> = {}): AttendanceRow => ({
   employeeId,
@@ -27,11 +28,13 @@ function gateWith(rows: AttendanceRow[], setting: 'on' | 'off' = 'on') {
   const calls: unknown[] = [];
   const state = { fail: false };
   const prisma = {
-    attendanceRecord: {
-      findMany: async (args: { where: { employeeId: { in: string[] }; workDate: { gte: Date; lte: Date } } }) => {
+    attendanceSession: {
+      findMany: async (args: { where: { employeeId: { in: string[] }; state?: string; workDate: { gte: Date; lte: Date } } }) => {
         calls.push(args);
         if (state.fail) throw new Error('attendance could not be read');
-        return rows.filter((r) => args.where.employeeId.in.includes(r.employeeId) && r.workDate >= args.where.workDate.gte && r.workDate <= args.where.workDate.lte);
+        return rows.filter(
+          (r) => args.where.employeeId.in.includes(r.employeeId) && (!args.where.state || (r.state ?? 'active') === args.where.state) && r.workDate >= args.where.workDate.gte && r.workDate <= args.where.workDate.lte,
+        );
       },
     },
   };
@@ -48,6 +51,20 @@ describe('ActivityClockGate.apply', () => {
     const kept = await gate.apply([event('a', pk('08:55')), event('a', pk('09:30')), event('a', pk('18:30'))], [beat('a', pk('08:59')), beat('a', pk('12:00')), beat('a', pk('19:00'))]);
     expect(kept.events.map((e) => e.occurredAt)).toEqual([pk('09:30')]);
     expect(kept.beats.map((b) => b.at)).toEqual([pk('12:00')]);
+  });
+
+  it('one span per session: the gap between two sessions is off the clock; an open session runs on', async () => {
+    const { gate } = gateWith([row('a', pk('15:00'), pk('17:00')), row('a', pk('18:00'), pk('19:00')), row('a', pk('20:00'), null)]);
+    const kept = await gate.apply([event('a', pk('16:00')), event('a', pk('17:30')), event('a', pk('18:30')), event('a', pk('19:30')), event('a', pk('23:00'))], [beat('a', pk('17:40'))]);
+    expect(kept.events.map((e) => e.occurredAt)).toEqual([pk('16:00'), pk('18:30'), pk('23:00')]);
+    expect(kept.beats).toHaveLength(0);
+  });
+
+  it('an old day that was never closed (legacy_unclosed) switches nothing on', async () => {
+    const { gate, calls } = gateWith([row('a', pk('09:00'), null, { state: 'legacy_unclosed' })]);
+    const kept = await gate.apply([event('a', pk('10:00'))], []);
+    expect(kept.events).toHaveLength(0);
+    expect((calls[0] as { where: { state: string } }).where.state).toBe('active');
   });
 
   it('judges each person by their own check-in', async () => {

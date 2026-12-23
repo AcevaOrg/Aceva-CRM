@@ -4,6 +4,7 @@ import { createEmployee } from '../backend/test/helpers/people';
 import { createTestPrisma } from '../backend/test/helpers/prisma';
 import { FIXTURE_HR } from './paths';
 import { API, PASSWORD, apiAs, hasSecret, loginViaUi, nextCode } from './auth-helpers';
+import { goLive } from './comms-helpers';
 import { stepUpApi } from './live-screen';
 
 /** Module 2 (Emp-ID login and sessions) through the real screens, backend, PostgreSQL, Redis and Mailpit. */
@@ -167,15 +168,22 @@ test('Sign out from the account menu ends the session on the server, and the oth
   const other = await context.newPage(); // the same session in a second tab
   await other.goto('/tasks');
   await expect(other).toHaveURL(/\/tasks/);
+  // The same session in a window that shares nothing with the first but the cookie: only the server can tell this one.
+  const apartContext = await browser.newContext({ storageState: await context.storageState() });
+  const apart = await apartContext.newPage();
+  await goLive(apart, '/tasks');
   const logout = page.waitForResponse((r) => r.url().endsWith('/auth/logout'));
   await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('menuitem', { name: /Sign out/ }).click();
   expect((await logout).status()).toBe(200); // the request carries the CSRF token, so the server really ends the session
   await page.waitForURL(/\/login/);
-  // The other tab does nothing: the server closes its live connection and it goes to the login screen.
-  await other.waitForURL(/\/login\?expired=1/, { timeout: 15_000 });
+  // The window apart does nothing: the server closes its live connection and it goes to the login screen.
+  await apart.waitForURL(/\/login\?expired=1/, { timeout: 15_000 });
+  // The other tab of the same browser does nothing either: the first tab tells it (or the server does, whichever comes first).
+  await other.waitForURL(/\/login/, { timeout: 15_000 });
   // The cookie no longer opens anything.
   expect((await context.request.get(`${API}/auth/me`)).status()).toBe(401);
+  await apartContext.close();
   await context.close();
 });
 

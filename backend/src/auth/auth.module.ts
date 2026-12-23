@@ -6,6 +6,7 @@ import { AuthService } from './auth.service';
 import { AuthStateService } from './auth-state.service';
 import { LoginThrottleService } from './login-throttle.service';
 import { PasswordService } from './password.service';
+import { SessionHooks } from './session/session-hooks';
 import { SessionIdentityProvider } from './session/session-identity.provider';
 import { SessionService } from './session/session.service';
 import { SessionStore, RedisSessionStore } from './session/session-store';
@@ -24,6 +25,8 @@ import { TotpService } from './totp.service';
     PasswordService,
     TotpService,
     SessionService,
+    // The attendance module registers its idle check here (Auth never imports Attendance).
+    SessionHooks,
     StepUpService,
     SessionSweeper,
     SessionIdentityProvider,
@@ -32,6 +35,6 @@ import { TotpService } from './totp.service';
     // The session cookie is the only way to be identified.
     { provide: IdentityProvider, useClass: SessionIdentityProvider },
   ],
-  exports: [AuthService, AuthStateService, SessionService, StepUpService, PasswordService, IdentityProvider, Mailer],
+  exports: [AuthService, AuthStateService, SessionService, SessionHooks, StepUpService, PasswordService, IdentityProvider, Mailer],
 })
 export class AuthModule {}

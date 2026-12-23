@@ -24,6 +24,15 @@ export interface AttendanceMonthSummary {
   paidLeaveDays: Decimal;
   /** Approved UNPAID leave falling on working days of the month. Payroll deducts base / working days x this. */
   unpaidLeaveDays: Decimal;
+  /**
+   * Attendance hours of the month, INFORMATION ONLY (docs/PLAN-ATTENDANCE-SESSIONS.md, section 7.11): payroll never pays,
+   * deducts or posts anything for them. Sums of the stored day totals (closed sessions only) over the month's work days on
+   * which the person was employed. A running session counts 0 until it is closed.
+   */
+  regularMinutes: number;
+  additionalMinutes: number;
+  /** Sessions closed by the 30-minute inactivity rule in the month (information only). */
+  autoCheckouts: number;
 }
 
 export abstract class AttendancePayrollPort {
@@ -36,6 +45,8 @@ export abstract class AttendancePayrollPort {
   /**
    * Locks the month (plan section 12: "attendance and leave for the month are locked"). Idempotent. After this,
    * attendance, corrections and leave dated in that month are refused (`period_locked`). Runs inside the caller's transaction.
+   * Before the lock row is written, every attendance session of the month that is still open becomes `legacy_unclosed` (its
+   * day totals are rewritten from the closed sessions), so it never blocks the person's next check-in (plan 7.6, "H4 rule").
    */
   abstract lockMonth(month: string, actorId: string, tx: Prisma.TransactionClient): Promise<void>;
 

@@ -20,6 +20,12 @@ export interface CachedSession {
    * copy; unknown (undefined) when the session was rebuilt from PostgreSQL after Redis lost it.
    */
   financeActivity?: boolean;
+  /**
+   * True while the person has an open attendance session: the 2:00 AM sign-out is skipped (the 12-hour and idle limits still
+   * apply). A mirror of `sessions.on_the_clock`, which is the record: the 2:00 AM decision is always confirmed there. Missing
+   * (undefined) in copies cached before the field existed, which counts as false.
+   */
+  onTheClock?: boolean;
 }
 
 /**

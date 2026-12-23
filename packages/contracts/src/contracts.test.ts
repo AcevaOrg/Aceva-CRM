@@ -145,6 +145,7 @@ describe('outbox event contracts', () => {
       'scorecard.released',
       'score_weights.created',
       'attendance.correction.requested',
+      'attendance.auto_checked_out',
       'audit.integrity.checked',
       'backup.completed',
       'backup.restore_tested',

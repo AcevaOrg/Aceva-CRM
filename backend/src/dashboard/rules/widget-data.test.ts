@@ -79,6 +79,11 @@ const today = (over: Partial<TodayResponse> = {}): TodayResponse =>
     canCheckIn: true,
     canCheckOut: false,
     checkInAllowedHere: true,
+    sessions: [{ id: UUID_A, checkIn: '2026-11-25T03:00:00.000Z', checkOut: '2026-11-25T03:30:00.000Z', original: null, origin: 'live', closeReason: 'manual', open: false, unclosed: false, lastActivityAt: null, minutes: 30 }],
+    openSession: false,
+    hours: { workedMinutes: 30, regularMinutes: 30, additionalMinutes: 0, thresholdMinutes: 420 },
+    liveWorkedMinutes: 30,
+    autoCheckouts: 0,
     ...over,
   }) as unknown as TodayResponse;
 
@@ -124,6 +129,11 @@ describe('own widgets', () => {
     const data = checkInData(today());
     expect(Object.keys(data)).not.toContain('schedule');
     expect(Object.keys(data)).not.toContain('empId');
+    // The sessions travel as counts and minutes only: no session list, no session ids or times.
+    expect(Object.keys(data)).not.toContain('sessions');
+    expect(Object.keys(data)).not.toContain('hours');
+    expect(data).toMatchObject({ openSession: false, sessionCount: 1, workedMinutes: 30, regularMinutes: 30, additionalMinutes: 0, liveWorkedMinutes: 30, autoCheckouts: 0 });
+    expect(JSON.stringify(data)).not.toContain(UUID_A);
     expect(WIDGET_DATA_SCHEMAS.check_in!.safeParse(data).success).toBe(true);
   });
 
@@ -162,11 +172,11 @@ describe('team widgets', () => {
     date: '2026-11-25',
     workingDay: true,
     rows: [
-      { empId: 'ACV-0006', name: 'Fahad Khan', state: 'in', checkIn: '2026-11-25T04:00:00.000Z', checkOut: null, firstLogin: null, lateMinutes: 0, leaveTypeName: null },
-      { empId: 'ACV-0007', name: 'Mariam Shah', state: 'late', checkIn: '2026-11-25T04:40:00.000Z', checkOut: null, firstLogin: null, lateMinutes: 40, leaveTypeName: null },
-      { empId: 'ACV-0008', name: 'Ali Raza', state: 'checked_out', checkIn: '2026-11-25T04:40:00.000Z', checkOut: '2026-11-25T12:00:00.000Z', firstLogin: null, lateMinutes: 10, leaveTypeName: null },
-      { empId: 'ACV-0011', name: 'Danish Iqbal', state: 'leave', checkIn: null, checkOut: null, firstLogin: null, lateMinutes: 0, leaveTypeName: 'Casual' },
-      { empId: 'ACV-0013', name: 'Nida Aslam', state: 'not_in', checkIn: null, checkOut: null, firstLogin: null, lateMinutes: 0, leaveTypeName: null },
+      { empId: 'ACV-0006', name: 'Fahad Khan', state: 'in', checkIn: '2026-11-25T04:00:00.000Z', checkOut: null, firstLogin: null, lateMinutes: 0, leaveTypeName: null, workedMinutes: 0 },
+      { empId: 'ACV-0007', name: 'Mariam Shah', state: 'late', checkIn: '2026-11-25T04:40:00.000Z', checkOut: null, firstLogin: null, lateMinutes: 40, leaveTypeName: null, workedMinutes: 0 },
+      { empId: 'ACV-0008', name: 'Ali Raza', state: 'checked_out', checkIn: '2026-11-25T04:40:00.000Z', checkOut: '2026-11-25T12:00:00.000Z', firstLogin: null, lateMinutes: 10, leaveTypeName: null, workedMinutes: 440 },
+      { empId: 'ACV-0011', name: 'Danish Iqbal', state: 'leave', checkIn: null, checkOut: null, firstLogin: null, lateMinutes: 0, leaveTypeName: 'Casual', workedMinutes: 0 },
+      { empId: 'ACV-0013', name: 'Nida Aslam', state: 'not_in', checkIn: null, checkOut: null, firstLogin: null, lateMinutes: 0, leaveTypeName: null, workedMinutes: 0 },
     ],
   };
 

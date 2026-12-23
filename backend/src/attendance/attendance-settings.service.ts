@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ATTENDANCE_DAY_CHANGES_AT_MINUTE } from '@aceva/contracts';
 import type {
   EntitlementView, AttendanceHolidayView, LeaveTypeView, OfficeNetworkView, WorkScheduleRequest, WorkScheduleResponse,
   entitlementRequestSchema, leaveTypeRequestSchema, leaveTypeUpdateSchema, officeNetworkRequestSchema,
@@ -57,6 +58,11 @@ export class AttendanceSettingsService {
   async createSchedule(actor: Actor, dto: WorkScheduleRequest, client: RequestInfo): Promise<WorkScheduleResponse> {
     if (dto.effectiveFrom < this.today()) throw badRequest('past_effective_date', 'A new schedule starts today or later; past days keep the schedule they had');
     const startMinute = minuteOf(dto.start);
+    // The attendance day changes at noon (docs/PLAN-ATTENDANCE-SESSIONS.md D1, owner's answer to OQ1): a schedule that starts
+    // earlier would put its own morning check-ins on the day before. Existing schedules are not touched.
+    if (startMinute < ATTENDANCE_DAY_CHANGES_AT_MINUTE) {
+      throw badRequest('schedule_starts_before_noon', 'Working hours must start at or after 12:00 PM because the attendance day changes at noon.');
+    }
     // An end earlier than the start means the shift runs past midnight and ends the next morning (7 PM to 2 AM is 1140 to 1560).
     let endMinute = minuteOf(dto.end);
     if (endMinute < startMinute) endMinute += MINUTES_PER_DAY;
@@ -74,11 +80,12 @@ export class AttendanceSettingsService {
             graceMinutes: dto.graceMinutes,
             workingWeekdays: [...dto.workingWeekdays].sort((a, b) => a - b),
             officeOnlyCheckIn: dto.officeOnlyCheckIn,
+            regularMinutesPerDay: dto.regularMinutesPerDay,
             note: dto.reason,
             createdBy: actor.id,
           },
         });
-        await this.audit.record({ actorId: actor.id, action: 'settings.work_schedule.created', targetType: 'work_schedule', targetId: created.id, reason: dto.reason, details: { effectiveFrom: dto.effectiveFrom, start: dto.start, end: dto.end, graceMinutes: dto.graceMinutes, workingWeekdays: dto.workingWeekdays, officeOnlyCheckIn: dto.officeOnlyCheckIn }, ...client }, tx);
+        await this.audit.record({ actorId: actor.id, action: 'settings.work_schedule.created', targetType: 'work_schedule', targetId: created.id, reason: dto.reason, details: { effectiveFrom: dto.effectiveFrom, start: dto.start, end: dto.end, graceMinutes: dto.graceMinutes, workingWeekdays: dto.workingWeekdays, officeOnlyCheckIn: dto.officeOnlyCheckIn, regularMinutesPerDay: dto.regularMinutesPerDay }, ...client }, tx);
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw conflict('schedule_exists', 'A schedule already starts on that day; choose another day');

@@ -17,6 +17,7 @@ import type {
 } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
+import { AttendancePayrollPort } from '../attendance/attendance-payroll.port';
 import type { RequestInfo } from '../access/decorators';
 import { Clock } from '../common/clock';
 import { isUniqueViolation } from '../common/db-rules';
@@ -51,6 +52,7 @@ export class PayrollMonthsService {
     private readonly settlements: FinalSettlementService,
     private readonly outbox: OutboxService,
     private readonly clock: Clock,
+    private readonly attendance: AttendancePayrollPort,
   ) {}
 
   // ============================================================================================================ reading
@@ -138,10 +140,11 @@ export class PayrollMonthsService {
     if (await this.prisma.payrollRun.findUnique({ where: { month } })) conflict('month_exists', `There is already a payroll for ${month}`);
     const eligible = await this.eligible(this.prisma, month);
     if (!eligible.length) conflict('no_salaries', 'No employee has a fixed monthly salary yet. Set the salaries under Salary details first');
+    const hours = await this.hoursOf(month, eligible.map((e) => e.id));
     await this.prisma
       .$transaction(async (tx) => {
         const run = await tx.payrollRun.create({ data: { number: `PR-${month}`, month, createdBy: actor.id, updatedBy: actor.id } });
-        await tx.payrollLine.createMany({ data: eligible.map((e) => newLine(run.id, e.id, e.pay!.baseSalary)) });
+        await tx.payrollLine.createMany({ data: eligible.map((e) => newLine(run.id, e.id, e.pay!.baseSalary, hours.get(e.id))) });
         await this.audit.record({ actorId: actor.id, action: 'payroll.month.created', targetType: 'payroll_run', targetId: run.number, details: { month, employees: eligible.length }, ...client }, tx);
       })
       .catch((e: unknown) => (isUniqueViolation(e) ? conflict('month_exists', `There is already a payroll for ${month}`) : Promise.reject(e)));
@@ -150,6 +153,9 @@ export class PayrollMonthsService {
 
   /** Open month only: adds employees who are missing and brings each line's fixed salary up to what People holds today. */
   async refresh(actor: Actor, month: string, client: RequestInfo): Promise<PayrollMonthDetailView> {
+    // A cheap check first, so a locked or missing month answers before the month's attendance is read (checked again below).
+    await this.requireOpen(this.prisma, month);
+    const hours = await this.hoursOf(month, await this.employeeIdsFor(month, true));
     await this.prisma
       .$transaction(async (tx) => {
         const run = await this.requireOpen(tx, month);
@@ -166,7 +172,8 @@ export class PayrollMonthsService {
           await tx.payrollLine.update({ where: { id: line.id }, data: { baseSalary: f.fixedSalary, net: f.net } });
           changed += 1;
         }
-        if (add.length) await tx.payrollLine.createMany({ data: add.map((e) => newLine(run.id, e.id, e.pay!.baseSalary)) });
+        await this.writeHours(tx, lines, hours);
+        if (add.length) await tx.payrollLine.createMany({ data: add.map((e) => newLine(run.id, e.id, e.pay!.baseSalary, hours.get(e.id))) });
         await this.audit.record({ actorId: actor.id, action: 'payroll.month.refreshed', targetType: 'payroll_run', targetId: run.number, details: { month, added: add.length, salariesUpdated: changed }, ...client }, tx);
       })
       .catch(rethrowLocked);
@@ -176,11 +183,16 @@ export class PayrollMonthsService {
   /** Freezes the month. Needs at least one line. The database then refuses any change to the lines. */
   async lock(actor: Actor, month: string, client: RequestInfo): Promise<PayrollMonthDetailView> {
     await this.settlements.consume();
+    await this.requireOpen(this.prisma, month); // the cheap check first, as in refresh
+    const hours = await this.hoursOf(month, await this.employeeIdsFor(month, false));
     await this.prisma.$transaction(async (tx) => {
       const run = await this.requireOpen(tx, month);
-      const lines = await tx.payrollLine.findMany({ where: { runId: run.id }, select: { employeeId: true, baseSalary: true, net: true, employee: { select: { empId: true } } } });
+      const lines = await tx.payrollLine.findMany({ where: { runId: run.id }, select: { id: true, employeeId: true, baseSalary: true, net: true, regularMinutes: true, additionalMinutes: true, autoCheckouts: true, employee: { select: { empId: true } } } });
       if (!lines.length) conflict('empty_month', 'This month has no employee lines to lock');
       if (lines.some((l) => dec(l.net).isNegative() || !dec(l.baseSalary).gt(0))) conflict('invalid_line', 'A line has no fixed salary or a negative net salary. Fix it first');
+      // The hours are frozen with the month. They must be written while the run is still open: the database refuses any change
+      // to a locked month's lines.
+      await this.writeHours(tx, lines, hours);
       const now = this.clock.now();
       await tx.payrollRun.update({ where: { id: run.id }, data: { stage: 'approved', preparedBy: null, preparedAt: null, reviewedBy: null, reviewedAt: null, approvedBy: actor.id, approvedAt: now, returnedNote: null, updatedBy: actor.id } });
       await tx.finalSettlement.updateMany({
@@ -190,7 +202,7 @@ export class PayrollMonthsService {
       // Everyone in the month is told their payslip is ready (the notification names the month, never an amount).
       for (const l of lines) await this.outbox.emit({ type: 'payslip.issued', actor: actor.empId, payload: { empId: l.employee.empId, month } }, tx);
       await this.audit.record({ actorId: actor.id, action: 'payroll.month.locked', targetType: 'payroll_run', targetId: run.number, details: { month, employees: lines.length }, ...client }, tx);
-    });
+    }).catch(rethrowLocked); // a second lock or refresh that committed first: 409 month_locked, not a 500
     return this.detailOf(month);
   }
 
@@ -379,8 +391,42 @@ export class PayrollMonthsService {
       deductions: money(f.deductions),
       net: money(f.net),
       note: row.note,
+      regularMinutes: row.regularMinutes,
+      additionalMinutes: row.additionalMinutes,
+      autoCheckouts: row.autoCheckouts,
       payment,
     };
+  }
+
+  /**
+   * The month's attendance hours per employee (database id), INFORMATION ONLY: they never change an amount. Read BEFORE the
+   * payroll transaction (a month of attendance is a heavy read; it must not hold the transaction open). A session that is still
+   * running counts 0 until it is closed; on a locked month the line keeps the figures as at the lock.
+   */
+  private async hoursOf(month: string, employeeIds: string[]): Promise<Map<string, LineHours>> {
+    const summaries = await this.attendance.monthSummary(month, employeeIds);
+    return new Map(summaries.map((s) => [s.employeeId, { regularMinutes: s.regularMinutes, additionalMinutes: s.additionalMinutes, autoCheckouts: s.autoCheckouts }]));
+  }
+
+  /** The employees whose hours a refresh (lines + eligible people) or a lock (lines only) needs. */
+  private async employeeIdsFor(month: string, withEligible: boolean): Promise<string[]> {
+    const run = await this.prisma.payrollRun.findUnique({ where: { month }, select: { lines: { select: { employeeId: true } } } });
+    const ids = new Set((run?.lines ?? []).map((l) => l.employeeId));
+    if (withEligible) for (const e of await this.eligible(this.prisma, month)) ids.add(e.id);
+    return [...ids];
+  }
+
+  /**
+   * Copies the hours onto existing lines (open month only), skipping lines whose figures did not change. A line whose person
+   * was not read (added after the read, or not employed by attendance's rules) keeps what it has.
+   */
+  private async writeHours(tx: Prisma.TransactionClient, lines: { id: string; employeeId: string; regularMinutes?: number | null; additionalMinutes?: number | null; autoCheckouts?: number | null }[], hours: Map<string, LineHours>): Promise<void> {
+    for (const line of lines) {
+      const h = hours.get(line.employeeId);
+      if (!h) continue;
+      if (line.regularMinutes === h.regularMinutes && line.additionalMinutes === h.additionalMinutes && line.autoCheckouts === h.autoCheckouts) continue;
+      await tx.payrollLine.update({ where: { id: line.id }, data: h });
+    }
   }
 
   /** Employees who belong in the month: employed at some point in it and with a fixed salary above zero. */
@@ -421,9 +467,20 @@ export class PayrollMonthsService {
   }
 }
 
-function newLine(runId: string, employeeId: string, fixed: Prisma.Decimal): Prisma.PayrollLineCreateManyInput {
+/** Attendance hours copied onto a payroll line, for information only. */
+interface LineHours {
+  regularMinutes: number;
+  additionalMinutes: number;
+  autoCheckouts: number;
+}
+
+/** An employee attendance has no figures for (not employed on any day of the month): zero hours. */
+const NO_HOURS: LineHours = { regularMinutes: 0, additionalMinutes: 0, autoCheckouts: 0 };
+
+function newLine(runId: string, employeeId: string, fixed: Prisma.Decimal, hours: LineHours = NO_HOURS): Prisma.PayrollLineCreateManyInput {
   const f = lineFigures({ fixedSalary: fixed, advance: 0, tax: 0, other: 0 });
   return {
+    ...hours,
     runId,
     employeeId,
     baseSalary: f.fixedSalary,

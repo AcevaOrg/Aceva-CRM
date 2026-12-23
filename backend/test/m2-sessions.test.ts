@@ -169,7 +169,11 @@ describe('M2 session limits: 30 minutes idle, 10 on finance screens, 12 hours in
   it('signs everyone out at 2:00 AM Pakistan time, even when they are still active', async () => {
     t.clock.set(pkTime('2026-12-10', '19:30'));
     const me = await t.signIn(SALES1);
-    expect((await ended(me.cookie)).absoluteExpiresAt).toEqual(pkTime('2026-12-11', '02:00'));
+    // Attendance plan D2: a new sign-in stores exactly 12 hours; the 2:00 AM sign-out of a person who is not checked in is
+    // decided on each request and by the sweeper (it was stored as the 2:00 AM before).
+    const stored = await ended(me.cookie);
+    expect(stored.absoluteExpiresAt.getTime() - stored.createdAt.getTime()).toBe(12 * 3_600_000);
+    expect(stored.onTheClock).toBe(false);
     for (let step = 1; step <= 19; step++) {
       t.clock.advance(minutes(20)); // 19:50 ... 01:50
       await get('/api/v1/auth/me', me.cookie).expect(200);

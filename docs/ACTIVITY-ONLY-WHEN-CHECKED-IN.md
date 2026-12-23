@@ -2,6 +2,11 @@
 
 The rule: what an employee does in Aceva is recorded **from the moment they check in until they check out**. Before check-in and after check-out nothing is recorded about their work. It applies to everyone, whatever their role.
 
+> **Update 17 December 2026: attendance sessions** (docs/ATTENDANCE-SESSIONS.md). A person can now check in and out **many
+> times a day**, at any time. Recording follows **each session**: one span from each check-in to its check-out. The gaps
+> between sessions are off the clock. There is no 2:00 AM close any more: a forgotten check-out is closed automatically after
+> more than 30 minutes without activity, at the last activity. Rows that were replaced are marked **Replaced** below.
+
 ## What is recorded only while checked in
 
 - screens opened, and tab changes inside a screen
@@ -26,23 +31,25 @@ The list lives in one place, `backend/src/activity/rules/on-the-clock.ts` (`keep
 
 ## The daily summary
 
-The active and idle minutes of a day count only the time between check-in and check-out. The first login and last logout of the day stay as they are (sign-ins are always recorded). Someone who was signed in but never checked in has a summary with 0 active and 0 idle minutes.
+The active and idle minutes of a day count only the time inside attendance sessions (between each check-in and its check-out). The first login and last logout of the day stay as they are (sign-ins are always recorded). Someone who was signed in but never checked in has a summary with 0 active and 0 idle minutes.
 
 ## Special cases
 
 | Case | What happens |
 |---|---|
-| Night shift (7 PM to 2 AM) | Recording runs from check-in through midnight until check-out. The shift belongs to the day it started. |
-| Approved correction of check-in or check-out | The corrected times are used, as everywhere in attendance (but only for records written after the correction: what was dropped earlier is not brought back). |
-| Forgot to check out | The day is closed at the end of working hours (the automatic close), so recording stops then. With no working hours set, recording stops 24 hours after the check-in. |
+| Night shift (7 PM to 2 AM) | Recording runs from check-in through midnight until check-out. A session belongs to the work day of its check-in (the attendance day changes at noon), wherever its check-out falls. |
+| Several sessions in a day (new, 17 December 2026) | One span per session. Activity between a check-out and the next check-in is not recorded. An open session runs on until it is closed. |
+| Approved correction of check-in or check-out | The corrected times of that session are used, as everywhere in attendance (but only for records written after the correction: what was dropped earlier is not brought back). A session added by a correction counts as a span too. |
+| Forgot to check out | **Replaced (17 December 2026):** ~~The day is closed at the end of working hours (the automatic close), so recording stops then. With no working hours set, recording stops 24 hours after the check-in.~~ After more than 30 minutes without activity the session is closed automatically at the last activity, so recording stops there. As a safety limit, a span that somehow stays open stops counting 24 hours after its check-in. |
+| Old day that was never closed (`legacy_unclosed`) | It switches nothing on. |
 | Never checks in (for example a manager who just looks things up) | Nothing is recorded about their work. Sign-ins and the always-recorded list above still are. |
 | Signs in before checking in | The sign-in is recorded. The website keeps sending its signals (the "still here" signal also keeps the session alive); the server leaves out what is not allowed, and answers as usual. |
 
 ## How it works
 
-Records are kept in a buffer and written every second. Just before writing, the server looks up the attendance record of everyone in the batch (one query) and keeps a record only if the moment it is **about** (not the moment it is written) lies between that person's check-in and check-out. So a signal made a second before check-in is left out even if the check-in is saved before the buffer is written. The person's own request never waits for it.
+Records are kept in a buffer and written every second. Just before writing, the server looks up the attendance sessions of everyone in the batch (one query on `attendance_sessions`, active rows only, from the day before; before 17 December 2026 it read the one day record) and keeps a record only if the moment it is **about** (not the moment it is written) lies inside one of that person's sessions, between its check-in and check-out. Code: `backend/src/activity/activity-clock-gate.service.ts` and `rules/on-the-clock.ts`. So a signal made a second before check-in is left out even if the check-in is saved before the buffer is written. The person's own request never waits for it.
 
-If the attendance table cannot be read, the records stay in the buffer and are tried again (they are never written unchecked). A record that cannot be checked after 3 tries is dropped, with an error in the log.
+If the attendance sessions table cannot be read, the records stay in the buffer and are tried again (they are never written unchecked). A record that cannot be checked after 3 tries is dropped, with an error in the log.
 
 ## Switch
 

@@ -139,6 +139,16 @@ export interface PayrollLineView {
   deductions: string;
   net: string;
   note: string | null;
+  /**
+   * Attendance hours of the month, INFORMATION ONLY (docs/PLAN-ATTENDANCE-SESSIONS.md): nothing is paid or deducted for them.
+   * Copied from attendance when the month is opened, refreshed or locked: on a locked month they are the figures as at the lock
+   * (a session still running then counts 0; a later attendance correction does not change them). Null on lines made before
+   * attendance sessions existed ("not recorded", never 0).
+   */
+  regularMinutes: number | null;
+  additionalMinutes: number | null;
+  /** Sessions closed by the 30-minute inactivity rule in the month (information only). Null on older lines. */
+  autoCheckouts: number | null;
   /** Null until the salary is marked paid. */
   payment: PayrollPaymentView | null;
 }

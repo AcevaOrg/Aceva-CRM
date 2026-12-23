@@ -37,7 +37,15 @@ const opt = <T>(v: T | null | undefined): T | undefined => (v === null || v === 
 export function mapSchedule(s: WorkScheduleView): WorkSchedule {
   const [sh, sm] = s.start.split(":").map(Number);
   const [eh] = s.end.split(":").map(Number);
-  return { startHour: sh, startMinute: sm, graceMinutes: s.graceMinutes, endHour: eh, workingDays: s.workingWeekdays.map((d) => d % 7), officeOnlyCheckIn: s.officeOnlyCheckIn };
+  return {
+    startHour: sh,
+    startMinute: sm,
+    graceMinutes: s.graceMinutes,
+    endHour: eh,
+    workingDays: s.workingWeekdays.map((d) => d % 7),
+    officeOnlyCheckIn: s.officeOnlyCheckIn,
+    regularMinutesPerDay: s.regularMinutesPerDay ?? 420,
+  };
 }
 
 function mapDay(d: AttendanceDayView): AttendanceDay {
@@ -51,6 +59,10 @@ function mapDay(d: AttendanceDayView): AttendanceDay {
     firstLogin: opt(d.firstLogin),
     correctionId: opt(d.correctionId),
     note: opt(d.note),
+    // Attendance sessions: an API that does not send them yet leaves them out (the screens then show the first in and last out).
+    sessions: d.sessions ?? undefined,
+    hours: opt(d.hours),
+    autoCheckouts: d.autoCheckouts ?? 0,
   };
 }
 
@@ -61,6 +73,8 @@ function mapCorrection(c: CorrectionView): AttendanceCorrection {
     date: c.date,
     original: { checkIn: opt(c.original.checkIn), checkOut: opt(c.original.checkOut) },
     requested: { checkIn: opt(c.requested.checkIn), checkOut: opt(c.requested.checkOut) },
+    sessionId: opt(c.sessionId),
+    addSession: c.addSession || undefined,
     reason: c.reason,
     // A request withdrawn by its owner is closed like a refused one on these screens.
     status: c.status === "cancelled" ? "rejected" : c.status,
@@ -168,6 +182,7 @@ export const liveAttendanceApi = {
         firstLogin: opt(r.firstLogin),
         lateMinutes: r.lateMinutes || undefined,
         leaveTypeName: opt(r.leaveTypeName),
+        workedMinutes: r.workedMinutes ?? 0,
       }));
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) return [];
@@ -186,6 +201,10 @@ export const liveAttendanceApi = {
         leave: r.leave,
         absent: r.absent,
         missedCheckout: r.missedCheckouts,
+        autoCheckouts: r.autoCheckouts ?? 0,
+        workedMinutes: r.workedMinutes ?? 0,
+        regularMinutes: r.regularMinutes ?? 0,
+        additionalMinutes: r.additionalMinutes ?? 0,
         workingDays: r.workingDays,
         avgLoginGapMin: r.avgLoginGapMin,
         avgCheckIn: r.avgCheckIn,
@@ -206,9 +225,21 @@ export const liveAttendanceApi = {
     }
   },
 
-  /** POST /attendance/corrections (times are sent as Pakistan clock times) */
+  /**
+   * POST /attendance/corrections. Times are sent as Pakistan clock times; the server places them on the work day (12:00 to 23:59 that
+   * day, 00:00 to 11:59 the morning after). `sessionId` names the session to fix; `addSession` asks for a missing one.
+   */
   requestCorrection: async (input: NewCorrectionInput): Promise<AttendanceCorrection> =>
-    mapCorrection(await http.post<CorrectionView>("/attendance/corrections", { date: input.date, checkIn: pkClock(input.checkIn), checkOut: pkClock(input.checkOut), reason: input.reason })),
+    mapCorrection(
+      await http.post<CorrectionView>("/attendance/corrections", {
+        date: input.date,
+        checkIn: pkClock(input.checkIn),
+        checkOut: pkClock(input.checkOut),
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        ...(input.addSession ? { addSession: true } : {}),
+        reason: input.reason,
+      }),
+    ),
 
   /** POST /attendance/corrections/:id/{approve|reject} */
   decideCorrection: async (id: string, approve: boolean, note?: string): Promise<void> => {
@@ -282,7 +313,17 @@ export const liveAttendanceApi = {
 /** Settings for Module 7 (Director, settings.manage). Every change carries a reason that is kept in the audit log. */
 export const liveAttendanceSettingsApi = {
   schedule: () => http.get<WorkScheduleResponse>("/settings/work-schedule"),
-  newSchedule: (body: { effectiveFrom: string; start: string; end: string; graceMinutes: number; workingWeekdays: number[]; officeOnlyCheckIn: boolean; reason: string }) =>
+  newSchedule: (body: {
+    effectiveFrom: string;
+    start: string;
+    end: string;
+    graceMinutes: number;
+    workingWeekdays: number[];
+    officeOnlyCheckIn: boolean;
+    /** Regular minutes per day (60 to 1440, default 420). */
+    regularMinutesPerDay: number;
+    reason: string;
+  }) =>
     http.post<WorkScheduleResponse>("/settings/work-schedule", body),
   holidays: (year: number) => http.get<AttendanceHolidayView[]>("/holidays", { year, includeArchived: "true" }),
   addHoliday: (body: { date: string; name: string; reason: string }) => http.post<AttendanceHolidayView>("/holidays", body),

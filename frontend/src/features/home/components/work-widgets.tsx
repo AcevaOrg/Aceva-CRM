@@ -13,7 +13,7 @@ import { EmptyState, ErrorState } from "@/components/shared/states";
 import { CheckInCard as AttendanceCheckInCard } from "@/features/attendance/components/check-in-card";
 import { TeamTodayCard as AttendanceTeamTodayCard, TODAY_STATE } from "@/features/attendance/components/team-attendance";
 import { useLeaveBalances } from "@/features/attendance/hooks";
-import { minutesBetween } from "@/features/attendance/logic";
+import { hoursMinutes, minutesBetween } from "@/features/attendance/logic";
 import { ScoreDialOrNone } from "@/features/performance/components/parts";
 import { useLatestScorecard, useLivePerformance } from "@/features/performance/hooks";
 import { formatMonthKey, formatTime } from "@/lib/dates";
@@ -82,7 +82,7 @@ function TeamTodayRows({ data }: { data: HomeDataOf<"team_today"> }) {
       ) : (
         <div className="grid gap-4">
           {!data.workingDay && (
-            <p className="rounded-lg border border-signal/60 bg-signal/20 px-3 py-2 text-[12.5px]">Today is not a working day. Check-ins today are optional and nobody is marked absent.</p>
+            <p className="rounded-lg border border-signal/60 bg-signal/20 px-3 py-2 text-[12.5px]">Today is not a working day. Check-ins today are optional, their hours are recorded, and nobody is marked late or absent.</p>
           )}
           <ul className="grid gap-2">
             {data.rows.map((r) => (
@@ -102,6 +102,8 @@ function TeamTodayRows({ data }: { data: HomeDataOf<"team_today"> }) {
                       {r.checkOut ? `–${formatTime(r.checkOut)}` : ""}
                     </span>
                   )}
+                  {/* Worked minutes of the closed sessions so far (attendance sessions; an older server sends none). */}
+                  {!!r.workedMinutes && <span className="text-[11.5px] text-muted-foreground tabular" title="Closed sessions only; an open session is not counted yet">Worked (closed sessions) {hoursMinutes(r.workedMinutes)}</span>}
                 </div>
               </li>
             ))}

@@ -7,8 +7,9 @@
  * overtime, bonus, commission or allowance. Money is a decimal string; sums are done in whole paisa so no float error creeps in.
  */
 import type { PayrollStageValue } from "@aceva/contracts";
+import { hoursMinutes } from "@/features/attendance/logic";
 import { formatMoney } from "@/lib/format";
-import type { LineForm, PayForm, PayPayrollRequest, PayrollMonthDetailView, PayrollMonthStatus, PayrollPayMethod, PayrollReportFormat, UpdatePayrollLineRequest } from "./types";
+import type { LineForm, PayForm, PayrollLineView, PayPayrollRequest, PayrollMonthDetailView, PayrollMonthStatus, PayrollPayMethod, PayrollReportFormat, UpdatePayrollLineRequest } from "./types";
 
 /* ------------------------------------------------------------------------------------------------------------------ money */
 
@@ -202,6 +203,23 @@ export function monthActions(month: Pick<PayrollMonthDetailView, "status" | "lin
     report: status !== "none" && can.exportFiles,
     payslips: frozen && can.exportFiles,
   };
+}
+
+/* ------------------------------------------------------------------------------------------------------- attendance hours */
+
+/**
+ * The month's attendance hours on a payroll line, INFORMATION ONLY: nothing is paid or deducted for them. Null on lines made
+ * before attendance sessions existed, shown as "Not recorded" (never as 0).
+ */
+export function lineHours(line: Pick<PayrollLineView, "regularMinutes" | "additionalMinutes" | "autoCheckouts">): { main: string; detail: string | null; sortValue: number } {
+  if (line.regularMinutes === null && line.additionalMinutes === null) return { main: "Not recorded", detail: null, sortValue: -1 };
+  const regular = line.regularMinutes ?? 0;
+  const additional = line.additionalMinutes ?? 0;
+  const parts = [
+    additional > 0 ? `+${hoursMinutes(additional)} additional` : null,
+    line.autoCheckouts ? `${line.autoCheckouts} automatic check-out${line.autoCheckouts === 1 ? "" : "s"}` : null,
+  ].filter(Boolean);
+  return { main: `${hoursMinutes(regular)} regular`, detail: parts.length ? parts.join(" · ") : null, sortValue: regular + additional };
 }
 
 /* ---------------------------------------------------------------------------------------------------------------- downloads */

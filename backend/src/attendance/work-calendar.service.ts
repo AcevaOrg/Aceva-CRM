@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { WorkScheduleView } from '@aceva/contracts';
 import type { Prisma, WorkSchedule } from '../generated/prisma/client';
-import { dayOf, daysBetween, dbDate, firstDayOfMonth, isoWeekday, lastDayOfMonth, monthOf, nextMonth } from '../common/pakistan-time';
+import { dayOf, daysBetween, dbDate, firstDayOfMonth, isoWeekday, lastDayOfMonth, monthOf, nextMonth, pkDate as pkCalendarDay } from '../common/pakistan-time';
 import { PrismaService } from '../prisma/prisma.service';
-import { clockOf, isOvernight } from './attendance-rules';
+import { clockOf, isOvernight, workDayBoundary, workDayOf, workDayStart, type WorkDayBoundaryOf } from './attendance-rules';
 
 export type Db = PrismaService | Prisma.TransactionClient;
 
@@ -43,6 +43,22 @@ export class CalendarSlice {
   workingDayList(from: string, to: string): string[] {
     return daysBetween(from, to).filter((d) => this.isWorkingDay(d));
   }
+
+  /**
+   * Where the attendance work day of a calendar day starts: noon, or the start of an old schedule that starts before noon
+   * (attendance-rules workDayBoundary). Every schedule is loaded, so this works for any day.
+   */
+  readonly boundaryOf: WorkDayBoundaryOf = (calendarDay) => workDayBoundary(this.scheduleOn(calendarDay)?.startMinute);
+
+  /** THE attendance work day of a moment (attendance-rules workDayOf with this calendar's boundaries). */
+  workDayOf(instant: Date): string {
+    return workDayOf(instant, this.boundaryOf);
+  }
+
+  /** When an attendance work day starts (it ends where the next one starts). */
+  workDayStart(day: string): Date {
+    return workDayStart(day, this.boundaryOf);
+  }
 }
 
 export function scheduleView(s: WorkSchedule): WorkScheduleView {
@@ -56,6 +72,7 @@ export function scheduleView(s: WorkSchedule): WorkScheduleView {
     graceEnd: clockOf(s.startMinute + s.graceMinutes),
     workingWeekdays: [...s.workingWeekdays].sort((a, b) => a - b),
     officeOnlyCheckIn: s.officeOnlyCheckIn,
+    regularMinutesPerDay: s.regularMinutesPerDay,
     note: s.note,
   };
 }
@@ -76,6 +93,12 @@ export class WorkCalendarService {
       db.holiday.findMany({ where: { archivedAt: null, date: { gte: dbDate(from), lte: dbDate(to) } }, select: { date: true, name: true } }),
     ]);
     return new CalendarSlice(schedules, new Map(holidays.map((h) => [dayOf(h.date), h.name])));
+  }
+
+  /** The attendance work day it is at `instant` (by default now), with the schedules in force (see CalendarSlice.workDayOf). */
+  async workDayOf(instant: Date, db: Db = this.prisma): Promise<string> {
+    const day = pkCalendarDay(instant);
+    return (await this.slice(day, day, db)).workDayOf(instant);
   }
 
   async scheduleOn(day: string, db: Db = this.prisma): Promise<WorkSchedule | null> {

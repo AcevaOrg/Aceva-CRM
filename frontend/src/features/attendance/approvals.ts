@@ -21,6 +21,14 @@ import { applyCorrectionDecision, applyLeaveDecision, correctionsTable, currentL
 import { correctionApprover } from "./logic";
 import { refreshQueries } from "./today";
 
+/** "no check-in → 7:05 PM, out 1:00 AM → 1:30 AM", with "Adds a missing session" / "one session" in front when it says so. */
+function correctionSummary(c: { original: { checkIn?: string | null; checkOut?: string | null }; requested: { checkIn?: string | null; checkOut?: string | null }; sessionId?: string | null; addSession?: boolean }) {
+  const t = (iso?: string | null) => (iso ? formatTime(iso) : "—");
+  if (c.addSession) return `Adds a missing session: ${t(c.requested.checkIn)} – ${t(c.requested.checkOut)}`;
+  const times = `${c.original.checkIn ? formatTime(c.original.checkIn) : "no check-in"} → ${t(c.requested.checkIn)}, out ${t(c.original.checkOut)} → ${t(c.requested.checkOut)}`;
+  return c.sessionId ? `One session: ${times}` : times;
+}
+
 function clashCount(empId: string, from: string, to: string) {
   return tasksTable().filter((t) => t.assignee === empId && !t.personal && isOpen(t.status) && isoDay(t.deadline) >= from && isoDay(t.deadline) <= to).length;
 }
@@ -72,7 +80,7 @@ async function loadLive(empId: string, seesTeamCorrections: boolean) {
         type: "attendance_correction",
         refId: c.id,
         title: `Attendance correction for ${formatDate(c.date)}`,
-        subtitle: `${c.original.checkIn ? formatTime(c.original.checkIn) : "no check-in"} → ${c.requested.checkIn ? formatTime(c.requested.checkIn) : "—"}, out ${c.original.checkOut ? formatTime(c.original.checkOut) : "—"} → ${c.requested.checkOut ? formatTime(c.requested.checkOut) : "—"} · “${c.reason}” · ${c.name}`,
+        subtitle: `${correctionSummary(c)} · “${c.reason}” · ${c.name}`,
         requester: c.empId,
         createdAt: c.createdAt,
         href: "/attendance?tab=corrections",
@@ -139,7 +147,7 @@ export const attendanceApprovals: ApprovalProvider = {
         type: "attendance_correction",
         refId: c.id,
         title: `Attendance correction for ${formatDate(c.date)}`,
-        subtitle: `${c.original.checkIn ? formatTime(c.original.checkIn) : "no check-in"} → ${c.requested.checkIn ? formatTime(c.requested.checkIn) : "—"}, out ${c.original.checkOut ? formatTime(c.original.checkOut) : "—"} → ${c.requested.checkOut ? formatTime(c.requested.checkOut) : "—"} · “${c.reason}” · ${employeeName(c.empId)}`,
+        subtitle: `${correctionSummary(c)} · “${c.reason}” · ${employeeName(c.empId)}`,
         requester: c.empId,
         createdAt: c.at,
         href: "/attendance?tab=corrections",

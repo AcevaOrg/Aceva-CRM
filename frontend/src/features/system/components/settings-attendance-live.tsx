@@ -20,20 +20,49 @@ import { TimeField } from "@/components/ui/time-field";
 import { useReason } from "@/components/shared/dialogs";
 import { ErrorState } from "@/components/shared/states";
 import { useCan } from "@/lib/auth/viewer";
+import { ApiError } from "@/lib/api/mock";
 import { formatClock, formatDate } from "@/lib/dates";
 import { minutesLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { WorkScheduleResponse } from "@aceva/contracts";
 import { liveAttendanceSettingsApi as api, pkToday } from "@/features/attendance/live-api";
+import { hoursMinutes, LONG_SHIFT_MINUTES, nextDayWord, shiftMinutes, suggestedMorningEnd } from "@/features/attendance/logic";
 import { NumberInput } from "./settings-kit";
+
+/** Regular hours per day: 1 to 24 hours (the server takes 60 to 1440 minutes). Time above it is additional, information only. */
+export const REGULAR_MINUTES_MIN = 60;
+export const REGULAR_MINUTES_MAX = 1440;
+export const regularMinutesValid = (m: number) => Number.isInteger(m) && m >= REGULAR_MINUTES_MIN && m <= REGULAR_MINUTES_MAX;
+
+/** The settings' message when a new schedule starts before noon (the server refuses it with `schedule_starts_before_noon`). */
+export const STARTS_BEFORE_NOON = "Working hours must start at or after 12:00 PM because the attendance day changes at noon.";
+
+/** "Regular hours per day" as hours and minutes (default 7 h 0 min). */
+export function RegularHoursField({ value, onChange, disabled }: { value: number; onChange: (minutes: number) => void; disabled?: boolean }) {
+  const h = Math.floor(value / 60);
+  const m = value % 60;
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <NumberInput label="Regular hours" value={h} min={1} max={24} onChange={(n) => onChange(Math.max(0, Math.floor(n)) * 60 + m)} suffix="h" disabled={disabled} className="w-28 text-foreground" />
+        <NumberInput label="Regular minutes" value={m} min={0} max={59} step={5} onChange={(n) => onChange(h * 60 + Math.min(59, Math.max(0, Math.floor(n))))} suffix="min" disabled={disabled} className="w-28 text-foreground" />
+      </div>
+      {!regularMinutesValid(value) && (
+        <p role="alert" className="text-[12px] text-destructive">
+          Choose between 1 and 24 hours.
+        </p>
+      )}
+    </div>
+  );
+}
 
 const DAYS = [
   { iso: 1, label: "Mon" }, { iso: 2, label: "Tue" }, { iso: 3, label: "Wed" }, { iso: 4, label: "Thu" },
   { iso: 5, label: "Fri" }, { iso: 6, label: "Sat" }, { iso: 7, label: "Sun" },
 ];
 
-/** "9:00 AM to 6:00 PM", or "7:00 PM to 2:00 AM the next morning" for a shift that runs past midnight. */
-const shiftText = (s: { start: string; end: string; endsNextDay: boolean }) => `${formatClock(s.start)} to ${formatClock(s.end)}${s.endsNextDay ? " the next morning" : ""}`;
+/** "9:00 AM to 6:00 PM", or "7:00 PM to 2:00 AM the next morning" for a shift that runs past midnight ("the next day" when it ends after noon). */
+const shiftText = (s: { start: string; end: string; endsNextDay: boolean }) => `${formatClock(s.start)} to ${formatClock(s.end)}${s.endsNextDay ? ` ${nextDayWord(s.end)}` : ""}`;
 
 function Row({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -83,18 +112,29 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
   const current = data.current;
   const [draft, setDraft] = React.useState(() => ({
     effectiveFrom: pkToday(),
-    start: current?.start ?? "09:00",
-    end: current?.end ?? "18:00",
+    start: current?.start ?? "19:00",
+    end: current?.end ?? "02:00",
     graceMinutes: current?.graceMinutes ?? 15,
     workingWeekdays: current?.workingWeekdays ?? [1, 2, 3, 4, 5],
     officeOnlyCheckIn: current?.officeOnlyCheckIn ?? false,
+    regularMinutesPerDay: current?.regularMinutesPerDay ?? 420,
   }));
+  // The server's refusal of the last save, shown next to the hours until they change.
+  const [refusal, setRefusal] = React.useState<string | null>(null);
   const [net, setNet] = React.useState({ officeCode: "off-khi", cidr: "", label: "" });
   const q = { data };
-  const set = (patch: Partial<typeof draft>) => setDraft({ ...draft, ...patch });
+  const set = (patch: Partial<typeof draft>) => {
+    setDraft({ ...draft, ...patch });
+    if ("start" in patch) setRefusal(null);
+  };
+  // The attendance day changes at noon, so a new schedule may not start before 12:00 PM (the server refuses it too).
+  const startsBeforeNoon = draft.start < "12:00";
   // An end earlier than the start is a shift that runs past midnight (7:00 PM to 2:00 AM); only the same time makes no sense.
   const sameTime = draft.start === draft.end;
   const pastMidnight = draft.end < draft.start;
+  // Hours longer than 12 are almost always a slip: the time picker keeps PM when only the hour changes (2:00 PM for 2:00 AM).
+  const longShift = !sameTime && shiftMinutes(draft.start, draft.end) > LONG_SHIFT_MINUTES;
+  const morningEnd = suggestedMorningEnd(draft.start, draft.end);
 
   return (
     <div className="grid gap-5">
@@ -105,6 +145,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               <p className="text-[13px]">
                 {current.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(current)} · {minutesLabel(current.graceMinutes)} grace (on time until{" "}
                 <span className="font-medium tabular">{formatClock(current.graceEnd)}</span>) · since {formatDate(current.effectiveFrom)}
+                {" "}· {minutesLabel(current.regularMinutesPerDay ?? 420)} regular a day
                 {current.officeOnlyCheckIn && <Badge tone="warning" className="ml-2">Office-only check-in</Badge>}
               </p>
             ) : (
@@ -116,7 +157,8 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               <ul className="text-[13px]">
                 {q.data.upcoming.map((s) => (
                   <li key={s.id}>
-                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(s)} · {minutesLabel(s.graceMinutes)} grace
+                    From {formatDate(s.effectiveFrom)}: {s.workingWeekdays.map((d) => DAYS[d - 1].label).join(", ")} · {shiftText(s)} · {minutesLabel(s.graceMinutes)} grace ·{" "}
+                    {minutesLabel(s.regularMinutesPerDay ?? 420)} regular
                   </li>
                 ))}
               </ul>
@@ -141,7 +183,10 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               })}
             </div>
           </Row>
-          <Row label="Working hours (Pakistan time)" hint="Check-in is possible only between these times on working days. Checking in after the start time plus the grace period is marked late. At the end of hours a day without check-out is closed as “missed check-out”. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM.">
+          <Row
+            label="Official hours (Pakistan time)"
+            hint="People can check in and out at any time, many times a day. These hours decide late and absent: on a working day, a first check-in after the start time plus the grace period is marked late, and a day with no check-in is absent once the attendance day ends at noon. The start must be at or after 12:00 PM. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM."
+          >
             <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
               <span>Start</span>
               <TimeField aria-label="Start time" value={draft.start} disabled={!can} onChange={(start) => set({ start })} />
@@ -155,16 +200,38 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
                 The start and the end cannot be the same time.
               </p>
             )}
+            {(refusal ?? (startsBeforeNoon ? STARTS_BEFORE_NOON : null)) && (
+              <p role="alert" className="mt-2 text-[12px] text-destructive">
+                {refusal ?? STARTS_BEFORE_NOON}
+              </p>
+            )}
             {pastMidnight && (
               <p className="mt-2 text-[12px] text-muted-foreground">
-                This shift ends the next morning at {formatClock(draft.end)}. It belongs to the day it starts: a check-in at 1:00 AM on Tuesday counts for Monday&apos;s shift, and Friday&apos;s shift may end on Saturday morning.
+                These hours end {nextDayWord(draft.end)} at {formatClock(draft.end)}. The attendance day changes at 12:00 noon: a check-in at 1:00 AM on Tuesday counts for Monday, and Friday&apos;s night may end on Saturday morning.
               </p>
             )}
-            {draft.end !== "02:00" && (
-              <p className="mt-2 text-[12px] text-muted-foreground">
-                The rest of the app (tasks, sales, activity, chat) changes the day at 2:00 AM. Attendance follows these hours instead, so for part of the night the two can show different days.
-              </p>
+            {longShift && (
+              <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-warning">
+                <span>
+                  {formatClock(draft.start)} to {formatClock(draft.end)} is {hoursMinutes(shiftMinutes(draft.start, draft.end))} long.
+                  {morningEnd && <> Did you mean {formatClock(morningEnd)}?</>}
+                </span>
+                {morningEnd && can && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => set({ end: morningEnd })}>
+                    Use {formatClock(morningEnd)}
+                  </Button>
+                )}
+              </div>
             )}
+            <p className="mt-2 text-[12px] text-muted-foreground">
+              The rest of the app (tasks, sales, activity, chat) changes the day at 2:00 AM; attendance changes it at 12:00 noon, so between 2:00 AM and noon the two can show different days.
+            </p>
+          </Row>
+          <Row
+            label="Regular hours per day"
+            hint="The first hours of each day are regular; time above is additional, shown for information only (no extra pay). The same rule applies on every day. A day keeps the value in force at its first check-in, so a change never alters past days."
+          >
+            <RegularHoursField value={draft.regularMinutesPerDay} onChange={(regularMinutesPerDay) => set({ regularMinutesPerDay })} disabled={!can} />
           </Row>
           <Row label="Office-only check-in" hint="Office staff can check in only from their office network. An office without networks (Remote) is not restricted.">
             <Switch checked={draft.officeOnlyCheckIn} disabled={!can} onCheckedChange={(v) => set({ officeOnlyCheckIn: v })} aria-label="Office-only check-in" />
@@ -176,8 +243,16 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
         {can && (
           <CardFooter className="justify-end">
             <Button
-              disabled={!draft.workingWeekdays.length || sameTime}
-              onClick={() => void save("Save working days and hours", (reason) => api.newSchedule({ ...draft, reason }))}
+              disabled={!draft.workingWeekdays.length || sameTime || startsBeforeNoon || !regularMinutesValid(draft.regularMinutesPerDay)}
+              onClick={() =>
+                void save("Save working days and hours", (reason) =>
+                  api.newSchedule({ ...draft, reason }).catch((e: unknown) => {
+                    // Show the server's refusal next to the hours as well as in the message (it says what to change).
+                    if (e instanceof ApiError && e.code === "schedule_starts_before_noon") setRefusal(e.message || STARTS_BEFORE_NOON);
+                    throw e;
+                  }),
+                )
+              }
             >
               <Save /> Save as a new schedule
             </Button>

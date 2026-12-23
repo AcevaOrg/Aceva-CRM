@@ -268,6 +268,7 @@ None of these carry an amount, a salary, a bank number or an employee UUID: peop
 | `leave.requested` | M7 | A leave request is sent | `requestNumber`, `empId`, `approverEmpId` (null when nobody is above), `from`, `to` |
 | `leave.decided` | M7 | A request is approved, rejected or cancelled (since D24 leave has one step, so `forwarded` is no longer sent) | `requestNumber`, `empId`, `decision` (approved, rejected, cancelled, forwarded), `byEmpId`, `nextApproverEmpId` |
 | `attendance.correction.decided` | M7 | A correction is approved or rejected | `correctionId`, `empId`, `date`, `decision`, `byEmpId` |
+| `attendance.auto_checked_out` (added 17 December 2026) | M7 (`AttendanceIdleService`, actor `system`) | The system checked a person out after more than 30 minutes without activity (docs/ATTENDANCE-SESSIONS.md) | `empId`, `date` (the attendance work day), `sessionId` (the session's id: a session has no public number), `closedAt` (the check-out time = the last activity, never the moment it was noticed), `idleMinutes` (whole minutes from `closedAt` to that moment, 0 or more) |
 | `payroll.run.ready` | M8 | A run is prepared, waiting for the Director's approval (since D25 `reviewed` is no longer sent) | `runNumber`, `month`, `stage` (prepared, reviewed) |
 | `payroll.run.approved` | M8 | The Director approves a run (D25) | `runNumber`, `month`, `approvedByEmpId` |
 | `payslip.issued` | M8 | One per employee when a run is approved | `empId`, `month` |
@@ -279,6 +280,9 @@ Since the Cycle 3 foundation the notification core reads `leave.requested`, `lea
 notifications and emails (this supersedes D16). See docs/CYCLE3-FOUNDATION.md. Module 12 adds a second reader of notices,
 `m12-notifications`, for other events ("Module 12: consumers, jobs and notices" below). No event type is read by both, so
 nobody is told twice. `payroll.run.approved` and `ledger.entry.posted` make no notice.
+`attendance.auto_checked_out` has **no reader**: it makes no notice (the person sees the automatic check-out on the attendance card)
+and is listed with that reason in `UNMAPPED_EVENTS` (`backend/src/notifications/rules/notification-mappers.ts`). It is written in
+the same transaction as the close and its audit row `attendance.auto_checked_out`, for later consumers.
 The schemas are in `packages/contracts/src/events.ts`; `OutboxService.emit` refuses a payload that does not match.
 
 ## Cycle 3: several readers per event
@@ -293,6 +297,7 @@ first registered. Details: docs/CYCLE3-FOUNDATION.md.
 | `notifications` | `leave.requested`, `leave.decided`, `attendance.correction.decided`, `payroll.run.ready`, `payslip.issued`, `finance.period.reopened` |
 | `m12-notifications` (M12) | `task.created`, `task.reminder.due`, `task.status_changed`, `task.extension_requested`, `task.extension_decided`, `task.comment_added`, `attendance.correction.requested`, `ledger.entry.submitted`, `finance.period.close_requested`, `scorecard.released`, `scorecard.drafted`, `scorecard.dispute_raised`, `scorecard.dispute_decided`, `activity.alert.raised`, `audit.integrity.checked`, `backup.completed`, `backup.restore_tested` |
 | Final settlements (M8, uses `processed_at`) | `payroll.final_settlement.requested` |
+| (none) | `attendance.auto_checked_out`: no reader yet; listed in `UNMAPPED_EVENTS` (no notice) |
 | `billing` (M13) | `ledger.entry.posted` (an approved invoice entry queues its client email once; a posted payment makes an invoice paid: `billing.invoice.paid` once), `sales.deal.won_confirmed` (one handover per deal: a draft for the exact, unique client, or Finance chooses when several clients share the name) |
 
 ## Cycle 3: Modules 13 to 15, version 1 (defined in the shared foundation; produced when each module is built)
@@ -404,7 +409,8 @@ Module 12 writes three events (`audit.integrity.checked`, `backup.completed`, `b
 reads events of Modules 4, 5, 6, 7, 9 and its own. Its notices live in the notification core (Module 14's tables
 `notifications`, `notification_preferences` and `notification_deliveries`). Code: `backend/src/notifications/`; the mapping table
 is `rules/notification-mappers.ts` (`MAPPING_TABLE`, one test case per row), and every contract event is either mapped or listed
-there with the reason it makes no notice.
+there with the reason it makes no notice. `attendance.auto_checked_out` (Module 7, since 17 December 2026) is listed in
+`UNMAPPED_EVENTS`: information for the attendance views and later consumers, no notice planned.
 
 | Reader | Handles | Does |
 |---|---|---|
@@ -478,7 +484,7 @@ when it is on again.
 | `backup.manual` | `backup.manual:<uuid>` | at once | The run behind `POST /backups/run` |
 | `backup.offsite_retry` | `backup.offsite_retry:<UTC hour>` | once an hour, only while the off-site copy is set up and something is waiting | Sends successful backups of the last 7 days (and the newest) with no checked copy on the second server, and finishes removals there. Stops at once when the server cannot be reached |
 | `backup.restore_test` | `backup.restore_test:<YYYY-MM>`; `backup.restore_test.manual:<uuid>` | 03:00 on the 2nd of each month; at once on request | The automatic check of the newest copy; records it and emits `backup.restore_tested`. When this month's time has already passed, its job is created only once there is a copy to check |
-| `notifications.daily_summary` | `notifications.daily_summary:<day>` | 08:30, Monday to Friday; a missed one is caught up for 6 hours | One notice of type `daily_summary` per manager with the summary on (in the bell; its plain-text mail is sent by the core's sender), counts only: waiting approvals by kind, team overdue and yesterday's absences, the notices left for the summary, open security alerts, audit check and backup status. The Owner's also carries the **audit anchor** (newest chained row number, row count and hash), a copy of the chain head: the mail keeps it outside the database. Nothing to say: no notice. Once per person and day (dedupe key `summary:<Emp-ID>:<day>`) |
+| `notifications.daily_summary` | `notifications.daily_summary:<day>` | 08:30, Monday to Friday; a missed one is caught up for 6 hours | One notice of type `daily_summary` per manager with the summary on (in the bell; its plain-text mail is sent by the core's sender), counts only: waiting approvals by kind, team overdue and how many of the team had not checked in for yesterday's attendance work day ("N people not checked in: yesterday, by 08:30"; the work day runs until noon, so this is not a final absence), the notices left for the summary, open security alerts, audit check and backup status. The Owner's also carries the **audit anchor** (newest chained row number, row count and hash), a copy of the chain head: the mail keeps it outside the database. Nothing to say: no notice. Once per person and day (dedupe key `summary:<Emp-ID>:<day>`) |
 
 **Audit actions of Module 12** are listed in `docs/API.md` ("M12", "Audit actions"). What happened to each notification mail
 is in `notification_deliveries`, not in the audit log.

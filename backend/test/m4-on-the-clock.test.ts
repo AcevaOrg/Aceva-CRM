@@ -184,6 +184,12 @@ describe('a night shift: 7:00 PM to 2:00 AM', () => {
     await (await as(DEV2)).post(`${API}/attendance/check-in`).send({}).expect(200);
     pkAt(t, '2027-03-08', '23:10');
     await (await as(DEV2)).post(`${API}/activity/screen`).send({ screen: 'Tasks', path: '/tasks' }).expect(200);
+    // Since attendance sessions, more than 30 minutes without any request checks the person out automatically (at the last
+    // activity). The person keeps working: an ordinary page read every 20 minutes (it records no screen and no "still here").
+    for (const [d, hhmm] of [['2027-03-08', '23:30'], ['2027-03-08', '23:50'], ['2027-03-09', '00:10'], ['2027-03-09', '00:30'], ['2027-03-09', '00:50']]) {
+      pkAt(t, d, hhmm);
+      await (await as(DEV2)).get(`${API}/attendance/me?month=2027-03`).expect(200);
+    }
     pkAt(t, '2027-03-09', '01:00'); // after midnight: the shift of Monday night is still running
     await (await as(DEV2)).post(`${API}/activity/screen`).send({ screen: 'Tasks', path: '/tasks' }).expect(200);
     await (await as(DEV2)).post(`${API}/activity/heartbeat`).send({ active: true }).expect(200);
@@ -191,6 +197,8 @@ describe('a night shift: 7:00 PM to 2:00 AM', () => {
     expect((await rows(DEV2, { action: 'screen_view' })).length).toBe(2);
     expect(await beats(DEV2)).toBe(1);
 
+    pkAt(t, '2027-03-09', '01:15');
+    await (await as(DEV2)).get(`${API}/attendance/me?month=2027-03`).expect(200);
     pkAt(t, '2027-03-09', '01:30');
     await (await as(DEV2)).post(`${API}/attendance/check-out`).send({}).expect(200);
     pkAt(t, '2027-03-09', '01:40');
