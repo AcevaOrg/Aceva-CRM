@@ -973,8 +973,8 @@ are optional on them. `POST /daily-expenses/months/:month/record` answers `409 m
 | `POST /journal-entries {..., lines[].accountType?, links?, confirmDuplicate?, submit?}` | `finance.entry_create` | A draft may be unbalanced; `submit` finalizes it |
 | `POST /journal-entries/:id/submit` | `finance.entry_create` | Finalize: posts at once, or waits for the Director (above the large-entry amount, share capital or loan lines, reversal of an approved entry) |
 | `DELETE /journal-entries/:id` | the maker | Drafts only; the row is kept, hidden |
-| `POST /journal-entries/:id/reopen {reason}` | `finance.entry_create`, the maker | A posted or waiting hand-made entry goes back to draft (history event `reopened` keeps what it said). `403 not_maker`; `409 already_reversed`, `already_corrected`, `period_closed`, `entry_matched`, `invalid_transition` |
-| `POST /journal-entries/:id/delete {reason}` | `finance.entry_create`, the maker | The same checks; the entry is opened and removed in one step. The row is kept, hidden |
+| `POST /journal-entries/:id/reopen {reason}` | `finance.entry_create` (any holder, not only the maker) | A posted or waiting hand-made entry goes back to draft (history event `reopened` keeps what it said and who made it first). Whoever opens it becomes its maker. `409 already_reversed`, `already_corrected`, `period_closed`, `entry_matched`, `invalid_transition`. The entry view says `canEdit` |
+| `POST /journal-entries/:id/delete {reason}` | `finance.entry_create`, the maker only | The same checks, and `403 not_maker` for anyone else; the entry is opened and removed in one step. The row is kept, hidden. The entry view says `canChange` |
 | `GET /journal-entries/linkable?type=daily_record\|invoice\|bill\|subscription&q` | `finance.view` | Records to link, with the entries that already hold them |
 | `POST /journal-entries/:id/links {type, id, confirmDuplicate?}`, `DELETE /journal-entries/:id/links/:linkId` | `finance.entry_create` | A record already in another entry: `409 already_posted` until confirmed |
 | `GET /daily-expenses/records?from&to&type&status&category&q` | `finance.view` | `{ from, to, items, totals }` |

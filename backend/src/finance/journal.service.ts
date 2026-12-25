@@ -425,26 +425,28 @@ export class JournalService {
   }
 
   /**
-   * Manual workflow: the maker opens a finalized (or waiting) entry again, so it can be changed. It becomes a draft: out of the
-   * books until it is finalized again. The figures it had are kept in its history.
+   * Manual workflow: whoever holds the Finance duty (the route checks it) opens a finalized (or waiting) hand-made entry again,
+   * so it can be changed. It becomes a draft: out of the books until it is finalized again. The figures it had are kept in its
+   * history. When someone other than its maker opens it, they become its maker (so the rule that nobody approves their own
+   * entry keeps holding), and the first maker stays in the history and the audit log.
    */
   async reopen(actor: Actor, id: string, reason: string, client: RequestInfo): Promise<EntryView> {
-    await withDbRules(() => this.prisma.$transaction(async (tx) => void (await this.reopenTx(tx, actor, id, reason.trim(), client))));
+    await withDbRules(() => this.prisma.$transaction(async (tx) => void (await this.reopenTx(tx, actor, id, reason.trim(), client, { makerOnly: false }))));
     return this.view(actor, id);
   }
 
-  /** Deletes a finalized (or waiting) entry: opened again and removed in one step, so it is never left half done. */
+  /** Deletes a finalized (or waiting) entry: opened again and removed in one step, so it is never left half done. Its maker only. */
   async removeEntry(actor: Actor, id: string, reason: string, client: RequestInfo): Promise<{ deleted: true }> {
     await withDbRules(() =>
       this.prisma.$transaction(async (tx) => {
-        const e = await this.reopenTx(tx, actor, id, reason.trim(), client);
+        const e = await this.reopenTx(tx, actor, id, reason.trim(), client, { makerOnly: true });
         await this.removeTx(tx, actor, e, client, reason.trim());
       }),
     );
     return { deleted: true };
   }
 
-  private async reopenTx(tx: Prisma.TransactionClient, actor: Actor, id: string, reason: string, client: RequestInfo) {
+  private async reopenTx(tx: Prisma.TransactionClient, actor: Actor, id: string, reason: string, client: RequestInfo, opts: { makerOnly: boolean }) {
     const e = await tx.journalEntry.findUnique({
       where: { id },
       include: {
@@ -454,7 +456,7 @@ export class JournalService {
     });
     if (!e || e.removedAt) throw notFound('Entry');
     if (e.status !== 'posted' && e.status !== 'pending_approval') throw conflict('invalid_transition', 'Only a finalized entry, or one waiting for approval, can be opened again');
-    if (e.makerId !== actor.id) throw forbidden('not_maker', 'Only the person who made this entry can change or delete it');
+    if (opts.makerOnly && e.makerId !== actor.id) throw forbidden('not_maker', 'Only the person who made this entry can delete it');
     if (!this.manualWorkflow() || !REOPENABLE_SOURCES.includes(e.source)) throw conflict('invalid_transition', 'An entry created by the system cannot be changed by hand; reverse it instead');
     if (e.reversedBy.length > 0) throw conflict('already_reversed', `${e.reversedBy[0].number} reverses this entry; delete that one first`);
     if (e.reversalOfId) {
@@ -467,15 +469,21 @@ export class JournalService {
     }
 
     const was = e.lines.map((l) => `${l.account.code} ${l.account.name} ${dec(l.debit).gt(0) ? `Dr ${money(l.debit)}` : `Cr ${money(l.credit)}`}`).join(', ');
-    const note = `${reason}. It was: ${dayOf(e.entryDate)}, ${e.description}, ${e.currency}: ${was}`.slice(0, 2000);
+    // Someone else's entry: the person who opens it becomes its maker. The first maker is named in the history and the audit log.
+    const takenFrom = e.makerId === actor.id ? null : await tx.employee.findUnique({ where: { id: e.makerId }, select: { empId: true, fullName: true } });
+    const madeBy = takenFrom ? ` Made by ${takenFrom.fullName} (${takenFrom.empId}); the person who opened it is now its maker.` : '';
+    const note = `${reason}.${madeBy} It was: ${dayOf(e.entryDate)}, ${e.description}, ${e.currency}: ${was}`.slice(0, 2000);
     const { count } = await tx.journalEntry.updateMany({
       where: { id, status: e.status },
-      data: { status: 'draft', finalizedBy: null, approvedBy: null, postedAt: null, submittedAt: null, requiredLevel: null, updatedBy: actor.id },
+      data: { status: 'draft', finalizedBy: null, approvedBy: null, postedAt: null, submittedAt: null, requiredLevel: null, makerId: actor.id, updatedBy: actor.id },
     });
     if (count === 0) throw conflict('state_changed', 'This entry changed meanwhile; reload it');
     await tx.journalEntryEvent.create({ data: { entryId: id, action: 'reopened', actorId: actor.id, note } });
     // No amounts in the audit log: what the entry said is in its own history.
-    await this.audit.record({ actorId: actor.id, action: 'finance.entry.reopened', targetType: 'journal_entry', targetId: e.number, reason, details: { was: e.status }, ...client }, tx);
+    await this.audit.record(
+      { actorId: actor.id, action: 'finance.entry.reopened', targetType: 'journal_entry', targetId: e.number, reason, details: { was: e.status, ...(takenFrom ? { madeBy: takenFrom.empId } : {}) }, ...client },
+      tx,
+    );
     return e;
   }
 

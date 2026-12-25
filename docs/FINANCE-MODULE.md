@@ -50,15 +50,18 @@ the first two rules again, so they cannot be bypassed through the server.
 
 ## Changing and deleting an entry
 
-The person who made an entry opens it from the General ledger and uses **Edit** or **Delete**, also after it is finalized or
-while it waits for the Director. Both ask for a reason.
+Anyone with the Finance duty opens a hand-made entry from the General ledger and uses **Edit**, also after it is finalized or
+while it waits for the Director. Its maker can also use **Delete**. Both ask for a reason. **Edit** takes the place of Reverse.
 
 - **Edit** turns the entry back into a draft. It is out of the books until it is finalized again, and the history shows the
-  reason and what the entry said before.
-- **Delete** takes it out of the books and the ledger list. The record stays in the database, and the reason is in the audit
-  log. This includes an entry the Director approved: the Director is not asked first.
-- Not possible: an entry that has been reversed (delete the reversal first), an entry of a closed month, an entry matched to a
-  bank statement line, an entry the system created. Reverse still works for those that are posted.
+  reason and what the entry said before. When someone other than its maker edits it, they become its maker (so nobody approves
+  their own entry); the first maker stays in the history and the audit log. If the Director holds the Finance duty and edits an
+  entry that needs approval (it is large, touches capital or a loan, or the Director had approved it), the approver is chosen as for
+  any entry the Director makes: the CEO / Founder / Owner.
+- **Delete** (its maker only) takes it out of the books and the ledger list. The record stays in the database, and the reason is in
+  the audit log. This includes an entry the Director approved: the Director is not asked first.
+- **Reverse** is shown only where Edit is not possible: an entry of a closed month, an entry matched to a bank statement line, an
+  entry the system created. An entry that has already been reversed offers neither (delete the reversal first).
 
 A draft can be deleted by its maker as before. A closed month takes no entries.
 

@@ -75,7 +75,7 @@ function EntryDetail({ id }: { id: string }) {
   const finalize = useFinanceAction(financeApi.finalize);
   const removeDraft = useFinanceDelete(financeApi.removeDraft);
   const [deleting, setDeleting] = React.useState(false);
-  // Your own finalized (or waiting) entry: open it again to change it, or delete it.
+  // A finalized (or waiting) hand-made entry: open it again to edit it (anyone with the Finance duty), or delete it (its maker).
   const reopen = useFinanceAction(financeApi.reopenEntry);
   const removeReason = React.useRef("");
   const removeEntry = useFinanceDelete((entryId: string) => financeApi.deleteEntry({ id: entryId, reason: removeReason.current }));
@@ -163,7 +163,9 @@ function EntryDetail({ id }: { id: string }) {
   const doEdit = async () => {
     const reason = await askReason({
       title: `Edit ${e.number}`,
-      description: "It becomes a draft and is out of the books until you finalize it again. Your reason and what the entry said before are kept in its history.",
+      description: isMaker
+        ? "It becomes a draft and is out of the books until you finalize it again. Your reason and what the entry said before are kept in its history."
+        : `It becomes a draft in your name and is out of the books until you finalize it again. ${lookup.employee(e.createdBy)?.name ?? "Its maker"} made it and stays in its history, with your reason and what the entry said before.`,
       confirmLabel: "Open for editing",
       minLength: 5,
       placeholder: "For example: Wrong amount entered",
@@ -253,19 +255,18 @@ function EntryDetail({ id }: { id: string }) {
                 </Button>
               </>
             )}
-            {view?.canChange && (
-              <>
-                {e.source === "manual" && (
-                  <Button variant="outline" onClick={doEdit} loading={reopen.isPending}>
-                    <FilePen /> Edit
-                  </Button>
-                )}
-                <Button variant="ghost" onClick={doRemove} loading={removeEntry.isPending}>
-                  <Trash2 /> Delete
-                </Button>
-              </>
+            {view?.canEdit && (
+              <Button variant="outline" onClick={doEdit} loading={reopen.isPending}>
+                <FilePen /> Edit
+              </Button>
             )}
-            {e.status === "posted" && !pendingReversal && !correctedCopy && canPrepare && (
+            {view?.canChange && (
+              <Button variant="ghost" onClick={doRemove} loading={removeEntry.isPending}>
+                <Trash2 /> Delete
+              </Button>
+            )}
+            {/* Edit takes the place of Reverse; Reverse stays only where an entry cannot be opened again (closed month, bank-matched, made by the system). */}
+            {e.status === "posted" && !pendingReversal && !correctedCopy && canPrepare && !view?.canEdit && (
               <Button variant="outline" onClick={doReverse} loading={reverse.isPending}>
                 <Undo2 /> Reverse
               </Button>

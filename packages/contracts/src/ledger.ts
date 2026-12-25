@@ -415,7 +415,9 @@ export interface EntryView {
   finalizedByEmpId?: string | null;
   /** For a draft of the caller: finalizing posts it at once (false: it goes to the Director). */
   finalizesAlone?: boolean;
-  /** The caller made it and may open it again, to change or delete it. */
+  /** The caller holds the Finance duty and may open this hand-made entry again to edit it (not once reversed, not in a closed month, not when bank-matched). */
+  canEdit?: boolean;
+  /** The caller made it and may also delete it. */
   canChange?: boolean;
   /** The records it was entered for. */
   links?: EntryLinkView[];

@@ -370,24 +370,106 @@ describe('changing and deleting a finalized entry', () => {
     expect(await prisma.auditLog.count({ where: { action: 'finance.entry.deleted', targetId: e.number, reason: 'Entered twice' } })).toBe(1);
   });
 
-  it('is for the person who made the entry only', async () => {
+  it('is for the Finance duty: someone without it can neither edit nor delete', async () => {
     const e = await finalized('30');
     for (const action of ['reopen', 'delete'] as const) {
       const res = await t.as(DIRECTOR).post(`${API}/journal-entries/${e.id}/${action}`).send({ reason: 'Not mine to change' });
       expect([403, 404]).toContain(res.status);
     }
+    const seen = (await t.as(DIRECTOR).get(`${API}/journal-entries/${e.id}`).expect(200)).body;
+    expect([seen.canEdit, seen.canChange]).toEqual([false, false]);
     expect((await shown(e.id)).status).toBe('posted');
+  });
+
+  describe('an entry another person made', () => {
+    // The Director holds the Finance duty here, as on the live site (the Finance person made the entries).
+    let dutyRow: { id: string } | undefined;
+    beforeAll(async () => {
+      const [director, duty] = await Promise.all([
+        prisma.employee.findUniqueOrThrow({ where: { empId: DIRECTOR }, select: { id: true } }),
+        prisma.duty.findUniqueOrThrow({ where: { key: 'finance' }, select: { id: true } }),
+      ]);
+      dutyRow = await prisma.employeeDuty.create({ data: { employeeId: director.id, dutyId: duty.id, reason: 'Test: the Director edits entries' }, select: { id: true } });
+    });
+    afterAll(async () => {
+      if (dutyRow) await prisma.employeeDuty.update({ where: { id: dutyRow.id }, data: { endedAt: new Date() } });
+    });
+    const director = () => t.as(DIRECTOR);
+    const directorView = async (id: string) => (await director().get(`${API}/journal-entries/${id}`).expect(200)).body;
+
+    it('can be edited by someone else with the Finance duty, who becomes its maker; deleting stays with the maker', async () => {
+      const e = await finalized('210');
+      const before = await directorView(e.id);
+      expect([before.canEdit, before.canChange]).toEqual([true, false]);
+      expect((await director().post(`${API}/journal-entries/${e.id}/delete`).send({ reason: 'Not mine to delete' }).expect(403)).body.code).toBe('not_maker');
+      expect((await shown(e.id)).status).toBe('posted');
+
+      await director().post(`${API}/journal-entries/${e.id}/reopen`).send({ reason: undefined }).expect(400);
+      const opened = (await director().post(`${API}/journal-entries/${e.id}/reopen`).send({ reason: 'Wrong account used' }).expect(200)).body;
+      expect(opened.status).toBe('draft');
+      expect(opened.makerEmpId).toBe(DIRECTOR);
+      const event = opened.events.find((h: { action: string }) => h.action === 'reopened');
+      expect(event).toMatchObject({ byEmpId: DIRECTOR });
+      expect(event.note).toContain('Wrong account used');
+      expect(event.note).toContain('Made by');
+      expect(event.note).toContain(FINANCE);
+      expect(event.note).toContain('210.00');
+      const audit = await prisma.auditLog.findMany({ where: { action: 'finance.entry.reopened', targetId: e.number } });
+      expect(audit).toHaveLength(1);
+      expect(audit[0].details).toMatchObject({ was: 'posted', madeBy: FINANCE });
+
+      // The first maker no longer owns the draft: only the person who opened it changes and finalizes it.
+      expect((await finance().patch(`${API}/journal-entries/${e.id}`).send(entry('999')).expect(403)).body.code).toBe('not_maker');
+      await director().patch(`${API}/journal-entries/${e.id}`).send(entry('220')).expect(200);
+      const done = (await director().post(`${API}/journal-entries/${e.id}/submit`).send({}).expect(200)).body;
+      expect(done.status).toBe('posted');
+      expect(done.total).toBe('220.00');
+      expect(done.number).toBe(e.number);
+    });
+
+    it('goes to the Owner when the Director edits an entry the Director had approved', async () => {
+      const large = await finalized('70000');
+      await t.stepUp(DIRECTOR);
+      await director().post(`${API}/journal-entries/${large.id}/approve`).send({}).expect(200);
+      await director().post(`${API}/journal-entries/${large.id}/reopen`).send({ reason: 'The amount was wrong' }).expect(200);
+      await director().patch(`${API}/journal-entries/${large.id}`).send(entry('80000')).expect(200);
+      const again = (await director().post(`${API}/journal-entries/${large.id}/submit`).send({}).expect(200)).body;
+      expect(again.status).toBe('pending_approval');
+      expect(again.requiredLevel).toBe(1); // an entry the Director made is approved one level up, never by the Director
+      expect((await directorView(large.id)).canApprove).toBe(false);
+    });
+
+    it('cannot be opened again in a closed month, once reversed, or when a bank line is matched: Reverse stays for those', async () => {
+      const e = await finalized('90', { date: '2026-09-10' });
+      expect((await directorView(e.id)).canEdit).toBe(true);
+      const [maker, approver] = await Promise.all([FINANCE, DIRECTOR].map((empId) => prisma.employee.findUniqueOrThrow({ where: { empId }, select: { id: true } })));
+      await prisma.$transaction([
+        prisma.financePeriod.create({
+          data: { month: '2026-09', status: 'closed', closeRequestedBy: maker.id, closeRequestedAt: new Date('2026-10-05T09:00:00Z'), closedBy: approver.id, closedAt: new Date('2026-10-06T09:00:00Z') },
+        }),
+        prisma.financePeriodEvent.create({ data: { month: '2026-09', action: 'close_approved', actorId: approver.id } }),
+      ]);
+      const closed = await directorView(e.id);
+      expect([closed.canEdit, closed.canChange]).toEqual([false, false]);
+      expect((await director().post(`${API}/journal-entries/${e.id}/reopen`).send({ reason: 'Too late for this' }).expect(409)).body.code).toBe('period_closed');
+
+      const reversed = await finalized('91');
+      const reversal = (await finance().post(`${API}/journal-entries/${reversed.id}/reverse`).send({ reason: 'Wrong account' }).expect(201)).body;
+      await finance().post(`${API}/journal-entries/${reversal.id}/submit`).send({}).expect(200);
+      expect((await directorView(reversed.id)).canEdit).toBe(false);
+      expect((await director().post(`${API}/journal-entries/${reversed.id}/reopen`).send({ reason: 'Already reversed' }).expect(409)).body.code).toBe('already_reversed');
+    });
   });
 
   it('keeps a reversed entry as it is until the reversal is deleted', async () => {
     const e = await finalized('40');
     const reversal = (await finance().post(`${API}/journal-entries/${e.id}/reverse`).send({ reason: 'Wrong account' }).expect(201)).body;
     await finance().post(`${API}/journal-entries/${reversal.id}/submit`).send({}).expect(200);
-    expect((await shown(e.id)).canChange).toBe(false);
+    expect(await shown(e.id)).toMatchObject({ canChange: false, canEdit: false });
     expect((await act(e.id, 'reopen').expect(409)).body.code).toBe('already_reversed');
     await act(e.id, 'delete').expect(409);
     await act(reversal.id, 'delete', 'The reversal was a mistake').expect(200);
-    expect((await shown(e.id)).canChange).toBe(true);
+    expect(await shown(e.id)).toMatchObject({ canChange: true, canEdit: true });
     await act(e.id, 'reopen').expect(200);
   });
 
@@ -424,5 +506,10 @@ describe('changing and deleting a finalized entry', () => {
     await expect(prisma.journalEntry.update({ where: { id: e.id }, data: { status: 'draft', finalizedBy: null, postedAt: null, description: 'Changed while opening' } })).rejects.toThrow();
     await expect(prisma.journalEntry.update({ where: { id: e.id }, data: { status: 'rejected' } })).rejects.toThrow();
     await expect(prisma.journalLine.deleteMany({ where: { entryId: e.id } })).rejects.toThrow();
+    // Opening it again may hand the entry to another maker only when that person is the one recorded as changing it.
+    const director = await prisma.employee.findUniqueOrThrow({ where: { empId: DIRECTOR }, select: { id: true } });
+    const reopen = { status: 'draft' as const, finalizedBy: null, approvedBy: null, postedAt: null };
+    await expect(prisma.journalEntry.update({ where: { id: e.id }, data: { ...reopen, makerId: director.id } })).rejects.toThrow();
+    await expect(prisma.journalEntry.update({ where: { id: e.id }, data: { ...reopen, makerId: director.id, updatedBy: director.id } })).resolves.toBeTruthy();
   });
 });
