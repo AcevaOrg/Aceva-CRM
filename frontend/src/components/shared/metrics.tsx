@@ -4,6 +4,7 @@ import * as React from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Tip } from "@/components/ui/overlays";
+import { FitText } from "@/components/shared/fit-text";
 import { cn, clamp } from "@/lib/utils";
 
 export function StatCard({
@@ -39,7 +40,9 @@ export function StatCard({
           <p className="text-[12.5px] font-medium text-muted-foreground">{label}</p>
           {icon && <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>}
         </div>
-        <div className="mt-1.5 text-[26px] font-semibold leading-tight tracking-tight tabular">{value}</div>
+        <div className="mt-1.5 text-[26px] font-semibold leading-tight tracking-tight tabular">
+          <FitText>{value}</FitText>
+        </div>
         <div className="mt-1 flex items-center gap-2 text-[12px] text-muted-foreground">
           {delta !== undefined && (
             <span className={cn("inline-flex items-center gap-0.5 font-medium", good ? "text-success" : "text-danger")}>

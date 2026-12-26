@@ -95,6 +95,19 @@ export class FinanceViews {
     const stepUpAbove = settings ? dec(settings.stepUpAbove) : dec(0);
     const mayApprove = await this.permissions.can(actor.id, 'finance.entry_approve');
     const mayCreate = await this.permissions.can(actor.id, 'finance.entry_create');
+    // What stops an entry from being opened again, one lookup for the whole page: a month that is closed (or being closed) and a
+    // line that is matched to a bank statement line. Such an entry is corrected with a reversal instead.
+    const liveRows = rows.filter((r) => r.status === 'posted' || r.status === 'pending_approval');
+    const lockedMonths = new Set(
+      liveRows.length
+        ? (await this.prisma.financePeriod.findMany({ where: { month: { in: [...new Set(liveRows.map((r) => dayOf(r.entryDate).slice(0, 7)))] }, status: { in: ['closed', 'closing'] } }, select: { month: true } })).map((p) => p.month)
+        : [],
+    );
+    const matchedLines = new Set(
+      liveRows.length
+        ? (await this.prisma.bankStatementLine.findMany({ where: { matchedLineId: { in: liveRows.flatMap((r) => r.lines.map((l) => l.id)) } }, select: { matchedLineId: true } })).map((m) => m.matchedLineId)
+        : [],
+    );
 
     const byId = new Map(rows.map((r) => [r.id, r]));
     return ids
@@ -166,14 +179,26 @@ export class FinanceViews {
           approvalWaitsForNumber: orderProblem?.waitsForNumber ?? null,
           finalizedByEmpId: r.finalizedBy ? (person.get(r.finalizedBy)?.empId ?? null) : null,
           finalizesAlone,
-          // The maker may open it again to change or delete it (the server checks the month and bank matching when asked).
+          // Anyone with the Finance duty may open a hand-made entry again to edit it: not once it is reversed, in a closed month or
+          // when a bank statement line is matched to it (then it is reversed instead).
+          canEdit:
+            manual &&
+            mayCreate &&
+            (r.status === 'posted' || r.status === 'pending_approval') &&
+            r.source === 'manual' &&
+            r.reversedBy.length === 0 &&
+            !lockedMonths.has(dayOf(r.entryDate).slice(0, 7)) &&
+            !r.lines.some((l) => matchedLines.has(l.id)),
+          // Its maker may also delete it, under the same locks.
           canChange:
             manual &&
             mayCreate &&
             r.makerId === actor.id &&
             (r.status === 'posted' || r.status === 'pending_approval') &&
             REOPENABLE_SOURCES.includes(r.source) &&
-            r.reversedBy.length === 0,
+            r.reversedBy.length === 0 &&
+            !lockedMonths.has(dayOf(r.entryDate).slice(0, 7)) &&
+            !r.lines.some((l) => matchedLines.has(l.id)),
           links: linksByEntry.get(r.id) ?? [],
           lines: r.lines.map((l) => ({
             id: l.id,

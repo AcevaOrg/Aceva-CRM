@@ -603,6 +603,9 @@ describe('the Module 9 entry state machine still works for ordinary entries', ()
     expect(await sqlError(openSql(entry.id, ', total_base = total_base + 1'))).toContain('invalid_transition');
     expect(await sqlError(openSql(done.id))).toBeNull(); // posted -> draft, with the approval marks cleared
     expect(await sqlError(openSql(done.id, `, description = 'Edited'`))).toContain('invalid_transition');
+    // Opening it again may hand it to another maker, but only the person recorded as changing it.
+    expect(await sqlError(openSql(entry.id, `, maker_id = '${directorId}'`))).toContain('invalid_transition');
+    expect(await sqlError(openSql(entry.id, `, maker_id = '${directorId}', updated_by = '${directorId}'`))).toBeNull();
     expect(await sqlError(`UPDATE journal_entries SET status = 'draft' WHERE id = '${done.id}'`)).toContain('invalid_transition'); // the approval stays on it
     expect(await sqlError(`UPDATE journal_entries SET status = 'rejected' WHERE id = '${done.id}'`)).toContain('can never be edited'); // posted -> anything else
     expect(await sqlError(`DELETE FROM journal_entries WHERE id = '${done.id}'`)).toContain('never deleted');
