@@ -140,6 +140,18 @@ function matchScore(item: NavItem, pathname: string) {
 }
 
 /** Find the nav item (and so the zone) for a pathname: longest matching prefix wins. Used by sidebar and breadcrumb. */
+let myPayslips: NavItem | undefined;
+
+/**
+ * The menu entry as this person knows it. Without payroll access the Payroll page holds only their own payslips, so it is
+ * called "My payslips": "Payroll" read as part of the finance section. The same object each time, so the menu is not redrawn.
+ */
+export function navForViewer<T extends NavItem | undefined>(item: T, can: (permission: Permission) => boolean): T {
+  if (item?.href !== "/payroll" || can("payroll.view")) return item;
+  myPayslips ??= { ...item, label: "My payslips" };
+  return myPayslips as T;
+}
+
 export function matchNav(pathname: string): NavItem | undefined {
   let best: NavItem | undefined;
   let bestScore = 0;

@@ -14,7 +14,7 @@ import { useLookup } from "@/hooks/use-directory";
 import { useCheckInState } from "@/features/attendance/check-in-state";
 import type { Permission } from "@/lib/auth/permissions";
 import { useViewer } from "@/lib/auth/viewer";
-import { allNavItems, navItemOn, PHASE2_ENABLED } from "@/lib/nav";
+import { allNavItems, navItemOn, PHASE2_ENABLED, navForViewer } from "@/lib/nav";
 import { useUi } from "@/lib/ui-store";
 import { ZONE_COLOR } from "./page-header";
 
@@ -66,7 +66,9 @@ export function CommandPalette() {
   ];
   const actions = candidates.filter((a): a is Action => !!a && (!a.permission || viewer.can(a.permission)));
 
-  const pages = allNavItems().filter((i) => navItemOn(i) && (!i.permission || viewer.can(i.permission)));
+  const pages = allNavItems()
+    .filter((i) => navItemOn(i) && (!i.permission || viewer.can(i.permission)))
+    .map((i) => navForViewer(i, viewer.can));
 
   return (
     <Command.Dialog
