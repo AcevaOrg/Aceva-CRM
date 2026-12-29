@@ -29,6 +29,7 @@ export type CompanionMessage =
   | { type: "site"; host: string | null; id?: string }
   | { type: "app"; app: string | null; title?: string; id?: string }
   | { type: "helper"; on: boolean }
+  | { type: "working" }
   | { type: "ping"; id: string };
 
 /** Reads the data of a window message; null when it is not a valid message from the companion. */
@@ -54,9 +55,13 @@ export function readCompanionMessage(data: unknown): CompanionMessage | null {
     const title = typeof d.title === "string" ? d.title.trim().slice(0, 500) : "";
     return { type: "app", app, ...(title ? { title } : {}), ...(id ? { id } : {}) };
   }
+  if (d.type === "working") return { type: "working" };
   if (d.type === "helper") return typeof d.on === "boolean" ? { type: "helper", on: d.on } : null;
   return null;
 }
+
+/** The window event by which the session timers hear that the person is working in another tool. */
+export const WORKING_EVENT = "aceva:working";
 
 export interface CompanionState {
   /** Did the companion answer? False until it does (it never does when it is not installed). */

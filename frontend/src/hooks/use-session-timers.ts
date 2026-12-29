@@ -16,6 +16,7 @@ import { useSession } from "@/lib/auth/session";
 import { useCan } from "@/lib/auth/viewer";
 import { HOME_FINANCE_LIVE } from "@/features/home/live";
 import { sendHeartbeat, trackScreen } from "@/lib/telemetry";
+import { WORKING_EVENT } from "@/lib/companion";
 import { matchNav } from "@/lib/nav";
 import { type InputScope, type SharedActivity, browserTransport, createSharedActivity, linkSignOut } from "./shared-activity";
 
@@ -117,6 +118,20 @@ export function useSessionTimers() {
       clearInterval(beat);
     };
   }, [empId, compute, limitMin, scope]);
+
+  // The companion says the person is working in one of the work tools (Salesforce, HubSpot, VS Code, ...). It counts as
+  // using Aceva, so neither the sign-out nor the automatic check-out runs. The heartbeat goes at once: a background tab's
+  // own timers can be slowed down by the browser.
+  useEffect(() => {
+    const working = () => {
+      shared.current?.markInput();
+      lastBeat.current = Date.now();
+      if (empId) sendHeartbeat(empId, true, limitMin === 10);
+      compute();
+    };
+    window.addEventListener(WORKING_EVENT, working);
+    return () => window.removeEventListener(WORKING_EVENT, working);
+  }, [empId, compute, limitMin]);
 
   // Screen view events.
   useEffect(() => {

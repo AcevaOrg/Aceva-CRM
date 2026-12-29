@@ -302,7 +302,7 @@ describe('tasks: R01 to R08 (the older task mailer keeps its mail: the core send
   it('R01 task.created tells the assignee (not the person who made it); a personal to-do and a self-assignment tell nobody', async () => {
     const task = await makeTask();
     const id = await deliver('task.created', CTO, created(task, DEV2, CTO));
-    await expectBell(id, { [DEV2]: { type: 'task_assigned', essential: false, link: '/tasks', title: `New task ${task.number} "Fix login bug"`, body: /^Omar Farooq assigned you a M task, due \d+ \w+ 2026\.$/ } });
+    await expectBell(id, { [DEV2]: { type: 'task_assigned', essential: false, link: '/tasks', title: `New task ${task.number} "Fix login bug"`, body: /^Omar Farooq assigned you a M task, due \d+ \w+ \d{4}\.$/ } });
     await expectMail(id, [], { [DEV2]: SENT_BY_TASKS });
     expect(mailedTo()).toEqual(['mariam@acevatech.com']); // the task mailer's own mail, once
 
@@ -384,7 +384,7 @@ describe('tasks: R01 to R08 (the older task mailer keeps its mail: the core send
       requestedDeadline: new Date(task.deadline.getTime() + 48 * HOUR).toISOString(),
       late: false,
     });
-    await expectBell(id, { [CTO]: { type: 'extension_requested', essential: true, link: '/approvals', title: `Extension asked: ${task.number} "Fix login bug"`, body: /^Mariam Shah asked for more time\. Deadline wanted: \d+ \w+ 2026\.$/ } });
+    await expectBell(id, { [CTO]: { type: 'extension_requested', essential: true, link: '/approvals', title: `Extension asked: ${task.number} "Fix login bug"`, body: /^Mariam Shah asked for more time\. Deadline wanted: \d+ \w+ \d{4}\.$/ } });
     await expectMail(id, [], { [CTO]: SENT_BY_TASKS });
   });
 

@@ -10,7 +10,7 @@ import {
   isFinanceApi,
   isRecordedElsewhere,
   loginFailedDescription,
-  logoutDescription,
+  logoutDescription, shownDescription,
   logoutHow,
   moduleOf,
   securityDescription,
@@ -225,8 +225,10 @@ describe('logins, logouts and devices', () => {
     expect(logoutHow('password_changed')).toBe('password_changed');
     expect(logoutHow('forced')).toBe('forced');
     expect(logoutHow('employee_left')).toBe('forced');
-    // a browser idle timeout on a finance screen is recorded after 10 minutes, so the words name both limits
-    expect(logoutDescription('idle_timeout')).toBe('Timed out after 30 minutes without activity (10 on a finance screen)');
+    // the words never mention finance: the entry is for everyone, and read as if the person had been in the finance section
+    expect(logoutDescription('idle_timeout')).toBe('Timed out after no activity');
+    expect(shownDescription('Timed out after 30 minutes without activity (10 on a finance screen)')).toBe('Timed out after no activity');
+    expect(shownDescription('Signed out')).toBe('Signed out');
     // ended from "My devices" on another device: still a click, but the words say where
     expect(logoutHow('user_other_device')).toBe('clicked');
     expect(logoutDescription('user_other_device')).toBe('Signed out from another device');

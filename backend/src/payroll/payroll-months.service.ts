@@ -329,13 +329,12 @@ export class PayrollMonthsService {
     if (!run) notFound('Payroll');
     const row = await this.prisma.payrollLine.findFirst({ where: { runId: run.id, ...('lineId' in key ? { id: key.lineId } : { employeeId: key.employeeId }) }, include: LINE_INCLUDE });
     if (!row) notFound('Payroll line');
-    if (isOpenStage(run.stage)) {
-      // The employee must not learn that a month is being prepared: for them it simply does not exist yet.
-      if ('employeeId' in key) notFound('Payslip');
-      conflict('month_open', 'Lock the month before downloading payslips');
-    }
+    // The employee must not learn that a month is being prepared: for them it simply does not exist yet.
+    // Finance and the Director may download one before the lock; it is stamped as a draft (lockedAt is null).
+    const draft = isOpenStage(run.stage);
+    if (draft && 'employeeId' in key) notFound('Payslip');
     const people = await peopleByIds(this.prisma, [row.payment?.recordedBy]);
-    return { number: run.number, month: run.month, lockedAt: iso(run.approvedAt), line: this.lineView(row, people) };
+    return { number: run.number, month: run.month, lockedAt: draft ? null : iso(run.approvedAt), line: this.lineView(row, people) };
   }
 
   // ============================================================================================================ private

@@ -172,7 +172,7 @@ describe("what the person may do with a month", () => {
 
   it("an open month can be refreshed, edited, locked and reported, not paid", () => {
     const a = monthActions(month("open", 5), FINANCE);
-    expect(a).toMatchObject({ open: false, refresh: true, lock: true, editLines: true, payLines: false, payAll: false, reopen: false, report: true, payslips: false });
+    expect(a).toMatchObject({ open: false, refresh: true, lock: true, editLines: true, payLines: false, payAll: false, reopen: false, report: true, payslips: true });
   });
 
   it("an open month with nobody in it cannot be locked", () => {

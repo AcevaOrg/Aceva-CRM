@@ -300,3 +300,11 @@ piece of work.
 - Contracts: `packages/contracts/src/activity.ts` (`siteHostSchema`, `appNameSchema`, the `site` and `app` kinds, `BrowserDayView.sites/apps`, `OnlineSessionView.site/app`)
 - Backend: `activity/rules/activity-browser.ts`, `activity/activity.service.ts` (own limit of 20 a minute each for sites and programs)
 - Website: `lib/companion.ts`, `hooks/use-browser-signals.ts`, `lib/telemetry.ts`, the Online, Timeline and My activity panels, `features/auth/policy.ts`
+
+## Working in other tools (version 1.1.0)
+
+While one of the work tools is in front and the computer has been used in the last 5 minutes, the companion tells the open Aceva page once a minute "still working". The page counts that as use, so the person is neither signed out nor checked out automatically. The message says nothing about what is in front.
+
+- Websites: Salesforce, HubSpot, Apollo, Private Mail, GitHub, VS Code for the web, Visual Studio and Claude (the list is `WORK_SITES` in `browser-extension/lib.js`).
+- Programs (needs the Windows helper): Visual Studio, VS Code, GitHub Desktop, Claude, Outlook, Thunderbird.
+- An Aceva tab must stay open and signed in, and each computer needs companion 1.1.0 or later.

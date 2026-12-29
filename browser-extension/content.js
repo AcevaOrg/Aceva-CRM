@@ -5,7 +5,7 @@
  * page's "I took it" answer back. It reads nothing from the page and changes nothing in it.
  *
  *   page -> here   { source: "aceva-app", type: "ready" | "ack" }
- *   here -> page   { source: "aceva-companion", type: "hello" | "site" | "app" | "helper" | "ping", ... }
+ *   here -> page   { source: "aceva-companion", type: "hello" | "site" | "app" | "helper" | "working" | "ping", ... }
  */
 (() => {
   const ORIGIN = window.location.origin;
@@ -50,6 +50,12 @@
     if (message && message.type === 'helper') {
       // Whether the Windows helper is connected: no answer is needed from the page.
       post({ type: 'helper', on: Boolean(message.on) });
+      sendResponse({ delivered: true });
+      return false;
+    }
+    if (message && message.type === 'working') {
+      // A work tool is in front and the computer is in use: no answer is needed from the page.
+      post({ type: 'working' });
       sendResponse({ delivered: true });
       return false;
     }

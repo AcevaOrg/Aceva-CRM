@@ -83,6 +83,12 @@ describe('attendance hours (information only)', () => {
 });
 
 describe('the PDF payslip', () => {
+  it('is stamped as a draft when the month is not locked yet', () => {
+    const file = service.payslipFile(line(), 'PR-2026-11', '2026-11', true);
+    expect(file.fileName).toBe('payslip-ACV-0006-2026-11-draft.pdf');
+    expect(text(file.body)).toContain('DRAFT');
+  });
+
   it('is a real PDF with the company, the person, the amounts and the deductions that exist', () => {
     const file = service.payslipFile(line(), 'PR-2026-11', '2026-11');
     expect(file.contentType).toBe('application/pdf');

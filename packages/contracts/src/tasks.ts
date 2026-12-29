@@ -140,7 +140,10 @@ export const updateTaskRequestSchema = z
     goalId: z.string().trim().min(1).max(80).nullable().optional(),
     estimatedHours: z.number().min(0.5).max(200).optional(),
     assignee: empIdSchema.optional(),
+    startDate: isoDateTime.optional(),
     deadline: isoDateTime.optional(),
+    /** The whole list as it should be: a step with its `id` is kept (and renamed), one without is added, a missing one is removed. */
+    checklist: z.array(z.object({ id: z.uuid().optional(), text: z.string().trim().min(1).max(300) }).strict()).max(50).optional(),
     reason: reasonText(3).optional(),
     confirmWarnings: z.boolean().optional(),
   })

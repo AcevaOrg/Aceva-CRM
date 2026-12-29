@@ -16,7 +16,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { useSession } from "@/lib/auth/session";
-import { readCompanionMessage, resetCompanion, setCompanion } from "@/lib/companion";
+import { readCompanionMessage, resetCompanion, setCompanion, WORKING_EVENT } from "@/lib/companion";
 import { trackBrowser } from "@/lib/telemetry";
 import { matchNav } from "@/lib/nav";
 
@@ -102,6 +102,10 @@ export function useBrowserSignals() {
       if (!msg) return;
       if (msg.type === "hello") {
         setCompanion({ installed: true, version: msg.version });
+        return;
+      }
+      if (msg.type === "working") {
+        window.dispatchEvent(new Event(WORKING_EVENT));
         return;
       }
       if (msg.type === "site") {
