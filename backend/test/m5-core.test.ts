@@ -750,6 +750,15 @@ describe('M5 extension requests', () => {
 // ------------------------------------------------------------------------------------------------ manager changes
 
 describe('M5 the assigner edits a task, reassigns it down the line and moves its deadline', () => {
+  it('changes the size with its points, never to XL, and the database still refuses points changed on their own', async () => {
+    const task = await create(CTO, { assignee: DEV2 }); // size S, 2 points
+    const res = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ size: 'M' }).expect(200);
+    expect(res.body).toMatchObject({ size: 'M', points: 3 });
+    expect((await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ size: 'XL' }).expect(400)).body.code).toBe('xl_not_assignable');
+    await expect(prisma.task.update({ where: { id: task.id }, data: { points: 99 } })).rejects.toThrow();
+    expect((await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).points).toBe(3);
+  });
+
   it('edits every detail at once, keeping ticked steps, and refuses the person doing the task', async () => {
     const task = await create(CTO, { assignee: DEV2, checklist: ['Draft', 'Send'] });
     await t.as(DEV2).patch(`${API}/tasks/${task.id}/checklist/${task.checklist[0].id}`).expect(200);
@@ -799,7 +808,7 @@ describe('M5 the assigner edits a task, reassigns it down the line and moves its
     await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ deadline: short, reason: 'Urgent request from the client', confirmWarnings: true }).expect(200);
   });
 
-  it('edits the fields and reassigns only to someone below the assigner; the size and its points never change', async () => {
+  it('edits the fields and reassigns only to someone below the assigner; points cannot be set directly', async () => {
     const task = await create(CTO, { assignee: DEV2 });
     const edited = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ title: 'Fix the login bug on mobile', priority: 'urgent', estimatedHours: 2 }).expect(200);
     expect(edited.body).toMatchObject({ title: 'Fix the login bug on mobile', priority: 'urgent', estimatedHours: 2, size: 'S', points: 2 });
@@ -808,7 +817,7 @@ describe('M5 the assigner edits a task, reassigns it down the line and moves its
     expect(audit).toHaveLength(1);
     expect(audit[0].details).toMatchObject({ before: { priority: 'medium' }, after: { priority: 'urgent' } });
 
-    await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ size: 'L' }).expect(400); // not a field that can change
+    await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ points: 5 }).expect(400); // not a field that can change
     await t.as(DEV2).patch(`${API}/tasks/${task.id}`).send({ title: 'My own title' }).expect(403);
 
     const moved = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ assignee: DEV3, reason: 'Mariam is on leave' }).expect(200);
