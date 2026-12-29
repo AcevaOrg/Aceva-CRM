@@ -368,7 +368,7 @@ describe('M5 personal to-dos: private, never scored', () => {
     await t.as(CTO).patch(`${API}/tasks/${todo.id}`).send(body).expect(404); // a to-do is private
     const late = new Date(new Date(todo.deadline).getTime() + DAY).toISOString();
     expect((await t.as(DEV1).patch(`${API}/tasks/${todo.id}`).send({ startDate: late }).expect(400)).body.code).toBe('start_after_deadline');
-    const early = new Date(new Date(todo.startDate).getTime() - DAY).toISOString();
+    const early = new Date(new Date((todo as unknown as { startDate: string }).startDate).getTime() - DAY).toISOString();
     expect((await t.as(DEV1).patch(`${API}/tasks/${todo.id}`).send({ startDate: early }).expect(200)).body.startDate).toBe(early);
   });
 
@@ -753,7 +753,7 @@ describe('M5 the assigner edits a task, reassigns it down the line and moves its
   it('edits every detail at once, keeping ticked steps, and refuses the person doing the task', async () => {
     const task = await create(CTO, { assignee: DEV2, checklist: ['Draft', 'Send'] });
     await t.as(DEV2).patch(`${API}/tasks/${task.id}/checklist/${task.checklist[0].id}`).expect(200);
-    const startDate = new Date(new Date(task.startDate).getTime() - DAY).toISOString();
+    const startDate = new Date(new Date((task as unknown as { startDate: string }).startDate).getTime() - DAY).toISOString();
     const body = { title: 'A new title', description: 'New words', priority: 'urgent', estimatedHours: 6, startDate, checklist: [{ id: task.checklist[0].id, text: 'Draft it' }, { text: 'Check' }] };
     await t.as(DEV2).patch(`${API}/tasks/${task.id}`).send(body).expect(403);
     const res = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send(body).expect(200);
