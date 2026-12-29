@@ -18,7 +18,8 @@ import { usePathname } from "next/navigation";
 import { useSession } from "@/lib/auth/session";
 import { readCompanionMessage, resetCompanion, setCompanion, WORKING_EVENT } from "@/lib/companion";
 import { trackBrowser } from "@/lib/telemetry";
-import { matchNav } from "@/lib/nav";
+import { matchNav, navForViewer } from "@/lib/nav";
+import { useCan } from "@/lib/auth/viewer";
 
 /** A quick glance at another tab or window is not recorded: the tab must stay away this long. */
 export const AWAY_AFTER_MS = 10_000;
@@ -38,14 +39,15 @@ const openTab = () => tabLabel(document.querySelector('[role="tab"][aria-selecte
 export function useBrowserSignals() {
   const pathname = usePathname();
   const empId = useSession((s) => s.empId);
+  const seesPayroll = useCan("payroll.view");
   const place = useRef({ screen: pathname, path: pathname });
   // The last tab the person opened on this screen (to ignore a click on the tab that is already open).
   const lastSection = useRef<string | null>(null);
 
   useEffect(() => {
-    place.current = { screen: matchNav(pathname)?.label ?? pathname, path: pathname };
+    place.current = { screen: navForViewer(matchNav(pathname), () => seesPayroll)?.label ?? pathname, path: pathname };
     lastSection.current = null;
-  }, [pathname]);
+  }, [pathname, seesPayroll]);
 
   useEffect(() => {
     if (!empId) return;

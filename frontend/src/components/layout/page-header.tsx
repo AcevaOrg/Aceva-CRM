@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ConfidentialSeal } from "@/components/shared/confidential-seal";
-import { matchNav, ZONE_LABEL } from "@/lib/nav";
+import { matchNav, navForViewer, ZONE_LABEL } from "@/lib/nav";
+import { useCan } from "@/lib/auth/viewer";
 import { cn } from "@/lib/utils";
 import type { Confidentiality, Zone } from "@/types";
 
@@ -45,7 +46,8 @@ export function PageHeader({
   className?: string;
 }) {
   const pathname = usePathname();
-  const nav = matchNav(pathname);
+  const canPayroll = useCan("payroll.view");
+  const nav = navForViewer(matchNav(pathname), () => canPayroll);
   const z = zone ?? nav?.zone ?? "home";
   const isPhase2 = phase2 ?? nav?.phase2;
   return (

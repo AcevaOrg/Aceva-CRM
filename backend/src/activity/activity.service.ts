@@ -119,8 +119,11 @@ export class ActivityService {
     const now = this.clock.now();
     if (!sessionId || !this.screens.allow(sessionId, now.getTime())) return { ok: true, recorded: false };
     const path = dto.path?.split(/[?#]/)[0] ?? null;
-    const finance = path ? financeScreenAccess(path, (await this.accessOf(actor)).permissions) : null;
-    const module = path ? moduleOf(path) : 'System';
+    const permissions = path ? (await this.accessOf(actor)).permissions : null;
+    const finance = path && permissions ? financeScreenAccess(path, permissions) : null;
+    // Without payroll access the Payroll page is only the person's own payslips: it is not recorded as a finance section.
+    const ownPayslips = path !== null && moduleOf(path) === 'Payroll' && !permissions?.has('payroll.view');
+    const module = ownPayslips ? 'My payslips' : path ? moduleOf(path) : 'System';
     const refused = finance !== null && !finance.allowed;
     // A refused finance screen is worded from the server's module of the page: those words reach the alert mail.
     const words = screenWords({ label: dto.screen, module, refused });

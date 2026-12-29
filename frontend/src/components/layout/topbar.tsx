@@ -3,14 +3,16 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, Menu, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/misc";
-import { matchNav, ZONE_LABEL } from "@/lib/nav";
+import { matchNav, navForViewer, ZONE_LABEL } from "@/lib/nav";
+import { useCan } from "@/lib/auth/viewer";
 import { useUi } from "@/lib/ui-store";
 import { CheckInPill, NotificationsPopover, SessionRing, UserMenu } from "./topbar-widgets";
 import { ZONE_COLOR } from "./page-header";
 
 export function Topbar({ secondsLeft, limitMin, isIdle }: { secondsLeft: number; limitMin: number; isIdle: boolean }) {
   const pathname = usePathname();
-  const nav = matchNav(pathname);
+  const canPayroll = useCan("payroll.view");
+  const nav = navForViewer(matchNav(pathname), () => canPayroll);
   const setPalette = useUi((s) => s.setPalette);
   const setMobileNav = useUi((s) => s.setMobileNav);
 

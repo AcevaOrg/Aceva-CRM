@@ -17,7 +17,7 @@ import { useCan } from "@/lib/auth/viewer";
 import { HOME_FINANCE_LIVE } from "@/features/home/live";
 import { sendHeartbeat, trackScreen } from "@/lib/telemetry";
 import { WORKING_EVENT } from "@/lib/companion";
-import { matchNav } from "@/lib/nav";
+import { matchNav, navForViewer } from "@/lib/nav";
 import { type InputScope, type SharedActivity, browserTransport, createSharedActivity, linkSignOut } from "./shared-activity";
 
 export const FINANCE_PREFIXES = ["/finance", "/payroll", "/billing"];
@@ -65,6 +65,7 @@ export function useSessionTimers() {
   // When this tab last sent the "still here" heartbeat: "used this minute" means input after it.
   const lastBeat = useRef(0);
   const seesInsights = useCan("insights.view");
+  const seesPayroll = useCan("payroll.view");
   const onFinanceScreen = usesFinanceIdleLimit(pathname, { financeCardsLive: HOME_FINANCE_LIVE, seesInsights });
   const limitMin = onFinanceScreen ? 10 : 30;
   // The 30-minute limit follows the newest input of ANY tab, so a tab nobody touches no longer signs out a person working in
@@ -135,8 +136,8 @@ export function useSessionTimers() {
 
   // Screen view events.
   useEffect(() => {
-    if (empId) trackScreen(empId, matchNav(pathname)?.label ?? pathname, pathname);
-  }, [pathname, empId]);
+    if (empId) trackScreen(empId, navForViewer(matchNav(pathname), () => seesPayroll)?.label ?? pathname, pathname);
+  }, [pathname, empId, seesPayroll]);
 
   // Time's up: end the session (an external store, not React state). The server is told it was the idle timer, so the
   // logout is recorded as "timed out" (it believes this only if the session really was idle that long).
