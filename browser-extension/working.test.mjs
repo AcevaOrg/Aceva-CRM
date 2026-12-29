@@ -58,7 +58,7 @@ test('the Aceva page hears "still working" for the work websites and programs on
     await new Promise((resolve) => onMessage({ type: 'snapshot' }, {}, resolve));
     await wait();
 
-    for (const host of ['acme.lightning.force.com', 'login.salesforce.com', 'app.hubspot.com', 'app.apollo.io', 'privateemail.com', 'github.com', 'claude.ai', 'vscode.dev']) {
+    for (const host of ['acme.lightning.force.com', 'login.salesforce.com', 'app.hubspot.com', 'app.apollo.io', 'privateemail.com', 'www.privatemail.com', 'github.com', 'claude.ai', 'vscode.dev']) {
       url = `https://${host}/inbox`;
       assert.equal(await minute(), 1, host);
     }
