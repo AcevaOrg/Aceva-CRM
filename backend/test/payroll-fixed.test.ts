@@ -169,10 +169,10 @@ describe('the optional deductions', () => {
 });
 
 describe('locking a month', () => {
-  it('has no payslip, no payment and no report-as-final before the lock', async () => {
+  it('has only a draft payslip for finance, no payment and no report-as-final before the lock', async () => {
     expect((await as(FINANCE).post(`${API}/payroll/months/${OCT}/lines/${lineIds[DEV1]}/pay`).send({ paidOn: '2026-11-02', method: 'cash' }).expect(409)).body.code).toBe('not_locked');
     expect((await as(FINANCE).post(`${API}/payroll/months/${OCT}/pay-all`).send({ paidOn: '2026-11-02', method: 'cash' }).expect(409)).body.code).toBe('not_locked');
-    expect((await as(FINANCE).get(`${API}/payroll/months/${OCT}/lines/${lineIds[DEV1]}/payslip`).expect(409)).body.code).toBe('month_open');
+    await as(FINANCE).get(`${API}/payroll/months/${OCT}/lines/${lineIds[DEV1]}/payslip`).expect(200).expect('content-disposition', /-draft\.pdf/);
     await as(DEV1).get(`${API}/payroll/me/${OCT}/payslip`).expect(404); // for the employee the month does not exist yet
     expect((await as(DEV1).get(`${API}/payroll/me`).expect(200)).body).toEqual([]);
   });

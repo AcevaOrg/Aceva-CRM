@@ -27,7 +27,7 @@ import { ActivitySummaryService } from './activity-summary.service';
 import { activityAccess, PersonSignalThrottle, screenWords, SignalThrottle, timelineView, type ActivityAccess } from './rules/activity-access';
 import { appNow, browserDay, browserDetails, browserWords, parseBrowserDetails, siteNow, tabNow } from './rules/activity-browser';
 import { changesFromAudit, type FieldDiff } from './rules/activity-changes';
-import { deviceLabel, financeScreenAccess, isFinanceModule, moduleOf } from './rules/activity-classify';
+import { deviceLabel, financeScreenAccess, isFinanceModule, moduleOf, shownDescription } from './rules/activity-classify';
 import { companyDay, companyDayRange } from '../common/pakistan-time';
 import { daysBetween, MINUTE_MS, sessionStateNow } from './rules/activity-time';
 import { refusedExportFamily } from './rules/export-record';
@@ -436,7 +436,7 @@ export class ActivityService {
         action: r.action,
         module: r.module,
         ...(r.target ? { target: r.target } : {}),
-        description: r.action === 'login' && r.sessionId && twoFactor.has(r.sessionId) ? `${r.description} with two-step login` : r.description,
+        description: r.action === 'login' && r.sessionId && twoFactor.has(r.sessionId) ? `${r.description} with two-step login` : shownDescription(r.description),
         ...(changes?.length ? { changes } : {}),
         ...(r.ip ? { ip: r.ip } : {}),
         ...(r.city ? { city: r.city } : {}),

@@ -60,3 +60,21 @@ export function windowTitleOf(value) {
 
 /** A quick look at another site is not reported: a site must stay in front this long (milliseconds) before it is sent. */
 export const SETTLE_MS = 4000;
+
+/**
+ * The work tools whose use counts as working although nothing is touched inside Aceva: Salesforce, HubSpot, Apollo, private
+ * mail, Visual Studio and VS Code, GitHub and Claude. A website counts with all its sub-addresses; a program by its name.
+ */
+export const WORK_SITES = ['salesforce.com', 'force.com', 'salesforce-setup.com', 'my.site.com', 'hubspot.com', 'apollo.io', 'privateemail.com', 'github.com', 'github.dev', 'vscode.dev', 'visualstudio.com', 'claude.ai', 'claude.com'];
+const WORK_APPS = /^(visual studio code|microsoft visual studio|visual studio|github desktop|claude|microsoft outlook|outlook|thunderbird|mozilla thunderbird)\b/i;
+
+export function isWorkSite(host) {
+  return typeof host === 'string' && WORK_SITES.some((site) => host === site || host.endsWith(`.${site}`));
+}
+
+export function isWorkApp(app) {
+  return typeof app === 'string' && WORK_APPS.test(app);
+}
+
+/** How long without any mouse or keyboard use, anywhere on the computer, before a work tool in front stops counting (seconds). */
+export const WORK_IDLE_SECONDS = 300;

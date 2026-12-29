@@ -2,8 +2,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import {
-  CalendarClock, CheckCircle2, Circle, CircleSlash, Hourglass, MessageSquare, Paperclip, Pause, Play, Repeat, RotateCcw, Send, Star, Upload, X,
-} from "lucide-react";
+  CalendarClock, CheckCircle2, Circle, CircleSlash, Hourglass, MessageSquare, Paperclip, Pause, Play, Repeat, RotateCcw, Send, Star, Upload, X, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,6 +32,7 @@ import { tasksApi } from "../api";
 import type { TaskComment, TaskStatus } from "../types";
 import { PriorityLabel, SizeChip, STATUS_COLOR, TaskStatusBadge } from "./task-bits";
 import { DeadlineDialog, ExtensionDialog, ReviewDialog } from "./task-dialogs";
+import { EditTaskDialog } from "./edit-task-dialog";
 
 const errorText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
@@ -52,6 +52,7 @@ export function TaskDetail({ id }: { id: string }) {
   const [review, setReview] = React.useState<null | "approve" | "rework">(null);
   const [extOpen, setExtOpen] = React.useState(false);
   const [dlOpen, setDlOpen] = React.useState(false);
+  const [editOpen, setEditOpen] = React.useState(false);
 
   if (q.isPending) return <ListSkeleton rows={8} className="mt-6" />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} className="mt-6" />;
@@ -242,6 +243,11 @@ export function TaskDetail({ id }: { id: string }) {
                   <Hourglass /> {pendingExt ? "Extension requested" : "Request more time"}
                 </Button>
               )}
+              {open && (task.personal ? isAssignee : isAssigner && !isAssignee) && (
+                <Button variant="outline" onClick={() => setEditOpen(true)}>
+                  <Pencil /> Edit task
+                </Button>
+              )}
               {isAssigner && !isAssignee && open && !task.personal && (
                 <Button variant="ghost" onClick={() => setDlOpen(true)}>
                   <CalendarClock /> Change deadline
@@ -372,6 +378,7 @@ export function TaskDetail({ id }: { id: string }) {
       <ReviewDialog task={task} open={!!review} initial={review ?? "approve"} onOpenChange={(o) => !o && setReview(null)} />
       <ExtensionDialog task={task} open={extOpen} onOpenChange={setExtOpen} />
       <DeadlineDialog task={task} open={dlOpen} onOpenChange={setDlOpen} />
+      <EditTaskDialog task={task} open={editOpen} onOpenChange={setEditOpen} />
     </>
   );
 }

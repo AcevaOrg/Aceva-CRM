@@ -191,7 +191,7 @@ export class PayrollController {
   @Get('months/:month/lines/:lineId/payslip')
   @FinanceScreen()
   @RequirePermission('payroll.view')
-  @ApiOperation({ summary: "One employee's payslip as a PDF (logged). Locked month only" })
+  @ApiOperation({ summary: "One employee's payslip as a PDF (logged). Before the month is locked it is marked as a draft" })
   async payslip(
     @CurrentActor() actor: Actor,
     @Param() params: MonthParamDto,
