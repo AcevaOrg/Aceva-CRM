@@ -19,7 +19,7 @@ import { HOLIDAYS } from "@/mocks/seed/calendar";
 import { PROJECTS, seedComments, seedExtensions, seedPersonalTodos, seedStatusHistory, seedTasks } from "@/mocks/seed/tasks";
 import type { Attachment } from "@/types";
 import { actionFor, computeOverdue, isOpen, openHours, SIZE_RULES, sizeRule, STATUS_LABEL } from "./logic";
-import type { ExtensionRequest, NewTaskInput, Project, SizeRule, StatusChange, Task, TaskComment, TaskListParams, TaskStatus, WorkloadRow, Priority } from "./types";
+import type { ExtensionRequest, NewTaskInput, Project, SizeRule, StatusChange, Task, TaskComment, TaskListParams, TaskStatus, WorkloadRow, Priority, TaskSize } from "./types";
 
 /** Is Module 5 talking to the real server? (NEXT_PUBLIC_LIVE_MODULES contains m5, or NEXT_PUBLIC_API_MODE=live) */
 const live = () => isLive("m5");
@@ -54,13 +54,14 @@ export interface TaskDetail {
   actingAssigner: string | null;
 }
 
-/** The fields of a task its author may change. The size and its points are fixed when the task is created. */
+/** The fields of a task its author may change. A new size brings that size's points. */
 export interface TaskPatch {
   title?: string;
   description?: string;
   assignee?: string;
   projectId?: string | null;
   priority?: Priority;
+  size?: TaskSize;
   estimatedHours?: number;
   startDate?: string;
   deadline?: string;

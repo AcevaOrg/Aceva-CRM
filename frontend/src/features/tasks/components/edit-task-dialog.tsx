@@ -1,6 +1,6 @@
 "use client";
 /**
- * The author edits a task that is still open: every field except the size, whose points are fixed when the task is created.
+ * The author edits a task that is still open: every field. A new size brings that size's points and fills in its hours.
  * Only what changed is sent. The dialog mounts its form only while open, so it always starts from the task as it is.
  */
 import * as React from "react";
@@ -18,11 +18,11 @@ import { ApiError } from "@/lib/api/mock";
 import { descendantsOf } from "@/lib/auth/scope";
 import { useViewer } from "@/lib/auth/viewer";
 import { confirmationWarnings, type TaskPatch } from "../api";
-import { useProjects, useUpdateTask } from "../hooks";
-import { isTaskDate, TASK_DATE_INPUT_MAX, TASK_DATE_INPUT_MIN, TASK_DATE_RANGE_MESSAGE, TASK_DATETIME_INPUT_MAX, TASK_DATETIME_INPUT_MIN } from "../logic";
+import { useProjects, useSizeRules, useUpdateTask } from "../hooks";
+import { isTaskDate, sizeRule, TASK_DATE_INPUT_MAX, TASK_DATE_INPUT_MIN, TASK_DATE_RANGE_MESSAGE, TASK_DATETIME_INPUT_MAX, TASK_DATETIME_INPUT_MIN } from "../logic";
 import type { Priority, Task } from "../types";
 import { toDateInput, toLocalInput } from "./assign-task-sheet";
-import { ConfirmWarningsDialog } from "./task-bits";
+import { ConfirmWarningsDialog, SizePicker } from "./task-bits";
 
 export function EditTaskDialog({ task, open, onOpenChange }: { task: Task; open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
@@ -37,6 +37,7 @@ function EditTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
   const lookup = useLookup();
   const projects = useProjects();
   const update = useUpdateTask();
+  const rules = useSizeRules();
   const below = React.useMemo(() => (viewer ? descendantsOf(viewer.employee.empId, lookup.employees) : []), [viewer, lookup.employees]);
   const [start] = React.useState(() => ({
     title: task.title,
@@ -44,6 +45,7 @@ function EditTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
     assignee: task.assignee,
     projectId: task.projectId ?? "",
     priority: task.priority,
+    size: task.size,
     hours: String(task.estimatedHours),
     startDate: toDateInput(new Date(task.startDate)),
     deadline: toLocalInput(new Date(task.deadline)),
@@ -61,6 +63,7 @@ function EditTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
   if (v.title.trim() !== start.title) patch.title = v.title.trim();
   if (v.description.trim() !== start.description) patch.description = v.description.trim();
   if (v.priority !== start.priority) patch.priority = v.priority;
+  if (v.size !== start.size) patch.size = v.size;
   if (v.startDate !== start.startDate && v.startDate) patch.startDate = new Date(v.startDate).toISOString();
   if (v.deadline !== start.deadline && isTaskDate(new Date(v.deadline))) patch.deadline = new Date(v.deadline).toISOString();
   if (!task.personal) {
@@ -73,9 +76,10 @@ function EditTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
 
   const needsReason = !task.personal && patch.deadline !== undefined;
   const hours = Number(v.hours);
+  const badSize = !task.personal && v.size === "XL";
   const badDeadline = !isTaskDate(new Date(v.deadline));
   const badHours = !task.personal && !(hours >= 0.5 && hours <= 200);
-  const invalid = v.title.trim().length < 2 || badDeadline || badHours || !v.startDate || (needsReason && reason.trim().length < 3);
+  const invalid = v.title.trim().length < 2 || badSize || badDeadline || badHours || !v.startDate || (needsReason && reason.trim().length < 3);
 
   const save = async (confirmWarnings: boolean) => {
     try {
@@ -95,7 +99,7 @@ function EditTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
     <>
       <DialogHeader>
         <DialogTitle>Edit {task.personal ? "to-do" : "task"}</DialogTitle>
-        <DialogDescription>Changes are logged. The size ({task.size}) and its points stay as they were set.</DialogDescription>
+        <DialogDescription>Changes are logged.</DialogDescription>
       </DialogHeader>
       <div className="grid max-h-[60vh] gap-4 overflow-y-auto pr-1">
         <Field label="Title" htmlFor="e-title" required>
@@ -138,6 +142,9 @@ function EditTaskForm({ task, onClose }: { task: Task; onClose: () => void }) {
             ]}
             className="w-full"
           />
+        </Field>
+        <Field label="Size" hint={sizeRule(v.size, rules).meaning} error={badSize ? "XL tasks must be split into smaller tasks before they are assigned." : undefined}>
+          <SizePicker value={v.size} onChange={(size) => setV((old) => ({ ...old, size, hours: size === start.size ? start.hours : String(sizeRule(size, rules).hours) }))} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           {!task.personal && (

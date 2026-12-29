@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { repeatKeyPrefix } from './rules/auto-reminders';
 import { occurrenceDayOf, templateTiming } from './rules/task-repeat';
 import { isOpen, OPEN_STATUSES } from './rules/task-status';
+import { ruleFor } from './rules/task-sizes';
 import { openHours, openTaskCount, workloadAfter, workloadWarning } from './rules/task-workload';
 import {
   clip,
@@ -341,6 +342,15 @@ export class TasksService {
       data.priority = body.priority;
       note('priority', task.priority, body.priority);
     }
+    const newSize = body.size !== undefined && body.size !== task.size ? body.size : null;
+    if (newSize) {
+      if (newSize === 'XL') throw invalid('xl_not_assignable', 'XL tasks must be split into smaller tasks before they are assigned.');
+      const points = ruleFor(await this.settings.sizeRules(), newSize).points;
+      data.size = newSize;
+      data.points = points;
+      note('size', task.size, newSize);
+      note('points', task.points, points);
+    }
     if (body.estimatedHours !== undefined && body.estimatedHours !== num(task.estimatedHours)) {
       data.estimatedHours = body.estimatedHours;
       note('estimatedHours', num(task.estimatedHours), body.estimatedHours);
@@ -359,7 +369,7 @@ export class TasksService {
       data.startDate = newStart;
       note('startDate', iso(task.startDate), iso(newStart));
     }
-    const fields = Object.keys(data);
+    const fields = Object.keys(data).filter((f) => f !== 'points');
     const checklist = body.checklist !== undefined && checklistChanged(task.checklist, body.checklist) ? body.checklist : null;
     if (checklist) {
       fields.push('checklist');
@@ -382,7 +392,7 @@ export class TasksService {
     let newDeadline: Date | null = null;
     if (body.deadline !== undefined) {
       newDeadline = new Date(body.deadline);
-      warnings.push(...(await this.workflow.prepareDeadlineChange(actor, newStart ? { ...task, startDate: newStart } : task, newDeadline, body.reason)));
+      warnings.push(...(await this.workflow.prepareDeadlineChange(actor, { ...task, startDate: newStart ?? task.startDate, size: newSize ?? task.size }, newDeadline, body.reason)));
     }
     if (warnings.length > 0 && body.confirmWarnings !== true) throw confirmationRequired(warnings);
     if (fields.length === 0 && !newAssignee && !newDeadline) return toTaskView(task, now);
@@ -452,12 +462,16 @@ export class TasksService {
       data.startDate = newStart;
       fields.push('startDate');
     }
+    if (body.size !== undefined && body.size !== task.size) {
+      data.size = body.size;
+      fields.push('size');
+    }
     const checklist = body.checklist !== undefined && checklistChanged(task.checklist, body.checklist) ? body.checklist : null;
     if (checklist) fields.push('checklist');
     let newDeadline: Date | null = null;
     if (body.deadline !== undefined && new Date(body.deadline).getTime() !== task.deadline.getTime()) {
       newDeadline = new Date(body.deadline);
-      const check = await this.settings.deadlineCheck({ start: newStart ?? task.startDate, deadline: newDeadline, size: task.size, personal: true });
+      const check = await this.settings.deadlineCheck({ start: newStart ?? task.startDate, deadline: newDeadline, size: body.size ?? task.size, personal: true });
       if (check.errors.length > 0) throw firstIssue(check.errors);
       data.deadline = newDeadline;
     }
