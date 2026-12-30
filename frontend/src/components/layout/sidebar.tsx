@@ -12,7 +12,7 @@ import { useUnreadMessages } from "@/features/comms/hooks";
 import { useUnreadBySection, useUnreadCount } from "@/features/system/hooks";
 import { badgeText, navBadge } from "@/features/system/nav-alerts";
 import { useViewer, type Viewer } from "@/lib/auth/viewer";
-import { FOOTER_NAV, matchNav, NAV, navItemOn, type NavItem } from "@/lib/nav";
+import { FOOTER_NAV, matchNav, NAV, navForViewer, navItemOn, type NavItem } from "@/lib/nav";
 import { useUi } from "@/lib/ui-store";
 import { cn } from "@/lib/utils";
 import { AcevaLogo } from "./logo";
@@ -93,7 +93,7 @@ function SidebarBody({ full, onNavigate }: { full: boolean; onNavigate?: () => v
 
       <nav className="flex-1 overflow-y-auto px-3 pb-4 scrollbar-thin" aria-label="Main">
         {NAV.map((section) => {
-          const items = section.items.filter((i) => visible(i, viewer));
+          const items = section.items.filter((i) => visible(i, viewer)).map((i) => navForViewer(i, viewer.can));
           if (!items.length) return null;
           return (
             <div key={section.zone} className="mt-3 first:mt-1">

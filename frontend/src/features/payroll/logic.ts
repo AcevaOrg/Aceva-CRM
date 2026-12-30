@@ -201,7 +201,7 @@ export function monthActions(month: Pick<PayrollMonthDetailView, "status" | "lin
     editLines: status === "open" && can.prepare,
     payLines: frozen && can.prepare,
     report: status !== "none" && can.exportFiles,
-    payslips: frozen && can.exportFiles,
+    payslips: status !== "none" && can.exportFiles,
   };
 }
 

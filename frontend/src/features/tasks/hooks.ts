@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "@/lib/auth/session";
 import { useCan } from "@/lib/auth/viewer";
-import { tasksApi } from "./api";
+import { tasksApi, type TaskPatch } from "./api";
 import { SIZE_RULES } from "./logic";
 import type { NewTaskInput, SizeRule, TaskListParams, TaskStatus } from "./types";
 
@@ -96,6 +96,14 @@ export function useChangeDeadline() {
   return useMutation({
     mutationFn: ({ id, deadline, reason, confirmWarnings }: { id: string; deadline: string; reason: string; confirmWarnings?: boolean }) =>
       tasksApi.changeDeadline(id, deadline, reason, confirmWarnings),
+    onSuccess: done,
+  });
+}
+
+export function useUpdateTask() {
+  const done = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch, confirmWarnings }: { id: string; patch: TaskPatch; confirmWarnings?: boolean }) => tasksApi.update(id, patch, confirmWarnings),
     onSuccess: done,
   });
 }

@@ -408,6 +408,15 @@ export function logoutHow(reason: string): LogoutHow {
   }
 }
 
+export const IDLE_TIMEOUT_DESCRIPTION = 'Timed out after no activity';
+/** What rows written before 2026-12-29 say: it named the finance limit for everyone, so it read as a visit to finance. */
+const OLD_IDLE_TIMEOUT_DESCRIPTION = 'Timed out after 30 minutes without activity (10 on a finance screen)';
+
+/** A stored description as it is shown: activity rows are never rewritten. */
+export function shownDescription(description: string): string {
+  return description === OLD_IDLE_TIMEOUT_DESCRIPTION ? IDLE_TIMEOUT_DESCRIPTION : description;
+}
+
 export function logoutDescription(reason: string): string {
   switch (reason) {
     case 'user':
@@ -415,7 +424,7 @@ export function logoutDescription(reason: string): string {
     case 'user_other_device':
       return 'Signed out from another device';
     case 'idle_timeout':
-      return 'Timed out after 30 minutes without activity (10 on a finance screen)';
+      return IDLE_TIMEOUT_DESCRIPTION;
     case 'max_duration':
       return 'Signed out at the 12-hour session limit';
     case 'password_changed':

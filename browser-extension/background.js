@@ -13,7 +13,7 @@
  * Only these leave the browser: never the page address, page title or content, never what is typed, and never anything
  * from private (incognito) windows.
  */
-import { appNameOf, frontSite, SETTLE_MS, windowTitleOf } from './lib.js';
+import { appNameOf, frontSite, isWorkApp, isWorkSite, SETTLE_MS, WORK_IDLE_SECONDS, windowTitleOf } from './lib.js';
 
 /** The Aceva addresses this extension works with: the same list the manifest gives the content script. */
 const ACEVA_PATTERNS = chrome.runtime.getManifest().content_scripts[0].matches;
@@ -205,6 +205,47 @@ async function syncHelper({ force = false } = {}) {
     return;
   }
   if (!port && (force || Date.now() - helperTriedAt > HELPER_RETRY_MS)) startHelper();
+}
+
+// ------------------------------------------------------------------------------------------------------ working elsewhere
+
+/** The name of the once-a-minute alarm (an alarm, not a timer: the worker is put to sleep between events). */
+const WORK_ALARM = 'aceva-working';
+
+/**
+ * Once a minute: while a work tool is in front (a website, or with the Windows helper a program) and the computer has been
+ * used in the last few minutes, tells every open Aceva page "still working", so the person is not signed out or checked out
+ * for working outside Aceva. The message says nothing about what is in front. A locked or untouched computer sends nothing.
+ */
+async function reportWorking() {
+  // The browser may unload a background tab to save memory, and an unloaded Aceva tab hears nothing: ask it not to.
+  for (const tab of await acevaTabs()) {
+    try {
+      await chrome.tabs.update(tab.id, { autoDiscardable: false });
+    } catch {
+      // the tab is closing
+    }
+  }
+  const host = await frontNow();
+  if (!isWorkSite(host) && !(host === null && isWorkApp(latestApp?.app))) return;
+  if ((await chrome.idle.queryState(WORK_IDLE_SECONDS)) !== 'active') return;
+  for (const tab of await acevaTabs()) {
+    try {
+      await chrome.tabs.sendMessage(tab.id, { type: 'working' });
+    } catch {
+      // this tab has no listener (not loaded yet, or discarded)
+    }
+  }
+}
+
+if (chrome.alarms) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== WORK_ALARM) return;
+    void reportWorking();
+    void syncHelper(); // the worker may have slept: the helper is started again, so programs are still seen
+  });
+  // Only when missing: creating it again on every wake would keep pushing the next minute away.
+  void chrome.alarms.get(WORK_ALARM).then((alarm) => alarm || chrome.alarms.create(WORK_ALARM, { periodInMinutes: 1 }));
 }
 
 // -------------------------------------------------------------------------------------------------------------- events

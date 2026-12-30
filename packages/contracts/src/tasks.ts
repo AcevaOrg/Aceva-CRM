@@ -129,7 +129,7 @@ export type CreateTaskRequest = z.infer<typeof createTaskRequestSchema>;
  * PATCH /tasks/:id: the assigner (task.assign) edits a task that is still open. A new `deadline` on a work task needs a
  * `reason` (the server answers 400 reason_required; the owner of a personal to-do needs none) and is saved as a manager
  * change (the original deadline is kept). A new `assignee` hands the task to someone else below
- * the assigner. The size and its points never change after creation.
+ * the assigner. A new `size` also gives the task that size's points, as the size table is now; XL is for to-dos only.
  */
 export const updateTaskRequestSchema = z
   .object({
@@ -138,9 +138,13 @@ export const updateTaskRequestSchema = z
     priority: taskPrioritySchema.optional(),
     projectId: z.uuid().nullable().optional(),
     goalId: z.string().trim().min(1).max(80).nullable().optional(),
+    size: taskSizeSchema.optional(),
     estimatedHours: z.number().min(0.5).max(200).optional(),
     assignee: empIdSchema.optional(),
+    startDate: isoDateTime.optional(),
     deadline: isoDateTime.optional(),
+    /** The whole list as it should be: a step with its `id` is kept (and renamed), one without is added, a missing one is removed. */
+    checklist: z.array(z.object({ id: z.uuid().optional(), text: z.string().trim().min(1).max(300) }).strict()).max(50).optional(),
     reason: reasonText(3).optional(),
     confirmWarnings: z.boolean().optional(),
   })

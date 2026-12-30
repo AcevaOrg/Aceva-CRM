@@ -77,8 +77,9 @@ export const payrollApi = {
   },
 
   /** GET /payroll/months/:month/lines/:lineId/payslip: one employee's payslip (PDF) */
-  downloadPayslip: async (month: string, lineId: string, empId: string) => {
-    saveFile(await http.blob(`${base(month)}/lines/${lineId}/payslip`), payslipFileName(empId, month));
+  downloadPayslip: async (month: string, lineId: string, empId: string, draft = false) => {
+    const name = payslipFileName(empId, month);
+    saveFile(await http.blob(`${base(month)}/lines/${lineId}/payslip`), draft ? name.replace(/\.pdf$/, "-draft.pdf") : name);
   },
 
   /** GET /payroll/me/:month/payslip: the signed-in person's own payslip (PDF) */

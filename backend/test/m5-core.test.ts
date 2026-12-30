@@ -359,6 +359,19 @@ describe('M5 personal to-dos: private, never scored', () => {
     await act(DEV1, todo.id, 'submit').expect(409); // there is nothing to submit or review
   });
 
+  it('lets its owner change the start date and the steps', async () => {
+    const todo: TaskBody = (await t.as(DEV1).post(`${API}/tasks`).send(personalBody({ checklist: ['One', 'Two'] })).expect(201)).body;
+    await t.as(DEV1).patch(`${API}/tasks/${todo.id}/checklist/${todo.checklist[1].id}`).expect(200);
+    const body = { checklist: [{ id: todo.checklist[1].id, text: 'Two, reworded' }, { text: 'Three' }] };
+    const edited: TaskBody = (await t.as(DEV1).patch(`${API}/tasks/${todo.id}`).send(body).expect(200)).body;
+    expect(edited.checklist.map((c) => [c.text, c.done])).toEqual([['Two, reworded', true], ['Three', false]]);
+    await t.as(CTO).patch(`${API}/tasks/${todo.id}`).send(body).expect(404); // a to-do is private
+    const late = new Date(new Date(todo.deadline).getTime() + DAY).toISOString();
+    expect((await t.as(DEV1).patch(`${API}/tasks/${todo.id}`).send({ startDate: late }).expect(400)).body.code).toBe('start_after_deadline');
+    const early = new Date(new Date((todo as unknown as { startDate: string }).startDate).getTime() - DAY).toISOString();
+    expect((await t.as(DEV1).patch(`${API}/tasks/${todo.id}`).send({ startDate: early }).expect(200)).body.startDate).toBe(early);
+  });
+
   it('is edited and ticked by its owner only; it cannot be given to someone else', async () => {
     const todo: TaskBody = (await t.as(DEV1).post(`${API}/tasks`).send(personalBody({ checklist: ['One'] })).expect(201)).body;
     const edited = await t.as(DEV1).patch(`${API}/tasks/${todo.id}`).send({ title: 'A better title', priority: 'high' }).expect(200);
@@ -737,6 +750,29 @@ describe('M5 extension requests', () => {
 // ------------------------------------------------------------------------------------------------ manager changes
 
 describe('M5 the assigner edits a task, reassigns it down the line and moves its deadline', () => {
+  it('changes the size with its points, never to XL, and the database still refuses points changed on their own', async () => {
+    const task = await create(CTO, { assignee: DEV2 }); // size S, 2 points
+    const res = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ size: 'M' }).expect(200);
+    expect(res.body).toMatchObject({ size: 'M', points: 3 });
+    expect((await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ size: 'XL' }).expect(400)).body.code).toBe('xl_not_assignable');
+    await expect(prisma.task.update({ where: { id: task.id }, data: { points: 99 } })).rejects.toThrow();
+    expect((await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).points).toBe(3);
+  });
+
+  it('edits every detail at once, keeping ticked steps, and refuses the person doing the task', async () => {
+    const task = await create(CTO, { assignee: DEV2, checklist: ['Draft', 'Send'] });
+    await t.as(DEV2).patch(`${API}/tasks/${task.id}/checklist/${task.checklist[0].id}`).expect(200);
+    const startDate = new Date(new Date((task as unknown as { startDate: string }).startDate).getTime() - DAY).toISOString();
+    const body = { title: 'A new title', description: 'New words', priority: 'urgent', estimatedHours: 6, startDate, checklist: [{ id: task.checklist[0].id, text: 'Draft it' }, { text: 'Check' }] };
+    await t.as(DEV2).patch(`${API}/tasks/${task.id}`).send(body).expect(403);
+    const res = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send(body).expect(200);
+    expect(res.body).toMatchObject({ title: 'A new title', description: 'New words', priority: 'urgent', estimatedHours: 6, startDate, size: task.size, points: (task as unknown as { points: number }).points });
+    expect((res.body as TaskBody).checklist.map((c) => [c.text, c.done])).toEqual([['Draft it', true], ['Check', false]]);
+    expect((await detail(CTO, task.id)).history.at(-1)).toMatchObject({ kind: 'edited', by: CTO });
+    expect(await auditOf('task.updated', task.number)).toHaveLength(1);
+    await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ checklist: [{ id: '00000000-0000-4000-8000-000000000000', text: 'Not ours' }] }).expect(409);
+  });
+
   it('moves a deadline with a reason: the first deadline is kept and the change is in the history, audit and events', async () => {
     const task = await create(CTO, { assignee: DEV2 });
     const next = inDays(20);
@@ -772,7 +808,7 @@ describe('M5 the assigner edits a task, reassigns it down the line and moves its
     await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ deadline: short, reason: 'Urgent request from the client', confirmWarnings: true }).expect(200);
   });
 
-  it('edits the fields and reassigns only to someone below the assigner; the size and its points never change', async () => {
+  it('edits the fields and reassigns only to someone below the assigner; points cannot be set directly', async () => {
     const task = await create(CTO, { assignee: DEV2 });
     const edited = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ title: 'Fix the login bug on mobile', priority: 'urgent', estimatedHours: 2 }).expect(200);
     expect(edited.body).toMatchObject({ title: 'Fix the login bug on mobile', priority: 'urgent', estimatedHours: 2, size: 'S', points: 2 });
@@ -781,7 +817,7 @@ describe('M5 the assigner edits a task, reassigns it down the line and moves its
     expect(audit).toHaveLength(1);
     expect(audit[0].details).toMatchObject({ before: { priority: 'medium' }, after: { priority: 'urgent' } });
 
-    await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ size: 'L' }).expect(400); // not a field that can change
+    await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ points: 5 }).expect(400); // not a field that can change
     await t.as(DEV2).patch(`${API}/tasks/${task.id}`).send({ title: 'My own title' }).expect(403);
 
     const moved = await t.as(CTO).patch(`${API}/tasks/${task.id}`).send({ assignee: DEV3, reason: 'Mariam is on leave' }).expect(200);

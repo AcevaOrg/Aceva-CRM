@@ -297,14 +297,14 @@ function MonthBody({ detail, month, bar, onOpenSalaries }: { detail: PayrollMont
             ))}
           {can.payslips && (
             <Button
-              size="icon-sm"
+              size="sm"
               variant="ghost"
               aria-label={`Download the payslip of ${l.name}`}
-              title="Payslip (PDF)"
+              title={detail.status === "open" ? "Draft payslip (PDF): the month is not locked yet" : "Payslip (PDF)"}
               loading={download.busy === `slip-${l.id}`}
-              onClick={() => download.run(`slip-${l.id}`, () => payrollApi.downloadPayslip(month, l.id, l.empId), "Couldn't download the payslip.")}
+              onClick={() => download.run(`slip-${l.id}`, () => payrollApi.downloadPayslip(month, l.id, l.empId, detail.status === "open"), "Couldn't download the payslip.")}
             >
-              <FileText />
+              <FileText /> Slip
             </Button>
           )}
         </span>

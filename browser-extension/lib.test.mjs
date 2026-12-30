@@ -46,3 +46,11 @@ test('a program name from the helper is reported only when it is a plain name', 
     assert.equal(appNameOf(bad), null, String(bad));
   }
 });
+
+test('the work tools are recognised by website (with sub-addresses) and by program name, and nothing else is', async () => {
+  const { isWorkApp, isWorkSite } = await import('./lib.js');
+  for (const host of ['acme.lightning.force.com', 'login.salesforce.com', 'app.hubspot.com', 'app.apollo.io', 'privateemail.com', 'github.com', 'claude.ai']) assert.ok(isWorkSite(host), host);
+  for (const host of [null, 'youtube.com', 'notgithub.com', 'github.com.example.org']) assert.ok(!isWorkSite(host), String(host));
+  for (const app of ['Visual Studio Code', 'Microsoft Visual Studio 2022', 'Claude', 'GitHub Desktop']) assert.ok(isWorkApp(app), app);
+  for (const app of [null, undefined, 'Google Chrome', 'VLC media player']) assert.ok(!isWorkApp(app), String(app));
+});

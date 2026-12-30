@@ -186,7 +186,9 @@ describe('M4 blocked attempts are recorded (403 from the access check or from a 
 describe('M4 screens opened, and repeated attempts to open finance screens', () => {
   it('records each screen; a finance screen without permission is a blocked attempt, and three in 15 minutes raise an alert', async () => {
     await t.as(DEV2).post('/api/v1/activity/screen').send({ screen: 'Tasks', path: '/tasks' }).expect(200);
-    await t.as(DEV2).post('/api/v1/activity/screen').send({ screen: 'Payroll', path: '/payroll' }).expect(200); // their own payslips: allowed
+    await t.as(DEV2).post('/api/v1/activity/screen').send({ screen: 'My payslips', path: '/payroll' }).expect(200); // their own payslips: allowed, not a finance section
+    await settle();
+    expect((await eventsOf(DEV2, { action: 'screen_view' })).map((r) => r.module)).toContain('My payslips');
     for (const [screen, path] of [['Ledger', '/finance/ledger'], ['Statements', '/finance/statements'], ['Banking', '/finance/banking']]) {
       await t.as(DEV2).post('/api/v1/activity/screen').send({ screen, path }).expect(200);
     }
@@ -194,7 +196,7 @@ describe('M4 screens opened, and repeated attempts to open finance screens', () 
     const rows = await eventsOf(DEV2, { action: { in: ['screen_view', 'blocked'] } });
     expect(rows.map((r) => [r.action, r.description])).toEqual([
       ['screen_view', 'Opened Tasks'],
-      ['screen_view', 'Opened Payroll'],
+      ['screen_view', 'Opened My payslips'],
       ['blocked', 'Tried to open Ledger (no permission)'],
       ['blocked', 'Tried to open Statements (no permission)'],
       ['blocked', 'Tried to open Banking (no permission)'],

@@ -19,7 +19,7 @@ import { HOLIDAYS } from "@/mocks/seed/calendar";
 import { PROJECTS, seedComments, seedExtensions, seedPersonalTodos, seedStatusHistory, seedTasks } from "@/mocks/seed/tasks";
 import type { Attachment } from "@/types";
 import { actionFor, computeOverdue, isOpen, openHours, SIZE_RULES, sizeRule, STATUS_LABEL } from "./logic";
-import type { ExtensionRequest, NewTaskInput, Project, SizeRule, StatusChange, Task, TaskComment, TaskListParams, TaskStatus, WorkloadRow } from "./types";
+import type { ExtensionRequest, NewTaskInput, Project, SizeRule, StatusChange, Task, TaskComment, TaskListParams, TaskStatus, WorkloadRow, Priority, TaskSize } from "./types";
 
 /** Is Module 5 talking to the real server? (NEXT_PUBLIC_LIVE_MODULES contains m5, or NEXT_PUBLIC_API_MODE=live) */
 const live = () => isLive("m5");
@@ -54,6 +54,21 @@ export interface TaskDetail {
   actingAssigner: string | null;
 }
 
+/** The fields of a task its author may change. A new size brings that size's points. */
+export interface TaskPatch {
+  title?: string;
+  description?: string;
+  assignee?: string;
+  projectId?: string | null;
+  priority?: Priority;
+  size?: TaskSize;
+  estimatedHours?: number;
+  startDate?: string;
+  deadline?: string;
+  checklist?: Array<{ id?: string; text: string }>;
+  reason?: string;
+}
+
 /** What the screens may tell the transition about the task, to save a request (otherwise it is read from the server first). */
 export interface TransitionOptions {
   reason?: string;
@@ -70,6 +85,7 @@ export interface TasksApi {
   create(input: NewTaskInput): Promise<Task>;
   transition(id: string, to: TaskStatus, opts?: TransitionOptions): Promise<void>;
   changeDeadline(id: string, deadline: string, reason: string, confirmWarnings?: boolean): Promise<void>;
+  update(id: string, patch: TaskPatch, confirmWarnings?: boolean): Promise<void>;
   toggleChecklist(id: string, itemId: string): Promise<void>;
   comment(id: string, body: string, file?: File): Promise<TaskComment>;
   requestExtension(id: string, requestedDeadline: string, reason: string): Promise<void>;
@@ -184,6 +200,18 @@ const mockTasksApi: TasksApi = {
       t.deadline = deadline;
       t.updatedAt = new Date().toISOString();
       log(t.id, t.status, t.status, getViewer().employee.empId, `Deadline changed: ${reason}`);
+    }),
+
+  /** PATCH /tasks/:id: the author edits the task; only the changed fields are sent */
+  update: (id: string, patch: TaskPatch) =>
+    mock(() => {
+      const t = tasksTable().find((x) => x.id === id);
+      if (!t) notFound("Task");
+      const { checklist, reason, ...fields } = patch;
+      Object.assign(t, fields);
+      if (checklist) t.checklist = checklist.map((c) => ({ id: c.id ?? uid("cl"), text: c.text, done: t.checklist.find((x) => x.id === c.id)?.done ?? false }));
+      t.updatedAt = new Date().toISOString();
+      log(t.id, t.status, t.status, getViewer().employee.empId, reason ? `Task edited: ${reason}` : "Task edited");
     }),
 
   /** PATCH /tasks/:id/checklist/:itemId */
@@ -469,6 +497,11 @@ const liveTasksApi: TasksApi = {
   /** PATCH /tasks/:id { deadline, reason }: a manager change (the original deadline is kept); 409 confirmation_required for a too-short new deadline */
   changeDeadline: async (id, deadline, reason, confirmWarnings) => {
     await http.patch<TaskView>(`/tasks/${enc(id)}`, { deadline, reason, ...(confirmWarnings ? { confirmWarnings: true } : {}) });
+  },
+
+  /** PATCH /tasks/:id: the author edits the task; only the changed fields are sent (409 confirmation_required like create) */
+  update: async (id, patch, confirmWarnings) => {
+    await http.patch<TaskView>(`/tasks/${enc(id)}`, { ...patch, ...(confirmWarnings ? { confirmWarnings: true } : {}) });
   },
 
   /** PATCH /tasks/:id/checklist/:itemId */

@@ -424,3 +424,31 @@ describe('AC4.17 locking a month with an open session moves it to legacy_unclose
     expect(await onlySession(DEV3, '2027-06-30')).toMatchObject({ state: 'legacy_unclosed', checkOutAt: null, closeReason: null });
   });
 });
+
+// ------------------------------------------------------------------------------------------------ working in another tool
+
+describe('working in another tool: the companion keeps the person checked in', () => {
+  it('stays checked in through two hours of "still working" heartbeats and is checked out 30 minutes after the last one', async () => {
+    const day = '2027-09-06';
+    t.clock.set(pk(day, '14:00'));
+    const web = await t.signIn(SQA2);
+    await checkInWith(web);
+    // What the page sends each minute while the companion says a work tool is in front. Nothing else happens in Aceva.
+    let last = t.clock.now();
+    for (let minute = 5; minute <= 120; minute += 5) {
+      t.clock.set(new Date(pk(day, '14:00').getTime() + minute * 60_000));
+      await web.post(`${API}/activity/heartbeat`).send({ active: true }).expect(200);
+      last = t.clock.now();
+      await sweep();
+      expect((await onlySession(SQA2, day)).checkOutAt, `after ${minute} minutes`).toBeNull();
+    }
+    // The person stops: an open Aceva tab still says "here", but not "used".
+    t.clock.set(new Date(last.getTime() + 20 * 60_000));
+    await web.post(`${API}/activity/heartbeat`).send({ active: false }).expect(200);
+    await sweep();
+    expect((await onlySession(SQA2, day)).checkOutAt).toBeNull();
+    t.clock.set(new Date(last.getTime() + 31 * 60_000));
+    await sweep();
+    expectNear(effOut(await onlySession(SQA2, day)), last);
+  });
+});

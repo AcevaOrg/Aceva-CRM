@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { repeatKeyPrefix } from './rules/auto-reminders';
 import { occurrenceDayOf, templateTiming } from './rules/task-repeat';
 import { isOpen, OPEN_STATUSES } from './rules/task-status';
+import { ruleFor } from './rules/task-sizes';
 import { openHours, openTaskCount, workloadAfter, workloadWarning } from './rules/task-workload';
 import {
   clip,
@@ -341,6 +342,15 @@ export class TasksService {
       data.priority = body.priority;
       note('priority', task.priority, body.priority);
     }
+    const newSize = body.size !== undefined && body.size !== task.size ? body.size : null;
+    if (newSize) {
+      if (newSize === 'XL') throw invalid('xl_not_assignable', 'XL tasks must be split into smaller tasks before they are assigned.');
+      const points = ruleFor(await this.settings.sizeRules(), newSize).points;
+      data.size = newSize;
+      data.points = points;
+      note('size', task.size, newSize);
+      note('points', task.points, points);
+    }
     if (body.estimatedHours !== undefined && body.estimatedHours !== num(task.estimatedHours)) {
       data.estimatedHours = body.estimatedHours;
       note('estimatedHours', num(task.estimatedHours), body.estimatedHours);
@@ -354,7 +364,17 @@ export class TasksService {
       data.goalId = body.goalId;
       note('goalId', task.goalId, body.goalId);
     }
-    const fields = Object.keys(data);
+    const newStart = this.changedStart(task, body);
+    if (newStart) {
+      data.startDate = newStart;
+      note('startDate', iso(task.startDate), iso(newStart));
+    }
+    const fields = Object.keys(data).filter((f) => f !== 'points');
+    const checklist = body.checklist !== undefined && checklistChanged(task.checklist, body.checklist) ? body.checklist : null;
+    if (checklist) {
+      fields.push('checklist');
+      note('checklist', stepsText(task.checklist), stepsText(checklist));
+    }
 
     const warnings: TaskWarning[] = [];
     let newAssignee: Person | null = null;
@@ -372,7 +392,7 @@ export class TasksService {
     let newDeadline: Date | null = null;
     if (body.deadline !== undefined) {
       newDeadline = new Date(body.deadline);
-      warnings.push(...(await this.workflow.prepareDeadlineChange(actor, task, newDeadline, body.reason)));
+      warnings.push(...(await this.workflow.prepareDeadlineChange(actor, { ...task, startDate: newStart ?? task.startDate, size: newSize ?? task.size }, newDeadline, body.reason)));
     }
     if (warnings.length > 0 && body.confirmWarnings !== true) throw confirmationRequired(warnings);
     if (fields.length === 0 && !newAssignee && !newDeadline) return toTaskView(task, now);
@@ -388,6 +408,7 @@ export class TasksService {
         note('assignee', task.assignee.empId, newAssignee.empId);
       }
       if (Object.keys(data).length > 0) await tx.task.update({ where: { id: task.id }, data: { ...data, updatedBy: actor.id } });
+      if (checklist) await saveChecklist(tx, task.id, actor.id, checklist);
 
       // One line each, a millisecond apart, so the history keeps the order they were made in.
       let at = now.getTime();
@@ -419,7 +440,7 @@ export class TasksService {
   /** A personal to-do: its owner changes the title, description, priority or deadline (no reason, no approval, nothing audited). */
   private async updatePersonal(actor: Actor, task: TaskRow, body: UpdateTaskRequest): Promise<TaskView> {
     if (body.assignee !== undefined || body.projectId !== undefined || body.goalId !== undefined || body.estimatedHours !== undefined) {
-      throw invalid('personal_fields', 'A personal to-do only has a title, a description, a priority and a deadline to change.');
+      throw invalid('personal_fields', 'A personal to-do has no assignee, project or estimated hours to change.');
     }
     const now = this.clock.now();
     const data: Prisma.TaskUncheckedUpdateInput = {};
@@ -436,20 +457,32 @@ export class TasksService {
       data.priority = body.priority;
       fields.push('priority');
     }
+    const newStart = this.changedStart(task, body);
+    if (newStart) {
+      data.startDate = newStart;
+      fields.push('startDate');
+    }
+    if (body.size !== undefined && body.size !== task.size) {
+      data.size = body.size;
+      fields.push('size');
+    }
+    const checklist = body.checklist !== undefined && checklistChanged(task.checklist, body.checklist) ? body.checklist : null;
+    if (checklist) fields.push('checklist');
     let newDeadline: Date | null = null;
     if (body.deadline !== undefined && new Date(body.deadline).getTime() !== task.deadline.getTime()) {
       newDeadline = new Date(body.deadline);
-      const check = await this.settings.deadlineCheck({ start: task.startDate, deadline: newDeadline, size: task.size, personal: true });
+      const check = await this.settings.deadlineCheck({ start: newStart ?? task.startDate, deadline: newDeadline, size: body.size ?? task.size, personal: true });
       if (check.errors.length > 0) throw firstIssue(check.errors);
       data.deadline = newDeadline;
     }
-    if (Object.keys(data).length === 0) return toTaskView(task, now);
+    if (Object.keys(data).length === 0 && !checklist) return toTaskView(task, now);
 
     const view = await this.prisma.$transaction(async (tx) => {
       await lockTask(tx, task.id);
       const fresh = await loadTask(tx, task.id);
       if (!isOpen(fresh.status)) throw conflict('task_closed', `This to-do is ${words(fresh.status)} and can no longer be edited.`);
       await tx.task.update({ where: { id: task.id }, data: { ...data, updatedBy: actor.id } });
+      if (checklist) await saveChecklist(tx, task.id, actor.id, checklist);
       let at = now.getTime();
       if (fields.length > 0) await addTaskHistory(tx, { taskId: task.id, kind: 'edited', from: fresh.status, to: fresh.status, byId: actor.id, details: { fields }, at: new Date(at++) });
       if (newDeadline) {
@@ -467,6 +500,20 @@ export class TasksService {
     });
     noteActivity({ description: 'Edited a personal to-do', hideTarget: true });
     return view;
+  }
+
+  /**
+   * The new start date when the edit changes it, else null. It may not be after the deadline (the one being saved, when the
+   * deadline changes too) nor after the first deadline, which is kept for ever.
+   */
+  private changedStart(task: TaskRow, body: UpdateTaskRequest): Date | null {
+    if (body.startDate === undefined) return null;
+    const start = new Date(body.startDate);
+    if (start.getTime() === task.startDate.getTime()) return null;
+    const deadline = body.deadline !== undefined ? new Date(body.deadline) : task.deadline;
+    if (start.getTime() > deadline.getTime()) throw invalid('start_after_deadline', 'The start date cannot be after the deadline.');
+    if (start.getTime() > task.originalDeadline.getTime()) throw invalid('start_after_first_deadline', 'The start date cannot be after the first deadline of this task.');
+    return start;
   }
 
   // ------------------------------------------------------------------------------------------------ checklist
@@ -558,5 +605,32 @@ export class TasksService {
     });
     const issue = workloadWarning(person.fullName, person.empId, check);
     return issue ? toWarning(issue) : null;
+  }
+}
+
+type WantedStep = NonNullable<UpdateTaskRequest['checklist']>[number];
+type SavedStep = { id: string; text: string; position: number };
+
+const inOrder = (steps: SavedStep[]) => [...steps].sort((a, b) => a.position - b.position);
+const stepsText = (steps: Array<{ text: string; position?: number }>) => clip(steps.map((s) => s.text).join(' | '));
+
+/** Does the wanted list differ from the saved one (a step added, removed or reworded)? */
+function checklistChanged(saved: SavedStep[], wanted: WantedStep[]): boolean {
+  const current = inOrder(saved);
+  return current.length !== wanted.length || current.some((step, i) => wanted[i].id !== step.id || wanted[i].text !== step.text);
+}
+
+/** Brings the steps to the wanted list: kept steps keep their tick and their place, new ones go to the end. */
+async function saveChecklist(tx: Prisma.TransactionClient, taskId: string, actorId: string, wanted: WantedStep[]): Promise<void> {
+  const saved = await tx.taskChecklistItem.findMany({ where: { taskId } });
+  const byId = new Map(saved.map((s) => [s.id, s]));
+  if (wanted.some((w) => w.id !== undefined && !byId.has(w.id))) throw conflict('checklist_changed', 'The checklist was changed in the meantime. Reload the task and try again.');
+  const kept = new Set(wanted.map((w) => w.id));
+  const removed = saved.filter((s) => !kept.has(s.id)).map((s) => s.id);
+  if (removed.length > 0) await tx.taskChecklistItem.deleteMany({ where: { id: { in: removed } } });
+  let position = saved.reduce((max, s) => Math.max(max, s.position), -1);
+  for (const step of wanted) {
+    if (step.id === undefined) await tx.taskChecklistItem.create({ data: { taskId, text: step.text, position: ++position, createdBy: actorId } });
+    else if (byId.get(step.id)!.text !== step.text) await tx.taskChecklistItem.update({ where: { id: step.id }, data: { text: step.text, updatedBy: actorId } });
   }
 }
