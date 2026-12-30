@@ -67,6 +67,15 @@ export class AttendanceController {
     return this.attendance.month(actor, { id: actor.id, empId: actor.empId }, query.month);
   }
 
+  @Get('me/hours')
+  @RequirePermission('attendance.self')
+  // My attendance reads this every 60 s: like /attendance/today it must never keep an unused session alive.
+  @CountsAsActivityWhen(() => false)
+  @ApiOperation({ summary: 'My hours behind this week and this month, up to today, and my total hours this month. Own figures only. Polled: it does not count as activity' })
+  myHours(@CurrentActor() actor: Actor) {
+    return this.attendance.myHours(actor);
+  }
+
   @Get('employees/:empId')
   @RequirePermission('attendance.self')
   @Scope('empId', 'self_or_below')

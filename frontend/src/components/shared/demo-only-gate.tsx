@@ -15,7 +15,7 @@ export function NotConnectedYet({ title, compact }: { title: string; compact?: b
       compact={compact}
       icon={<Unplug />}
       title={`${title} is not connected to the server yet`}
-      description="It will show real records once it is connected. Until then it stays empty, so no sample data is shown and nothing here is saved."
+      description="Nothing here is saved."
     />
   );
 }

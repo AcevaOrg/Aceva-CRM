@@ -18,18 +18,15 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
           </h2>
           <ul className="mt-8 grid gap-4 text-[13.5px]">
             {[
-              { icon: Layers, t: "Five levels, one reporting line", d: "You see your own work and your team's, never above or beside." },
-              { icon: ShieldCheck, t: "Finance is double-checked", d: "Your password is asked again for every risky action." },
-              { icon: ScrollText, t: "Every change on the record", d: "A tamper-proof audit log anyone can trust." },
-            ].map(({ icon: Icon, t, d }) => (
-              <li key={t} className="flex gap-3">
+              { icon: Layers, t: "Five levels, one reporting line" },
+              { icon: ShieldCheck, t: "Finance is double-checked" },
+              { icon: ScrollText, t: "Every change on the record" },
+            ].map(({ icon: Icon, t }) => (
+              <li key={t} className="flex items-center gap-3">
                 <span className="grid size-8 shrink-0 place-content-center rounded-lg bg-white/8 text-signal">
                   <Icon className="size-4" />
                 </span>
-                <span>
-                  <span className="block font-medium text-white">{t}</span>
-                  <span className="text-sidebar-muted">{d}</span>
-                </span>
+                <span className="font-medium text-white">{t}</span>
               </li>
             ))}
           </ul>

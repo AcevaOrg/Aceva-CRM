@@ -97,7 +97,7 @@ export function FirstLoginWizard() {
 
       {step === 1 && (
         <>
-          <AuthHeading title="What the system records" description="Read this once. You can see your own history any time under Activity." />
+          <AuthHeading title="What the system records" description="You can see your own history any time under Activity." />
           <div className="grid gap-3">
             <PolicyList title="We record" items={RECORDED} good />
             <PolicyList title="We never record" items={NEVER} />

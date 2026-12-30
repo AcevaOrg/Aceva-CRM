@@ -48,7 +48,7 @@ export interface SectionMeta {
   key: SettingsSectionKey;
   label: string;
   group: "Company" | "Work and performance" | "Finance" | "Security and records" | "Sales";
-  description: string;
+  description?: string;
   /** ★ Director only, with step-up confirmation (the CEO / Founder / Owner views it). */
   protected?: boolean;
   /**
@@ -59,23 +59,23 @@ export interface SectionMeta {
 }
 
 export const SECTIONS: SectionMeta[] = [
-  { key: "company", label: "Company details", group: "Company", description: "Legal name, address, tax numbers and bank details printed on invoices." },
-  { key: "schedule", label: "Working days and hours", group: "Company", description: "Start and end time, late grace period and office-only check-in." },
-  { key: "holidays", label: "Holiday calendar", group: "Company", description: "Public and company holidays. Used by tasks, leave and payroll." },
-  { key: "leave-types", label: "Leave types", group: "Company", description: "Leave types and their yearly balance." },
-  { key: "task-sizes", label: "Task sizes and deadlines", group: "Work and performance", description: "Hours, points and suggested working days for each task size." },
-  { key: "score-weights", label: "Score weights", group: "Work and performance", description: "How the monthly scorecard is weighted. Old scorecards keep the weights they were made with." },
-  { key: "approval-limits", label: "Approval rules", group: "Finance", description: "The Director approves every journal entry, whatever its amount; the Owner approves only the Director's own entries and is told about large and capital or loan entries.", protected: true, viewPermission: "finance.view" },
-  { key: "currencies", label: "Currencies and exchange rates", group: "Finance", description: "PKR is the main currency. USD entries save the rate used.", viewPermission: "finance.view" },
-  { key: "finance-year", label: "Finance year", group: "Finance", description: "When the finance year starts and ends.", viewPermission: "finance.view" },
-  { key: "chart-of-accounts", label: "Chart of accounts", group: "Finance", description: "Accounts are managed in the ledger.", viewPermission: "finance.view" },
-  { key: "account-roles", label: "Account roles", group: "Finance", description: "Which account each automatic posting uses: bills, invoices, payroll, advances and exchange differences. The accountant adds the accounts; the Director chooses them here.", protected: true, viewPermission: "finance.view" },
-  { key: "security", label: "Password and session rules", group: "Security and records", description: "Password length, account lock and automatic sign-out.", protected: true },
-  { key: "alert-rules", label: "Alert rules", group: "Security and records", description: "When the system warns you about sign-ins and sensitive data. The CEO / Founder / Owner and the CTO are told about every change.", protected: true },
-  { key: "retention", label: "Data retention", group: "Security and records", description: "How long records must be kept, and how long messages and files are kept." },
-  { key: "backups", label: "Backups", group: "Security and records", description: "Nightly encrypted backups and monthly restore tests." },
-  { key: "sales", label: "Sales targets and rules", group: "Sales", description: "Default daily targets, deal stages, lost reasons and commission. Set by the Director (sales manager).", viewPermission: ["sales.targets", "sales.all"] },
-  { key: "sales-tools", label: "Sales tools", group: "Sales", description: "Apollo, MillionVerifier and outreach mailboxes are connected in Integrations.", viewPermission: "integrations.view" },
+  { key: "company", label: "Company details", group: "Company" },
+  { key: "schedule", label: "Working days and hours", group: "Company" },
+  { key: "holidays", label: "Holiday calendar", group: "Company" },
+  { key: "leave-types", label: "Leave types", group: "Company" },
+  { key: "task-sizes", label: "Task sizes and deadlines", group: "Work and performance" },
+  { key: "score-weights", label: "Score weights", group: "Work and performance" },
+  { key: "approval-limits", label: "Approval rules", group: "Finance", protected: true, viewPermission: "finance.view" },
+  { key: "currencies", label: "Currencies and exchange rates", group: "Finance", viewPermission: "finance.view" },
+  { key: "finance-year", label: "Finance year", group: "Finance", viewPermission: "finance.view" },
+  { key: "chart-of-accounts", label: "Chart of accounts", group: "Finance", viewPermission: "finance.view" },
+  { key: "account-roles", label: "Account roles", group: "Finance", protected: true, viewPermission: "finance.view" },
+  { key: "security", label: "Password and session rules", group: "Security and records", protected: true },
+  { key: "alert-rules", label: "Alert rules", group: "Security and records", protected: true },
+  { key: "retention", label: "Data retention", group: "Security and records" },
+  { key: "backups", label: "Backups", group: "Security and records" },
+  { key: "sales", label: "Sales targets and rules", group: "Sales", viewPermission: ["sales.targets", "sales.all"] },
+  { key: "sales-tools", label: "Sales tools", group: "Sales", viewPermission: "integrations.view" },
 ];
 
 export const sectionMeta = (k: string) => SECTIONS.find((s) => s.key === k) ?? SECTIONS[0];

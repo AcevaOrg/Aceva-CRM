@@ -79,7 +79,7 @@ function SettingsInner() {
 
   return (
     <>
-      <PageHeader title="Settings" description="Company rules every module reads. Changes are saved in the audit log." />
+      <PageHeader title="Settings" />
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
         <div className="lg:hidden">
           <NativeSelect value={section} onChange={(e) => setSection(e.target.value)} aria-label="Settings section">
@@ -132,7 +132,7 @@ function SettingsInner() {
               <h2 id="settings-title" className="mt-0.5 text-xl font-semibold tracking-tight">
                 {meta.label}
               </h2>
-              <p className="mt-1 max-w-2xl text-[13px] text-muted-foreground">{meta.description}</p>
+              {meta.description && <p className="mt-1 max-w-2xl text-[13px] text-muted-foreground">{meta.description}</p>}
             </div>
             {isStarred(meta) && !noForm && <ProtectedBadge />}
           </div>

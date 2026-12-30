@@ -66,14 +66,14 @@ function LiveCard({ live }: { live: LivePerformance }) {
         <p className="text-[12.5px] text-muted-foreground">
           {live.kind === "sales"
             ? noSalesFigures
-              ? "Sales figures arrive with the Sales module, so there is no sales score yet. Nobody types a score in."
-              : "Calculated from the daily sales report and attendance. Self-reported counts count toward Activity only."
-            : "Calculated from your reviewed tasks and attendance. Nobody types a score in; your manager can add a remark but can't change the numbers."}
+              ? "Sales figures arrive with the Sales module, so there is no sales score yet."
+              : "Self-reported counts count toward Activity only."
+            : "Your manager can add a remark but can't change the numbers."}
         </p>
         {live.kind === "standard" && (
           <p className="text-[12.5px]">
             <Hourglass className="mr-1.5 inline size-3.5 align-[-2px] text-muted-foreground" />
-            Workload right now: <span className="font-semibold tabular">{(live.metrics as MetricSet).workloadHours} h</span> of open tasks (shown for information, not scored)
+            Workload right now: <span className="font-semibold tabular">{(live.metrics as MetricSet).workloadHours} h</span> of open tasks (not scored)
           </p>
         )}
       </div>
@@ -205,7 +205,7 @@ export function MyPerformance() {
             <CardHeader>
               <div>
                 <CardTitle>Where the numbers come from</CardTitle>
-                <p className="text-[13px] text-muted-foreground">This month so far, from the daily sales report.</p>
+                <p className="text-[13px] text-muted-foreground">This month so far.</p>
               </div>
             </CardHeader>
             <CardContent>{d.salesDetail ? <SalesNumbers d={d.salesDetail} /> : <NoSalesFigures />}</CardContent>

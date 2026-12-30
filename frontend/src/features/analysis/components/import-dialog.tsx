@@ -95,7 +95,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         <DialogHeader>
           <DialogTitle>Import entries</DialogTitle>
           <DialogDescription>
-            CSV (UTF-8) with the columns <span className="font-mono text-[12px]">{IMPORT_COLUMNS.join(", ")}</span>. Accounts and projects are given by code, amounts are in PKR. Lines with the same ref form one entry. Nothing is posted: good entries are saved as drafts and go through approval. Excel files are not read: save the sheet as CSV first.
+            CSV (UTF-8) with the columns <span className="font-mono text-[12px]">{IMPORT_COLUMNS.join(", ")}</span>. Codes for accounts and projects, PKR amounts, one entry per ref. Saved as drafts, never posted. Excel: save as CSV first.
           </DialogDescription>
         </DialogHeader>
 
@@ -116,7 +116,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           <div className="grid place-items-center gap-3 rounded-xl border border-dashed border-border px-6 py-10 text-center">
             <span className="grid size-11 place-content-center rounded-2xl bg-zone-finance/12 text-zone-finance"><FileSpreadsheet className="size-5" /></span>
             <p className="text-[14px] font-medium">Choose a CSV file saved from Excel</p>
-            <p className="max-w-md text-[12.5px] text-muted-foreground">Up to 5,000 rows and 2 MB. Every problem is listed before anything is saved.</p>
+            <p className="max-w-md text-[12.5px] text-muted-foreground">Up to 5,000 rows and 2 MB.</p>
             <div className="flex flex-wrap justify-center gap-2">
               <Button onClick={() => fileRef.current?.click()}><Upload /> Choose file</Button>
               {live ? (
@@ -166,7 +166,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             <Label htmlFor="import-submit">Also submit the saved drafts for approval</Label>
           </div>
         )}
-        {data && !canCreate && <p className="text-[12.5px] text-muted-foreground">Only the finance person who prepares entries can save the drafts. You can still check a file.</p>}
+        {data && !canCreate && <p className="text-[12.5px] text-muted-foreground">Only the finance person can save the drafts. You can still check a file.</p>}
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>

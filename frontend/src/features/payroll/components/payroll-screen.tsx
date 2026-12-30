@@ -44,7 +44,7 @@ function PayrollDashboard() {
     <>
       <PageHeader
         title="Payroll"
-        description="One fixed monthly salary for each person. Net salary = fixed salary − advance salary − income tax − other deductions. Only the fixed salary is required."
+        description="Net = salary − advance − income tax − other deductions."
         seal="highly"
         actions={
           <Button asChild variant="outline">

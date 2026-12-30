@@ -79,10 +79,10 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
     try {
       if (mode === "move") {
         await move.mutateAsync({ empId: e.empId, reportsTo: boss, reason: reason.trim() });
-        toast.success(`${e.name} now reports to ${lookup.employee(boss)?.name ?? boss}`, { description: "Access updates in every module at once. The change is in the audit log." });
+        toast.success(`${e.name} now reports to ${lookup.employee(boss)?.name ?? boss}`, { description: "Access updates in every module at once." });
       } else if (mode === "level") {
         await changeLevel.mutateAsync({ empId: e.empId, level: Number(level) as Level, reason: reason.trim() });
-        toast.success(`${e.name} is now ${LEVEL_LABEL[Number(level)]} (Level ${level})`, { description: "Their permissions change on their next request. The change is in the audit log." });
+        toast.success(`${e.name} is now ${LEVEL_LABEL[Number(level)]} (Level ${level})`, { description: "Their permissions change on their next request." });
       }
       close();
     } catch (err) {
@@ -91,7 +91,7 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
   };
 
   const giveDuty = async (duty: Duty) => {
-    const why = await askReason({ title: `Give ${e.name.split(" ")[0]} the ${DUTY_LABEL[duty]}?`, description: "The duty adds permissions on top of their role. A reason is required and saved in the audit log.", confirmLabel: "Give duty" });
+    const why = await askReason({ title: `Give ${e.name.split(" ")[0]} the ${DUTY_LABEL[duty]}?`, description: "The duty adds permissions on top of their role. Saved in the audit log.", confirmLabel: "Give duty" });
     if (!why) return;
     try {
       await assignDuty.mutateAsync({ empId: e.empId, duty, reason: why });
@@ -162,8 +162,7 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
 
           {canDuties && isBelowMe && (
             <section className="rounded-xl border border-border bg-muted/40 p-4">
-              <p className="mb-1 text-[13px] font-medium">Extra duties</p>
-              <p className="mb-3 text-[12px] text-muted-foreground">Only the Director gives or ends duties. Each change is logged with its reason.</p>
+              <p className="mb-3 text-[13px] font-medium">Extra duties</p>
               <div className="flex flex-wrap gap-2">
                 {DUTIES.map((d) =>
                   e.duties.includes(d) ? (
@@ -193,10 +192,7 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
             <section className="rounded-xl border border-border bg-muted/40 p-4">
               {mode === null ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-[13px] font-medium">Change level or reporting line</p>
-                    <p className="text-[12px] text-muted-foreground">Only the Director can do this. A reason is required.</p>
-                  </div>
+                  <p className="text-[13px] font-medium">Change level or reporting line</p>
                   <div className="flex gap-2">
                     <Button size="sm" variant="outline" onClick={() => setMode("level")} disabled={!levelChoices.length}>
                       Change level
@@ -210,7 +206,7 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
                 <div className="grid gap-3">
                   {mode === "move" ? (
                     <>
-                      <Field label="New manager" htmlFor="move-boss" required hint={`${REPORTS_TO_HINT[e.level]} The server checks the rules.`}>
+                      <Field label="New manager" htmlFor="move-boss" required hint={REPORTS_TO_HINT[e.level]}>
                         <EmployeeSelect
                           id="move-boss"
                           value={boss}
@@ -230,7 +226,7 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
                       )}
                     </>
                   ) : (
-                    <Field label="New level" htmlFor="level-new" required hint="You can't give a level at or above your own. The server checks the reporting lines stay valid.">
+                    <Field label="New level" htmlFor="level-new" required hint="You can't give a level at or above your own.">
                       <NativeSelect id="level-new" value={level} onChange={(ev) => setLevel(ev.target.value)}>
                         <option value="">Choose a level</option>
                         {levelChoices.map((l) => (
@@ -241,7 +237,7 @@ function NodeSheet({ empId, onClose }: { empId: string | null; onClose: () => vo
                       </NativeSelect>
                     </Field>
                   )}
-                  <Field label="Reason" htmlFor="change-reason" required hint="At least 5 characters. Saved with the change in the audit log.">
+                  <Field label="Reason" htmlFor="change-reason" required hint="At least 5 characters. Saved in the audit log.">
                     <Textarea id="change-reason" value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="For example: promoted to team lead" />
                   </Field>
                 </div>

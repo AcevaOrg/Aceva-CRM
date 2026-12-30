@@ -32,7 +32,7 @@ export function RequireAccess({
     <EmptyState
       icon={<Lock />}
       title="You don't have access to this page"
-      description="Access follows your level and duties. If you need it for your work, ask your manager or the Director."
+      description="If you need it for your work, ask your manager or the Director."
       action={
         <Button asChild variant="outline">
           <Link href="/">Go to Home</Link>

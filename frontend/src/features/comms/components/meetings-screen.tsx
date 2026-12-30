@@ -34,7 +34,6 @@ export function MeetingsScreen() {
     <RequireAccess permission="comms.use">
       <PageHeader
         title="Meetings"
-        description="Meetings you organise or are invited to, with agenda, notes and files in one place."
         actions={
           <Button onClick={() => setCreating(true)}>
             <Plus /> New meeting
@@ -80,7 +79,7 @@ function MeetingList({ meetings, onNew }: { meetings: Meeting[]; onNew: () => vo
   return (
     <div className="grid max-w-4xl gap-6">
       {upcoming.length === 0 ? (
-        <EmptyState icon={<CalendarClock />} title="No upcoming meetings" description="Schedule one and invite your team." action={<Button onClick={onNew}>New meeting</Button>} />
+        <EmptyState icon={<CalendarClock />} title="No upcoming meetings" action={<Button onClick={onNew}>New meeting</Button>} />
       ) : (
         groups.map((g) => (
           <section key={g.label}>

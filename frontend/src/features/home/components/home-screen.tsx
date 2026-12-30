@@ -36,15 +36,6 @@ export function homeVariant(v: Viewer): HomeVariant {
   }
 }
 
-const SUBTITLE: Record<HomeVariant, string> = {
-  executive: "The whole company at a glance. You see every activity; the Director approves.",
-  director: "Everything waiting for your approval, plus finance, payroll and the sales team.",
-  cto: "Development today: who's in, workload, reviews and security alerts.",
-  sales: "Your sales day: targets, follow-ups and new replies.",
-  finance: "Entries to finish, payroll to prepare, bills and invoices. The Director approves what you prepare.",
-  employee: "Your tasks, attendance and leave for today.",
-};
-
 export function HomeScreen() {
   if (!HOME_LIVE) return <HomePage holiday={<DemoHoliday />} />;
   return (
@@ -71,7 +62,6 @@ function HomePage({ holiday, notice }: { holiday: React.ReactNode; notice?: Reac
       <PageHeader
         eyebrow={now ? formatWeekdayLong(companyDayDate(now)) : "Today"}
         title={`${now ? greeting(now) : "Hello"}, ${e.name.split(" ")[0]}`}
-        description={SUBTITLE[variant]}
         meta={
           <>
             <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">

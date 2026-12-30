@@ -164,7 +164,7 @@ export function retentionProblem(values: SettingsValues): string | null {
     const v = values[field];
     const floor = RETENTION_FLOORS[field];
     if (typeof v !== "number" || !Number.isInteger(v)) return "Use whole years.";
-    if (v < floor) return `The plan's minimum is ${floor} year${floor === 1 ? "" : "s"}.`;
+    if (v < floor) return `The minimum is ${floor} year${floor === 1 ? "" : "s"}.`;
     if (v > RETENTION_MAX_YEARS) return `At most ${RETENTION_MAX_YEARS} years.`;
   }
   return null;

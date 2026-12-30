@@ -107,8 +107,8 @@ export function BackupsSection() {
           icon={<DatabaseBackup />}
           accent={s.ok ? "var(--success)" : "var(--danger)"}
         />
-        <StatCard label="Daily copies" value={`${s.dailyCopies} / ${s.dailyKept}`} hint="Kept for 30 days" icon={<HardDrive />} accent="var(--zone-control)" />
-        <StatCard label="Monthly copies" value={`${s.monthlyCopies} / ${s.monthlyKept}`} hint="Kept for 12 months" icon={<HardDrive />} accent="var(--zone-control)" />
+        <StatCard label="Daily copies" value={`${s.dailyCopies} / ${s.dailyKept}`} icon={<HardDrive />} accent="var(--zone-control)" />
+        <StatCard label="Monthly copies" value={`${s.monthlyCopies} / ${s.monthlyKept}`} icon={<HardDrive />} accent="var(--zone-control)" />
         <StatCard
           label="Last restore test"
           value={s.lastRestoreTest ? (s.lastRestoreTest.ok ? "Passed" : "Failed") : "None yet"}
@@ -136,7 +136,7 @@ export function BackupsSection() {
         <CardContent className="grid gap-3">
           {s.running && (
             <p role="status" className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-              <LoaderCircle className="size-4 animate-spin" /> A backup is running. This list is read again every few seconds.
+              <LoaderCircle className="size-4 animate-spin" /> A backup is running.
             </p>
           )}
           {s.recent.length ? (
@@ -155,9 +155,6 @@ export function BackupsSection() {
         <CardHeader>
           <div>
             <CardTitle>Restore tests</CardTitle>
-            <CardDescription>
-              Every month the server checks that the newest copy can still be read (it does not restore it into a database). A person records each real restore tried on a test server.
-            </CardDescription>
           </div>
           {canRun && (
             <div className="flex flex-wrap gap-2">
@@ -213,7 +210,7 @@ function OffsiteNotice({ status: s }: { status: BackupStatus }) {
         <ShieldCheck className="mt-0.5 size-5 shrink-0 text-success" />
         <div className="grid gap-0.5">
           <p className="font-semibold">Off-site: copied and verified {formatDateTime(s.offsiteCopiedAt)}</p>
-          <p className="text-muted-foreground">The newest backup is also on the second server, and every file there was checked against the copy on this server.</p>
+          <p className="text-muted-foreground">The newest backup is also on the second server, checked file by file.</p>
         </div>
       </div>
     );
@@ -324,7 +321,7 @@ function RecordRestoreTestDialog({ onClose }: { onClose: () => void }) {
       { ok: result === "passed", durationMin: minutes, note: text },
       {
         onSuccess: () => {
-          toast.success("Restore test recorded", { description: "Logged in the audit trail." });
+          toast.success("Restore test recorded");
           onClose();
         },
         onError: (e) => toast.error(e.message),
@@ -336,7 +333,7 @@ function RecordRestoreTestDialog({ onClose }: { onClose: () => void }) {
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Record a restore test</DialogTitle>
-          <DialogDescription>For a real restore tried on a test server. It is recorded for the newest good copy, with your Emp-ID.</DialogDescription>
+          <DialogDescription>Recorded for the newest good copy, with your Emp-ID.</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"

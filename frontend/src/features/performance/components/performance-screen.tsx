@@ -35,7 +35,7 @@ export function PerformanceScreen() {
     <>
       <PageHeader
         title="Performance"
-        description="Scores come from your reviewed tasks and attendance. Your manager reviews and releases each monthly scorecard."
+        description="Scores come from reviewed tasks and attendance."
         seal={current === "mine" ? "own" : "confidential"}
       />
       <Tabs value={current} onValueChange={(v) => setTab(v as Tab)}>

@@ -17,7 +17,7 @@ export function DeferredSalesSection() {
         </span>
         <div className="min-w-0 flex-1">
           <p className="font-semibold">Available with the Sales module</p>
-          <p className="text-[13px] text-muted-foreground">Available when Module 15 is switched on. Targets, deal stages, lost reasons and commission are set up there. Nothing is saved here.</p>
+          <p className="text-[13px] text-muted-foreground">Targets, deal stages, lost reasons and commission are set up there.</p>
         </div>
       </CardContent>
     </Card>

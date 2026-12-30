@@ -44,7 +44,7 @@ function HealthInner() {
     <>
       <PageHeader
         title="Integrations"
-        description="The sales tools Aceva pays for, connected read-only. Work counts sync every 15 to 30 minutes; API keys and mailbox passwords never leave the server."
+        description="Read-only. Syncs every 15 to 30 minutes. Keys and passwords never leave the server."
         seal="highly"
         actions={
           canManage && q.isSuccess ? (
@@ -137,7 +137,7 @@ function ToolCard({ c }: { c: ToolConnection }) {
       onSuccess: (r) =>
         r.failed
           ? toast.error(`${m.name} did not sync`, { description: r.failed })
-          : toast.success(`${m.name} synced`, { description: `${r.items} new items. Already-counted items are skipped by their tool ID.` }),
+          : toast.success(`${m.name} synced`, { description: `${r.items} new items.` }),
       onError: failed("The sync could not start."),
     });
 
@@ -288,13 +288,13 @@ function MailboxesSection() {
   const limit = q.data?.bounceLimitPct ?? 3;
   return (
     <section>
-      <SectionTitle title="Outreach mailboxes and domains" description={`Bounce rate per mailbox and domain. Over ${limit}% of the day's emails, pause the mailbox before the domain's reputation is damaged.`} />
+      <SectionTitle title="Outreach mailboxes and domains" description={`Over ${limit}% bounces in a day: pause the mailbox to protect the domain.`} />
       {q.isPending ? (
         <ListSkeleton rows={4} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => q.refetch()} />
       ) : !q.data.mailboxes.length && !q.data.domains.length ? (
-        <EmptyState compact icon={<Mail />} title="No outreach mailboxes yet" description="Add a mailbox with its read-only login to count what is sent outside Apollo and to watch bounce rates." />
+        <EmptyState compact icon={<Mail />} title="No outreach mailboxes yet" description="Add a mailbox with its read-only login." />
       ) : (
         <div className="grid gap-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -405,7 +405,7 @@ function SyncRunsCard() {
       <CardHeader>
         <div>
           <CardTitle>Recent sync runs</CardTitle>
-          <p className="text-[12.5px] text-muted-foreground">Each run asks only for what changed. Failures retry after 1, 5 and 15 minutes, then the CTO is alerted.</p>
+          <p className="text-[12.5px] text-muted-foreground">Failures retry after 1, 5 and 15 minutes, then the CTO is alerted.</p>
         </div>
       </CardHeader>
       {q.isPending ? (
@@ -477,7 +477,7 @@ function UnmatchedCard({ users, items }: { users: number; items?: number }) {
         <div>
           <CardTitle>Unmatched users</CardTitle>
           <p className="text-[12.5px] text-muted-foreground">
-            Activity from a tool user not linked to an Emp-ID waits here and isn&apos;t counted for anyone.{items ? ` ${items} item${items === 1 ? "" : "s"} waiting.` : ""}
+            Not counted for anyone until linked to an Emp-ID.{items ? ` ${items} item${items === 1 ? "" : "s"} waiting.` : ""}
           </p>
         </div>
         <Badge tone={users ? "warning" : "success"}>{users}</Badge>

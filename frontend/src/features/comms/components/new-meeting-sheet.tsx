@@ -14,7 +14,7 @@ import { TimeField } from "@/components/ui/time-field";
 import { Avatar } from "@/components/ui/misc";
 import { SelectOrType } from "@/components/ui/select-or-type";
 import { numberProblem } from "@/components/ui/select-or-type-value";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useTasks } from "@/features/tasks/hooks";
 import { useLookup } from "@/hooks/use-directory";
 import { ApiError } from "@/lib/api/mock";
@@ -103,10 +103,9 @@ export function NewMeetingSheet({ open, onOpenChange }: { open: boolean; onOpenC
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent size="lg">
+      <SheetContent size="lg" aria-describedby={undefined}>
         <SheetHeader>
           <SheetTitle>New meeting</SheetTitle>
-          <SheetDescription>Invites appear in each person&apos;s Meetings list and notifications.</SheetDescription>
         </SheetHeader>
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <SheetBody className="grid content-start gap-4">
@@ -167,7 +166,7 @@ export function NewMeetingSheet({ open, onOpenChange }: { open: boolean; onOpenC
               </ul>
             </Field>
 
-            <Field label="Agenda" htmlFor="mt-agenda" error={errors.agenda?.message} hint="One item per line works well.">
+            <Field label="Agenda" htmlFor="mt-agenda" error={errors.agenda?.message}>
               <Textarea id="mt-agenda" rows={4} placeholder={"1. …\n2. …"} {...register("agenda")} />
             </Field>
 
@@ -236,7 +235,6 @@ export function NewMeetingSheet({ open, onOpenChange }: { open: boolean; onOpenC
               </div>
             </Field>
             )}
-            <p className="text-[12px] text-muted-foreground">Calendar integration (Google or Outlook) can be added later if the Director approves it.</p>
           </SheetBody>
           <SheetFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

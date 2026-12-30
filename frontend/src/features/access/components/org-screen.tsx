@@ -30,11 +30,7 @@ export function OrgScreen() {
     <RequireAccess permission="org.view">
       <PageHeader
         title="Org and access"
-        description={
-          canManage
-            ? "The company's reporting lines and who can do what. You can change levels and reporting lines; every change needs a reason and is logged."
-            : "The company's reporting lines and who can do what. View only: the Director changes levels and reporting lines."
-        }
+        description={canManage ? undefined : "View only: the Director changes levels and reporting lines."}
         seal="internal"
       />
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>

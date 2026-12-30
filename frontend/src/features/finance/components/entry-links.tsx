@@ -38,7 +38,7 @@ export function EntryLinks({ entryId, links, canEdit }: { entryId: string; links
         )}
       </CardHeader>
       <CardContent className="grid gap-2">
-        {!links.length && <p className="text-[12.5px] text-muted-foreground">Nothing is linked. Link the daily record, invoice, bill or subscription this entry is for.</p>}
+        {!links.length && <p className="text-[12.5px] text-muted-foreground">Nothing is linked.</p>}
         {links.map((l) => (
           <div key={l.id} className="flex items-start justify-between gap-2 rounded-lg border border-border px-3 py-2 text-[13px]">
             <div className="min-w-0">
@@ -101,7 +101,7 @@ function AddLinkDialog({ entryId, linked, onClose }: { entryId: string; linked: 
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Link a record</DialogTitle>
-          <DialogDescription>A link only says what the entry is for. It changes no amounts.</DialogDescription>
+          <DialogDescription>It changes no amounts.</DialogDescription>
         </DialogHeader>
         {duplicate ? (
           <>

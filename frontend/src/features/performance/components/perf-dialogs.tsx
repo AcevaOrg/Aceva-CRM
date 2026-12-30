@@ -29,7 +29,7 @@ function AcknowledgeForm({ scorecard, close }: { scorecard: Scorecard; close: ()
     <>
       <DialogHeader>
         <DialogTitle>Acknowledge your {formatMonthKey(scorecard.month)} scorecard</DialogTitle>
-        <DialogDescription>Acknowledging means you have seen it. You can still dispute a task rating afterwards.</DialogDescription>
+        <DialogDescription>You can still dispute a task rating afterwards.</DialogDescription>
       </DialogHeader>
       <Field label="Comment (optional)" htmlFor="ack-comment" hint="Your reviewer and the levels above you will see it.">
         <Textarea id="ack-comment" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="For example: I'll plan my larger tasks earlier next month." />
@@ -84,8 +84,8 @@ function RaiseDisputeForm({ scorecard, taskNumber, close }: { scorecard: Scoreca
         <DialogTitle>Dispute a task rating</DialogTitle>
         <DialogDescription>
           {reviewerIsDirector
-            ? "Your reviewer is the Director, the final approver, so the Director looks at the rating again. The CEO / Founder / Owner can see the dispute. Explain what the rating missed."
-            : "The level above your reviewer (the Director) decides. Explain what the rating missed."}
+            ? "The Director looks at the rating again. The CEO / Founder / Owner can see the dispute."
+            : "The level above your reviewer (the Director) decides."}
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-4">

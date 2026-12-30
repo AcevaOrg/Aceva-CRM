@@ -32,7 +32,7 @@ export function DepartmentsPanel() {
       <section>
         <SectionTitle
           title="Departments"
-          description={`Each department has a head. Headcount counts active staff and people on notice.${canManage ? "" : " View only: the Director adds departments and offices."}`}
+          description={`Headcount counts active staff and people on notice.${canManage ? "" : " View only: the Director adds departments and offices."}`}
           actions={
             canManage && (
               <Button size="sm" onClick={() => setNewDept(true)}>
@@ -83,7 +83,6 @@ export function DepartmentsPanel() {
       <section>
         <SectionTitle
           title="Offices"
-          description="Office networks are used for optional office-only check-in (Settings)."
           actions={
             canManage && (
               <Button size="sm" variant="outline" onClick={() => setNewOffice(true)}>
@@ -132,7 +131,7 @@ function NewDepartmentDialog({ onClose }: { onClose: () => void }) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add a department</DialogTitle>
-          <DialogDescription>The change is saved in the audit log with your reason.</DialogDescription>
+          <DialogDescription>Saved in the audit log.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="Name" htmlFor="dep-name" required>
@@ -225,7 +224,7 @@ function ChangeHeadDialog({ department, onClose }: { department: { id: string; n
   const submit = async () => {
     try {
       await change.mutateAsync({ departmentId: department.id, headEmpId: head, reason: reason.trim() });
-      toast.success(`Head of ${department.name} changed`, { description: "Reporting lines are not affected. The change is in the audit log." });
+      toast.success(`Head of ${department.name} changed`, { description: "Reporting lines are not affected." });
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't change the head.");
@@ -233,10 +232,9 @@ function ChangeHeadDialog({ department, onClose }: { department: { id: string; n
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Change the head of {department.name}</DialogTitle>
-          <DialogDescription>The head is chosen explicitly. Only the Director can change it.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <Field label="New head" htmlFor="head-person" required>

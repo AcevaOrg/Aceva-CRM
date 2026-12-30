@@ -5,7 +5,7 @@
  */
 import type {
   AttendanceDayView, AttendanceMonthResponse, CorrectionView, AttendanceHolidayView, LeaveBalancesResponse, LeaveCalendarEntryView,
-  LeaveChainStep, LeavePreviewResponse, LeaveRequestView, LeaveTypeView, OfficeNetworkView, Page, TeamMonthResponse,
+  LeaveChainStep, LeavePreviewResponse, LeaveRequestView, LeaveTypeView, MyHoursResponse, OfficeNetworkView, Page, TeamMonthResponse,
   TeamTodayResponse, TodayResponse, WorkScheduleResponse, WorkScheduleView,
 } from "@aceva/contracts";
 import { PAKISTAN_UTC_OFFSET_MS } from "@aceva/contracts";
@@ -170,6 +170,9 @@ export const liveAttendanceApi = {
   month: async (empId: string, month: string): Promise<AttendanceDay[]> =>
     (await http.get<AttendanceMonthResponse>(`/attendance/employees/${empId}`, { month })).days.map(mapDay),
 
+  /** GET /attendance/me/hours: my hours behind this week and month, up to today (own figures only; it does not count as activity) */
+  myHours: () => http.get<MyHoursResponse>("/attendance/me/hours"),
+
   /** GET /attendance/team (people below the viewer; nobody below = an empty board) */
   teamToday: async (): Promise<TeamTodayRow[]> => {
     try {
@@ -208,6 +211,7 @@ export const liveAttendanceApi = {
         workingDays: r.workingDays,
         avgLoginGapMin: r.avgLoginGapMin,
         avgCheckIn: r.avgCheckIn,
+        behindMinutes: r.behindMinutes ?? null,
       }));
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) return [];

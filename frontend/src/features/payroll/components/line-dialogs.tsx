@@ -16,7 +16,7 @@ import { usePayAll, usePayLine, useRemoveLine, useUpdateLine } from "../hooks";
 import type { LineForm, PayForm, PayrollLineView, PayrollPayMethod } from "../types";
 import { messageOf } from "./payroll-bits";
 
-const OPTIONAL = "Optional. Leave empty if none";
+const OPTIONAL = "Optional";
 
 /* ----------------------------------------------------------------------------------------------------------------- edit a line */
 
@@ -63,7 +63,7 @@ export function EditLineDialog({ month, line, onClose }: { month: string; line: 
         <DialogHeader>
           <DialogTitle>Edit {line.name}</DialogTitle>
           <DialogDescription>
-            {line.empId} · {formatMonthKey(month)}. In PKR. Only the fixed salary is required; leave the others empty if they do not apply.
+            {line.empId} · {formatMonthKey(month)}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4" noValidate>
@@ -79,7 +79,7 @@ export function EditLineDialog({ month, line, onClose }: { month: string; line: 
             {amount("tax", "Income tax (PKR)", "pl-tax")}
             {amount("other", "Other deductions (PKR)", "pl-other")}
           </div>
-          <Field label="Note" htmlFor="pl-note" hint="Optional. A short reminder for this month" error={tried ? result.errors.note : undefined}>
+          <Field label="Note" htmlFor="pl-note" hint="Optional" error={tried ? result.errors.note : undefined}>
             <Input id="pl-note" maxLength={NOTE_MAX} placeholder="For example: advance taken on the 5th" value={form.note} onChange={(e) => set("note", e.target.value)} />
           </Field>
           <div className={cn("rounded-xl border px-4 py-3", negative ? "border-danger/40 bg-danger/8" : "border-primary/20 bg-primary/5")} aria-live="polite">
@@ -176,7 +176,7 @@ export function PayDialog({ month, target, onClose }: { month: string; target: P
               </NativeSelect>
             </Field>
           </div>
-          <Field label="Reference" htmlFor="pay-ref" hint="Optional. A transfer number or cheque number" error={tried ? result.errors.reference : undefined}>
+          <Field label="Reference" htmlFor="pay-ref" hint="Optional" error={tried ? result.errors.reference : undefined}>
             <Input id="pay-ref" maxLength={REFERENCE_MAX} placeholder="For example: Transfer 884213" value={form.reference} onChange={(e) => set("reference", e.target.value)} />
           </Field>
           <DialogFooter>

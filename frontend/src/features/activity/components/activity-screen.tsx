@@ -1,5 +1,4 @@
 "use client";
-import { isTopLevelRole } from "@/types";
 import { BarChart3, Clock, Search, ShieldAlert, UserRound, Users } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/layout/page-header";
@@ -34,13 +33,7 @@ export function ActivityScreen() {
     <RequireAccess permission="activity.view_own">
       <PageHeader
         title="Activity"
-        description={
-          team
-            ? (viewer && isTopLevelRole(viewer.employee.role))
-              ? "Who did what and when inside the system, for everyone in the company. Nobody can edit or delete tracking data."
-              : "Who did what and when inside the system, for everyone below you in your reporting line. Nobody can edit or delete tracking data."
-            : "What the system records about you. You can always see your own history."
-        }
+        description={team ? "Tracking data cannot be edited or deleted." : undefined}
         seal={team ? "confidential" : "own"}
         actions={<FairUseButton />}
       />

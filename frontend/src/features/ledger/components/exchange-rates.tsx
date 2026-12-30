@@ -78,7 +78,7 @@ export function ExchangeRates() {
           {taken && <p className="w-full text-[12.5px] text-muted-foreground">A rate is already saved for this day, and a saved rate is not changed.</p>}
         </form>
       ) : (
-        <p className="text-[12.5px] text-muted-foreground">Your Finance person adds the rates, on the General ledger page (the “USD rates” button).</p>
+        <p className="text-[12.5px] text-muted-foreground">View only. Finance adds the rates.</p>
       )}
     </div>
   );

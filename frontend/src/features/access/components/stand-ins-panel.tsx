@@ -43,16 +43,17 @@ export function StandInsPanel() {
   const fallback = chainAbove(me.empId)[0];
   const canEnd = (s: StandIn) => manages && (s.managerEmpId === me.empId || ((viewer.can("org.manage") || viewer.can("roles.manage")) && below.includes(s.managerEmpId)));
   const emptyText = !manages
-    ? "No stand-ins set. View only: managers set their own stand-ins."
+    ? undefined
     : fallback
-      ? `No stand-ins set. When you're away your approvals go to ${fallback.name} (${fallback.designation}).`
-      : "No stand-ins set.";
+      ? `When you're away your approvals go to ${fallback.name} (${fallback.designation}).`
+      : undefined;
 
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-[13px] text-muted-foreground">
-          When a manager is away, their approvals go to a named stand-in for set dates. A stand-in is a manager who can approve, at the same level or higher (never the CEO / Founder / Owner). Without a stand-in, approvals go one level up the reporting line, but never on to the CEO / Founder / Owner: he approves only the Director&apos;s own requests.
+          An away manager&apos;s approvals go to their stand-in, or one level up if none is set. The CEO / Founder / Owner approves only
+          the Director&apos;s own requests.
           {!manages && <span className="mt-1 block font-medium text-foreground">View only. Managers set their own stand-ins.</span>}
         </p>
         {canSet && (

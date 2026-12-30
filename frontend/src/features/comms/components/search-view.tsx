@@ -53,7 +53,7 @@ export function SearchView({ onBack }: { onBack: () => void }) {
         ) : q.isError ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : q.data.length === 0 ? (
-          <EmptyState icon={<SearchX />} title="No messages found" description="Nothing matches in the conversations you can see." />
+          <EmptyState icon={<SearchX />} title="No messages found" />
         ) : (
           <ul className="grid gap-2" aria-label="Search results">
             {q.data.map(({ message: m, conversation }) => (

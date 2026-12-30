@@ -105,7 +105,7 @@ function EditMeetingForm({ meeting, onClose }: { meeting: Meeting; onClose: () =
         <Field label="Where" htmlFor="em-loc" error={errors.location?.message}>
           <Input id="em-loc" placeholder="For example: Online (Google Meet)" {...register("location")} />
         </Field>
-        <Field label="Agenda" htmlFor="em-agenda" error={errors.agenda?.message} hint="One item per line works well.">
+        <Field label="Agenda" htmlFor="em-agenda" error={errors.agenda?.message}>
           <Textarea id="em-agenda" rows={8} placeholder={"1. …\n2. …"} {...register("agenda")} />
         </Field>
       </SheetBody>

@@ -9,9 +9,8 @@ import { Checkbox, NativeSelect, SegmentedControl } from "@/components/ui/contro
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { EmployeeSelect } from "@/components/shared/pickers";
-import { isLive } from "@/lib/api/http";
 import { ApiError } from "@/lib/api/mock";
 import { formatDate, isoDay, pkCalendarDay } from "@/lib/dates";
 import { formatMoney, formatNumber } from "@/lib/format";
@@ -43,7 +42,6 @@ const schema = z.object({
   usageLimit: z.string().regex(/^(\d+(\.\d{1,4})?)?$/, "A number, e.g. 1000"),
 }).refine((v) => v.period !== "custom" || (Number(v.customMonths) >= 1 && Number(v.customMonths) <= 120), { path: ["customMonths"], message: "1 to 120 months" });
 
-const LIVE = isLive("m13");
 type Values = z.infer<typeof schema>;
 
 /** Add or edit an entry in the subscription register. */
@@ -109,7 +107,7 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
         usageSetup: { metric: v.usageMetric.trim() || undefined, unit: v.usageUnit.trim() || undefined, limit: v.usageLimit ? Number(v.usageLimit) : undefined },
         status: sub?.status === "cancelled" ? "cancelled" : undefined,
       });
-      toast.success(sub ? `${v.vendor} updated` : `${v.vendor} added to the register`, { description: "The change is saved in the audit log." });
+      toast.success(sub ? `${v.vendor} updated` : `${v.vendor} added to the register`);
       onOpenChange(false);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't save.");
@@ -118,10 +116,9 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent size="md">
+      <SheetContent size="md" aria-describedby={undefined}>
         <SheetHeader>
           <SheetTitle>{sub ? `Edit ${sub.vendor}` : "Add a subscription"}</SheetTitle>
-          <SheetDescription>Tools, domains, mailboxes and services Aceva pays for.</SheetDescription>
         </SheetHeader>
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <SheetBody className="grid content-start gap-4">
@@ -156,7 +153,6 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
             <Field label="Cost (PKR)" htmlFor="s-amount" error={errors.amount?.message}>
               <Input id="s-amount" inputMode="decimal" placeholder="27720" className="font-mono" {...register("amount")} />
             </Field>
-            {LIVE && sub && <p className="text-[12px] text-muted-foreground">A change of plan, cost or renewal date is kept in the history.</p>}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Billing period" htmlFor="s-period">
                 <NativeSelect id="s-period" {...register("period")}>
@@ -204,7 +200,7 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
               </Field>
             </div>
             <div className="grid gap-4 rounded-lg border border-dashed border-border p-3 sm:grid-cols-3">
-              <Field label="Usage to track (optional)" htmlFor="s-metric" hint="e.g. Export credits">
+              <Field label="Usage to track (optional)" htmlFor="s-metric">
                 <Input id="s-metric" placeholder="Email sends" {...register("usageMetric")} />
               </Field>
               <Field label="Unit" htmlFor="s-unit">
@@ -213,7 +209,6 @@ export function SubscriptionSheet({ sub, open, onOpenChange }: { sub?: Subscript
               <Field label="Limit" htmlFor="s-limit" error={errors.usageLimit?.message}>
                 <Input id="s-limit" inputMode="decimal" placeholder="1000" className="font-mono" {...register("usageLimit")} />
               </Field>
-              <p className="text-[12px] text-muted-foreground sm:col-span-3">Readings are typed in (no provider API is connected). The responsible person is told when usage nears the limit.</p>
             </div>
             <Field label="Description (optional)" htmlFor="s-desc">
               <Textarea id="s-desc" rows={2} maxLength={2000} placeholder="For example: The plan includes 5,000 credits a month." {...register("description")} />
@@ -320,7 +315,7 @@ export function UsageReadingDialog({ sub, onClose }: { sub: Subscription; onClos
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Add a reading · {sub.vendor}</DialogTitle>
-          <DialogDescription>This provider has no usage API, so the value is typed in. Your name is saved with it.</DialogDescription>
+          <DialogDescription>Your name is saved with it.</DialogDescription>
         </DialogHeader>
         <Field label={`${sub.usage?.metric ?? "Usage"}${sub.usage?.limit ? ` (limit ${formatNumber(sub.usage.limit)})` : ""}`} htmlFor="ur-val" error={ok || !value ? undefined : "Whole number"}>
           <Input id="ur-val" inputMode="numeric" placeholder="1500" className="font-mono" autoFocus value={value} onChange={(e) => setValue(e.target.value.trim())} />
@@ -364,7 +359,7 @@ export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose:
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Cost of a month · {sub.vendor}</DialogTitle>
-          <DialogDescription>One record per month. Changing it later is saved in the audit log.</DialogDescription>
+          <DialogDescription>One record per month.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -384,7 +379,7 @@ export function CostRecordDialog({ sub, onClose }: { sub: Subscription; onClose:
           <label className="flex items-center gap-2.5 text-[13px]">
             <Checkbox checked={estimated} onCheckedChange={(c) => setEstimated(!!c)} /> Estimated (the provider gives no exact figure)
           </label>
-          <Field label="Provider invoice reference (optional)" htmlFor="cr-ref" hint="The provider's invoice number, if you have it.">
+          <Field label="Provider invoice reference (optional)" htmlFor="cr-ref">
             <Input id="cr-ref" placeholder="For example: INV-20481" value={reference} onChange={(e) => setReference(e.target.value)} />
           </Field>
         </div>

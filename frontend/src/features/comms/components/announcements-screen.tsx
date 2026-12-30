@@ -42,7 +42,6 @@ export function AnnouncementsScreen() {
     <RequireAccess permission="comms.use">
       <PageHeader
         title="Announcements"
-        description="Company and team news. Important ones are pinned and ask you to confirm you've read them."
         actions={
           <Can permission="announcements.publish">
             <Button onClick={() => setComposing(true)}>
@@ -67,7 +66,7 @@ export function AnnouncementsScreen() {
         ) : q.isError ? (
           <ErrorState error={q.error} onRetry={() => q.refetch()} />
         ) : list.length === 0 ? (
-          <EmptyState icon={<Megaphone />} title={filter === "todo" ? "You're all caught up" : "No announcements yet"} description={filter === "todo" ? "Nothing is waiting for your acknowledgement." : undefined} />
+          <EmptyState icon={<Megaphone />} title={filter === "todo" ? "You're all caught up" : "No announcements yet"} />
         ) : (
           list.map((a) => <AnnouncementCard key={a.id} a={a} me={me} />)
         )}
@@ -230,7 +229,7 @@ function ComposeSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
       <SheetContent size="lg">
         <SheetHeader>
           <SheetTitle>New announcement</SheetTitle>
-          <SheetDescription>Sent in the app and by email from an @acevatech.com address.</SheetDescription>
+          <SheetDescription>Also sent by email.</SheetDescription>
         </SheetHeader>
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" noValidate>
           <SheetBody className="grid content-start gap-4">
@@ -264,17 +263,11 @@ function ComposeSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
               <p className="text-[12px] text-muted-foreground">Reaches {reach} {reach === 1 ? "person" : "people"}.</p>
             </Field>
             <label className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-[13px]">
-              <span>
-                <span className="block font-medium">Pin to the top</span>
-                <span className="text-muted-foreground">Stays above newer announcements until unpinned.</span>
-              </span>
+              <span className="font-medium">Pin to the top</span>
               <Switch checked={v.pinned} onCheckedChange={(c) => setValue("pinned", c)} />
             </label>
             <label className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-[13px]">
-              <span>
-                <span className="block font-medium">Ask people to acknowledge</span>
-                <span className="text-muted-foreground">You&apos;ll see who has and hasn&apos;t confirmed.</span>
-              </span>
+              <span className="font-medium">Ask people to acknowledge</span>
               <Switch checked={v.requiresAck} onCheckedChange={(c) => setValue("requiresAck", c)} />
             </label>
           </SheetBody>

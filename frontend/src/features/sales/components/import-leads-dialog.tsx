@@ -40,7 +40,7 @@ export function ImportLeadsDialog({ open, onOpenChange }: { open: boolean; onOpe
       <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>Import leads</DialogTitle>
-          <DialogDescription>Upload the CSV exported from Apollo or paste rows. You&apos;ll see a preview first; only good rows are saved.</DialogDescription>
+          <DialogDescription>Only good rows are saved, after a preview.</DialogDescription>
         </DialogHeader>
         {!rows ? (
           <div className="grid gap-3">

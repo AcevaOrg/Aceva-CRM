@@ -49,7 +49,7 @@ function ChannelsAdmin() {
     <>
       <PageHeader
         title="Channels"
-        description="Every department and project channel. You manage names, topics, members and moderators here; the messages stay private to each channel's members."
+        description="Messages stay private to channel members."
         actions={
           <Button size="sm" variant="outline" asChild>
             <Link href="/messages">
@@ -249,7 +249,7 @@ function AuditCard() {
   return (
     <section className="mt-6 rounded-xl border border-border bg-card p-4" aria-label="Security and audit events">
       <h2 className="mb-1 text-[14px] font-semibold">Security and audit events</h2>
-      <p className="mb-3 text-[12.5px] text-muted-foreground">Who did what in Messages, Announcements and Meetings, refused attempts and malware findings. The content of messages, files, agendas and notes is never recorded here.</p>
+      <p className="mb-3 text-[12.5px] text-muted-foreground">The content of messages, files, agendas and notes is never recorded here.</p>
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Field label="Show" htmlFor="audit-group">
           <NativeSelect id="audit-group" value={action} onChange={(e) => setAction(e.target.value)}>

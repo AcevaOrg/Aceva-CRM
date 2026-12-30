@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { addMonths } from "date-fns";
-import { CalendarCheck, CalendarX2, Clock, Hourglass, LogOut, Palmtree, Plus, TimerOff, TimerReset } from "lucide-react";
+import { CalendarCheck, CalendarX2, Clock, LogOut, Palmtree, Plus, TimerOff, TimerReset } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MonthCalendar } from "@/components/shared/month-calendar";
 import { StatCard } from "@/components/shared/metrics";
@@ -9,15 +9,14 @@ import { DataTable } from "@/components/shared/data-table";
 import { StatusBadge } from "@/components/shared/chips";
 import { ErrorState } from "@/components/shared/states";
 import { Skeleton } from "@/components/ui/misc";
-import { companyTodayDate, formatClock, formatDate, formatTime, monthKey } from "@/lib/dates";
+import { companyTodayDate, formatClock, formatDate, formatMonth, formatTime, monthKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { useRegularMinutes, useWorkHours } from "../check-in-state";
 import { useMonthAttendance } from "../hooks";
-import { averageClock, DAY_STATUS, dayTypeLabel, hoursMinutes, hoursTotals, onTimeUntilLabel } from "../logic";
+import { averageClock, DAY_STATUS, dayTypeLabel, hoursMinutes, hoursTotals } from "../logic";
 import type { AttendanceDay, DayStatus } from "../types";
 import { CheckInCard } from "./check-in-card";
 import { DaySheet } from "./day-sheet";
-import { HowCheckInWorks } from "./how-check-in-works";
+import { HoursBehindCards } from "./hours-behind-cards";
 import { useAttendanceToday } from "../today";
 
 const CELL_BG: Partial<Record<DayStatus, string>> = {
@@ -49,9 +48,6 @@ export function MyAttendance() {
   const q = useMonthAttendance(key);
   const [selected, setSelected] = React.useState<AttendanceDay | null>(null);
   const today = useAttendanceToday(); // the server's work day (at 1 AM, the evening's date)
-  const hours = useWorkHours();
-  // The regular hours of a day under today's schedule (each day keeps the value fixed at its first check-in).
-  const regular = hoursMinutes(useRegularMinutes());
 
   const days = q.data ?? [];
   const counted = days.filter((d) => !["future", "weekend", "holiday"].includes(d.status));
@@ -67,27 +63,25 @@ export function MyAttendance() {
   return (
     <div className="grid gap-6">
       <CheckInCard />
-      <HowCheckInWorks />
+      <HoursBehindCards />
 
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         <StatCard label="Days present" value={q.isPending ? "—" : present} hint={`of ${counted.length} working days this month`} icon={<CalendarCheck />} accent="var(--success)" />
-        <StatCard label="Late days" value={q.isPending ? "—" : late} hint={hours ? `checked in after ${onTimeUntilLabel(hours)}` : "after the grace period"} icon={<TimerReset />} accent="var(--warning)" />
-        <StatCard label="Leave days" value={q.isPending ? "—" : leave} hint="approved leave" icon={<Palmtree />} accent="var(--zone-finance)" />
+        <StatCard label="Late days" value={q.isPending ? "—" : late} icon={<TimerReset />} accent="var(--warning)" />
+        <StatCard label="Leave days" value={q.isPending ? "—" : leave} icon={<Palmtree />} accent="var(--zone-finance)" />
         <StatCard label="Usual check-in time" value={q.isPending ? "—" : avgIn ? formatClock(avgIn) : "—"} hint={absent ? `${absent} absent day${absent > 1 ? "s" : ""}` : "no absences"} icon={<Clock />} accent="var(--zone-work)" />
       </div>
 
-      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Worked" value={q.isPending ? "—" : hoursMinutes(totals.workedMinutes)} hint="closed sessions this month" icon={<Hourglass />} accent="var(--zone-work)" />
-        <StatCard label="Regular" value={q.isPending ? "—" : hoursMinutes(totals.regularMinutes)} hint={`the regular hours of each day (now ${regular})`} icon={<Clock />} accent="var(--success)" />
-        <StatCard label="Additional" value={q.isPending ? "—" : hoursMinutes(totals.additionalMinutes)} hint="above that · information only" icon={<Plus />} accent="var(--info)" />
-        <StatCard label="Checked out automatically" value={q.isPending ? "—" : totals.autoCheckouts} hint="after 30 minutes without activity" icon={<TimerOff />} accent="var(--muted-foreground)" />
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-3">
+        <StatCard label="Regular" value={q.isPending ? "—" : hoursMinutes(totals.regularMinutes)} icon={<Clock />} accent="var(--success)" />
+        <StatCard label="Additional" value={q.isPending ? "—" : hoursMinutes(totals.additionalMinutes)} icon={<Plus />} accent="var(--info)" />
+        <StatCard label="Checked out automatically" value={q.isPending ? "—" : totals.autoCheckouts} icon={<TimerOff />} accent="var(--muted-foreground)" />
       </div>
 
       <Card>
         <CardHeader className="flex-wrap">
           <div>
             <CardTitle>My month</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Click a day to see its details. If a past day is wrong or missing, you can ask for a correction there.</p>
           </div>
           <StatusLegend />
         </CardHeader>
@@ -140,9 +134,11 @@ export function MyAttendance() {
 
       <Card>
         <CardHeader>
-          <div>
+          <div className="flex flex-wrap items-baseline gap-x-2">
             <CardTitle>Hours by day</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Worked time is the sum of the day&apos;s closed sessions. The regular hours of each day (now {regular}, fixed for a day at its first check-in) count as regular; anything above is additional, for information only. The same rule applies on weekends and holidays.</p>
+            <span className="text-[13px] text-muted-foreground tabular" data-testid="month-worked">
+              {formatMonth(month)} · {q.isPending ? "—" : hoursMinutes(totals.workedMinutes)} (closed sessions)
+            </span>
           </div>
         </CardHeader>
         <CardContent>

@@ -50,7 +50,7 @@ function SizeForm({ saved, last }: { saved: SizeRuleView[]; last?: SizeRuleChang
     setSaving(true);
     try {
       for (const step of planSizeUpdates(saved, draft)) await http.patch(`/settings/task-sizes/${step.size}`, { ...step.patch, reason });
-      toast.success("Task sizes saved", { description: "Used for new tasks. Logged in the audit trail." });
+      toast.success("Task sizes saved", { description: "Used for new tasks." });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {

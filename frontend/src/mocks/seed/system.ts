@@ -51,7 +51,7 @@ const ROWS: Row[] = [
   [18 * D, "ACV-0003", "People", "create", "person", "ACV-0013", "Onboarded Nida Aslam (intern)"],
   [20 * D, "ACV-0004", "Access", "lock", "account", "ACV-0012", "Locked account after repeated finance access attempts"],
   [21 * D, "ACV-0003", "Access", "unlock", "account", "ACV-0012", "Unlocked account after review"],
-  [25 * D, "ACV-0003", "Settings", "edit", "settings", "security", "Changed session rules", [{ field: "Finance idle timeout", from: "15 min", to: "10 min" }], "Plan §6"],
+  [25 * D, "ACV-0003", "Settings", "edit", "settings", "security", "Changed session rules", [{ field: "Finance idle timeout", from: "15 min", to: "10 min" }], "Shorter sign-out on finance screens"],
   [30 * D, "ACV-0003", "Ledger", "approve", "period", "2026-09", "Approved the September 2026 month close"],
   [30 * D + 2 * H, "ACV-0010", "Ledger", "close", "period", "2026-09", "Ran the September 2026 month close and sent it to the Director"],
 ];
@@ -181,7 +181,7 @@ export function seedSettings(): SettingsRecord[] {
 export function seedWeightVersions(): WeightsVersion[] {
   return [
     { id: "wv_3", kind: "standard", weights: { quality: 35, onTime: 25, completion: 20, rework: 10, attendance: 10 }, effectiveFrom: daysFromNow(-10), createdBy: "ACV-0003", note: "Deadlines matter more after go-live" },
-    { id: "wv_2", kind: "sales", weights: { activity: 20, meetings: 25, won: 30, dataQuality: 10, attendance: 15 }, effectiveFrom: daysFromNow(-10), createdBy: "ACV-0003", note: "Starting sales weights (plan §20)" },
+    { id: "wv_2", kind: "sales", weights: { activity: 20, meetings: 25, won: 30, dataQuality: 10, attendance: 15 }, effectiveFrom: daysFromNow(-10), createdBy: "ACV-0003", note: "Starting sales weights" },
     { id: "wv_1", kind: "standard", weights: { quality: 40, onTime: 20, completion: 20, rework: 10, attendance: 10 }, effectiveFrom: daysFromNow(-70), createdBy: "ACV-0003", note: "Trial weights" },
   ];
 }

@@ -60,7 +60,7 @@ export function MessagesScreen({ conversationId }: { conversationId?: string }) 
 
   return (
     <RequireAccess permission="comms.use">
-      <PageHeader title="Messages" description="Direct messages, groups and team channels. Only people in a conversation can read it." className="mb-4 pb-4" actions={<ManageChannelsLink />} />
+      <PageHeader title="Messages" description="Only people in a conversation can read it." className="mb-4 pb-4" actions={<ManageChannelsLink />} />
       <div className="-mb-10 flex h-[calc(100dvh-13.5rem)] min-h-[480px] overflow-hidden rounded-xl border border-border bg-card shadow-strata">
         <aside className={cn("w-full min-w-0 md:w-72 md:shrink-0 md:border-r md:border-border", showCenter && "max-md:hidden")}>
           <ConversationList
@@ -84,7 +84,6 @@ export function MessagesScreen({ conversationId }: { conversationId?: string }) 
               className="m-6 flex-1 border-0"
               icon={<MessagesSquare />}
               title="Pick a conversation"
-              description="Or start a new one. Channels follow your department and projects."
               action={<Button onClick={() => setNewParam("1")}>New message</Button>}
             />
           </section>
@@ -250,7 +249,7 @@ function ConversationView({ id }: { id: string }) {
             className="m-6 flex-1 border-0"
             icon={<ShieldCheck />}
             title="You manage this channel"
-            description="You are not a member, so its messages stay private to you. You can change its name, topic, members and moderators, or archive it."
+            description="You are not a member, so its messages stay private to you."
             action={<Button onClick={() => setPanel({ kind: "details" })}>Open details</Button>}
           />
         </section>
@@ -318,7 +317,7 @@ function ConversationView({ id }: { id: string }) {
             </div>
           )}
           {messages.length === 0 && !hasMoreBefore ? (
-            <EmptyState className="m-6 border-0" icon={<MessagesSquare />} title="No messages yet" description={c.kind === "dm" ? `Say hello to ${name}.` : "Start the conversation."} />
+            <EmptyState className="m-6 border-0" icon={<MessagesSquare />} title="No messages yet" />
           ) : (
             groupByDay(messages).map((g) => (
               <div key={g.day}>

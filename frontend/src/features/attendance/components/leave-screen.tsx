@@ -38,7 +38,6 @@ function MyLeave({ onRequest }: { onRequest: () => void }) {
             <EmptyState
               icon={<CalendarDays />}
               title="No leave requests yet"
-              description="Plan time off early so your team can cover your tasks."
               action={
                 <Button onClick={onRequest}>
                   <CalendarPlus /> Request leave
@@ -67,7 +66,7 @@ function TeamLeave() {
   return (
     <section className="grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <SectionTitle title="Team requests" description="Everyone below you in the reporting line. You decide only the steps waiting for you; the rest are view only." className="mb-0" />
+        <SectionTitle title="Team requests" className="mb-0" />
         <SegmentedControl
           size="sm"
           value={filter}
@@ -89,7 +88,7 @@ function TeamLeave() {
               ))}
             </div>
           ) : (
-            <EmptyState compact icon={<Users />} title={filter === "waiting" ? "Nothing waiting" : "No requests"} description="Requests from your team show here." />
+            <EmptyState compact icon={<Users />} title={filter === "waiting" ? "Nothing waiting" : "No requests"} />
           );
         }}
       </QueryState>
@@ -104,7 +103,7 @@ function LeaveApprovals() {
     <section className="grid gap-3">
       <SectionTitle
         title="Waiting for you"
-        description="The person's manager approves first; Development leave then goes to the Director. Only the Director's own leave goes to the CEO / Founder / Owner. Nobody approves their own leave."
+        description="Manager first, then the Director for Development. The Director's own goes to the CEO."
       />
       <QueryState query={q}>
         {(list) => {
@@ -120,7 +119,6 @@ function LeaveApprovals() {
               compact
               icon={<Inbox />}
               title="You're all caught up"
-              description="No leave requests are waiting for you."
               action={
                 <Button asChild variant="outline" size="sm">
                   <Link href="/approvals">Open all approvals</Link>
@@ -147,7 +145,6 @@ export function LeaveScreen() {
     <>
       <PageHeader
         title="Leave"
-        description="Request time off, see your balance and who's away."
         seal={current === "me" ? "own" : "internal"}
         actions={
           <>

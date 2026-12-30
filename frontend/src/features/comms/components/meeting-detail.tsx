@@ -134,7 +134,7 @@ function MeetingBody({ id }: { id: string }) {
         }
         actions={
           <>
-            <Tip content="Calendar integration can be added if the Director approves it.">
+            <Tip content="Not connected to a calendar yet.">
               <span tabIndex={0}>
                 <Button variant="outline" disabled>
                   <CalendarPlus /> Add to calendar
@@ -178,7 +178,7 @@ function MeetingBody({ id }: { id: string }) {
               <div>
                 <CardTitle>Notes</CardTitle>
                 <CardDescription>
-                  {organizer ? "Only you, the organiser, can edit the notes. Everyone invited can read them." : m.notesUpdatedAt ? `Updated ${formatRelative(m.notesUpdatedAt)} by the organiser.` : "The organiser adds notes during or after the meeting."}
+                  {!organizer && m.notesUpdatedAt ? `Updated ${formatRelative(m.notesUpdatedAt)} by the organiser.` : null}
                 </CardDescription>
               </div>
             </CardHeader>
@@ -278,7 +278,7 @@ function MeetingBody({ id }: { id: string }) {
                   )}
                   {hiddenLinkedTasks > 0 && (
                     <p className="text-[12.5px] text-muted-foreground">
-                      {hiddenLinkedTasks === 1 ? "1 linked task" : `${hiddenLinkedTasks} linked tasks`} you can&apos;t open (Module 5 decides who sees a task).
+                      {hiddenLinkedTasks === 1 ? "1 linked task" : `${hiddenLinkedTasks} linked tasks`} you can&apos;t open.
                     </p>
                   )}
                 </CardContent>

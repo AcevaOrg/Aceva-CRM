@@ -72,8 +72,8 @@ test('Finance reads the fixed demo months in PKR; comparing and the USD switch c
 
 test('who may print, export and mark final: Finance neither, the Owner exports, only the Director marks final', async ({ browser, playwright }) => {
   const cases = [
-    { who: FINANCE, mayExport: false, mayFinal: false, note: 'View only. The Director marks statements final once every built-in check passes.' },
-    { who: OWNER, mayExport: true, mayFinal: false, note: 'View and export only. The Director marks statements final once every built-in check passes.' },
+    { who: FINANCE, mayExport: false, mayFinal: false, note: 'View only. The Director marks statements final.' },
+    { who: OWNER, mayExport: true, mayFinal: false, note: 'View and export only. The Director marks statements final.' },
     { who: DIRECTOR, mayExport: true, mayFinal: true, note: null },
   ];
   for (const c of cases) {

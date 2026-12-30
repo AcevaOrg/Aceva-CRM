@@ -84,7 +84,6 @@ export function ReportsTab({ onOpen }: { onOpen: (month: string) => void }) {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   return (
     <div className="grid gap-3">
-      <p className="text-[13px] text-muted-foreground">Every month that has a payroll, newest first. Select a month to open it.</p>
       <DataTable
         rows={q.data}
         loading={q.isPending}
@@ -93,7 +92,7 @@ export function ReportsTab({ onOpen }: { onOpen: (month: string) => void }) {
         onRowClick={(m) => onOpen(m.month)}
         initialSort={{ key: "month", dir: "desc" }}
         pageSize={24}
-        empty={<EmptyState compact icon={<FolderOpen />} title="No payroll months yet" description="Open the first month in Monthly payroll. It appears here with its report." />}
+        empty={<EmptyState compact icon={<FolderOpen />} title="No payroll months yet" description="Open the first month in Monthly payroll." />}
       />
     </div>
   );

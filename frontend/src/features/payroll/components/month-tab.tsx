@@ -243,7 +243,7 @@ function MonthBody({ detail, month, bar, onOpenSalaries }: { detail: PayrollMont
       cell: (l) => {
         const h = lineHours(l);
         return (
-          <span className="grid min-w-0 leading-tight" title="Attendance hours of the month, for information only. Refresh the month to bring them up to date. A locked month keeps the hours as they were when it was locked.">
+          <span className="grid min-w-0 leading-tight" title="Information only; refresh to update. A locked month keeps its hours.">
             <span className={cn("whitespace-nowrap text-[13px]", h.sortValue < 0 && "text-muted-foreground")}>{h.main}</span>
             {h.detail && <span className="whitespace-nowrap text-[11.5px] text-muted-foreground">{h.detail}</span>}
           </span>
@@ -361,15 +361,15 @@ function MonthBody({ detail, month, bar, onOpenSalaries }: { detail: PayrollMont
         <>
           <MonthNotes detail={detail} blocked={can.reopenBlocked} />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard label="Total employees" value={totals.employees} icon={<Users />} hint={`In ${label}`} />
-            <KpiCard label="Fixed salaries" value={<Money value={Number(totals.fixedSalary)} />} icon={<Wallet />} hint="Before any deduction" />
+            <KpiCard label="Total employees" value={totals.employees} icon={<Users />} />
+            <KpiCard label="Fixed salaries" value={<Money value={Number(totals.fixedSalary)} />} icon={<Wallet />} />
             <KpiCard
               label="Deductions"
               value={<Money value={Number(totals.deductions)} />}
               icon={<Scale />}
               hint={`Advance ${formatMoney(Number(totals.advance))} · Tax ${formatMoney(Number(totals.tax))} · Other ${formatMoney(Number(totals.other))}`}
             />
-            <KpiCard featured label="Net salaries payable" value={<Money value={Number(totals.net)} />} icon={<Banknote />} hint="Fixed salaries minus deductions" />
+            <KpiCard featured label="Net salaries payable" value={<Money value={Number(totals.net)} />} icon={<Banknote />} />
           </div>
           {frozen && (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -383,7 +383,7 @@ function MonthBody({ detail, month, bar, onOpenSalaries }: { detail: PayrollMont
                 label="Unpaid"
                 value={<Money value={Number(totals.unpaidAmount)} />}
                 icon={<Wallet />}
-                hint={totals.unpaidCount ? `${totals.unpaidCount} salaries still to pay` : "Everybody is paid"}
+                hint={totals.unpaidCount ? `${totals.unpaidCount} salaries still to pay` : undefined}
               />
             </div>
           )}

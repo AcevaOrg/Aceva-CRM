@@ -13,6 +13,7 @@ export const attendanceKeys = {
   month: (empId: string, month: string, today?: string) => ["attendance", "month", empId, month, today] as const,
   teamToday: (empId: string | null, today?: string) => ["attendance", "team-today", empId, today] as const,
   teamMonth: (empId: string | null, month: string) => ["attendance", "team-month", empId, month] as const,
+  myHours: (empId: string | null, stamp?: string) => ["attendance", "my-hours", empId, stamp] as const,
   corrections: (empId: string | null, scope: string) => ["attendance", "corrections", empId, scope] as const,
   balances: (empId: string | null) => ["attendance", "balances", empId] as const,
   requests: (empId: string | null, scope: string) => ["attendance", "leave-requests", empId, scope] as const,
@@ -41,6 +42,16 @@ export function useTeamToday() {
   const me = useSession((s) => s.empId);
   const stamp = useTodayStamp();
   return useQuery({ queryKey: attendanceKeys.teamToday(me, stamp), queryFn: attendanceApi.teamToday, enabled: !!me });
+}
+
+/**
+ * The viewer's hours behind this week and month and the total this month (always the CURRENT week and month). Asked again after
+ * every check-in or check-out (the stamp) and every 60 seconds; the server does not count these reads as activity.
+ */
+export function useMyHours() {
+  const me = useSession((s) => s.empId);
+  const stamp = useTodayStamp();
+  return useQuery({ queryKey: attendanceKeys.myHours(me, stamp), queryFn: attendanceApi.myHours, enabled: !!me, refetchInterval: 60_000, staleTime: 15_000 });
 }
 
 export function useTeamMonth(month: string) {

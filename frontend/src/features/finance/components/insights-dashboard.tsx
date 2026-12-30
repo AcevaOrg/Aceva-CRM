@@ -103,7 +103,7 @@ function Dashboard() {
     <>
       <PageHeader
         title="Insights"
-        description="From the finalized financial statements only. Invoices, bills and subscriptions are not added in, so nothing is counted twice. Amounts are in PKR."
+        description="From finalized statements only. Amounts in PKR."
         seal="highly"
         actions={picker}
       />
@@ -198,7 +198,7 @@ function Figures({ buckets, chosen, view, drafts }: { buckets: FinanceInsightsBu
         </div>
         {chosen.partial.length > 0 && (
           <p className="text-[12.5px] text-muted-foreground">
-            Only part of {chosen.label} is covered. The final statements of this kind do not reach across the whole {NOUN[view]}: {chosen.partial.join(" and ")}.
+            Only part of {chosen.label} is covered: {chosen.partial.join(" and ")}.
           </p>
         )}
       </section>
@@ -208,7 +208,7 @@ function Figures({ buckets, chosen, view, drafts }: { buckets: FinanceInsightsBu
       <Card>
         <CardHeader className="pb-2">
           <CardTitle>Figures by {NOUN[view]}</CardTitle>
-          <CardDescription>The same figures as the charts, exact to the paisa. A dash means no final statement covers it.</CardDescription>
+          <CardDescription>A dash means no final statement covers it.</CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <PeriodTable buckets={buckets} />

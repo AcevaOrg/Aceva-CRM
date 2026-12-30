@@ -58,7 +58,7 @@ function MockCompanySection() {
           <SettingRow label="Trading name" htmlFor="co-trade">
             <Input id="co-trade" value={d.tradingName} disabled={!can} onChange={(e) => set({ tradingName: e.target.value })} placeholder="For example: Example Tech" />
           </SettingRow>
-          <SettingRow label="NTN and SECP number" hint="Tax and company registration numbers.">
+          <SettingRow label="NTN and SECP number">
             <div className="grid grid-cols-2 gap-2">
               <Input aria-label="NTN" className="font-mono" value={d.ntn} disabled={!can} onChange={(e) => set({ ntn: e.target.value })} placeholder="1234567-8" />
               <Input aria-label="SECP number" className="font-mono" value={d.secpNumber} disabled={!can} onChange={(e) => set({ secpNumber: e.target.value })} placeholder="0123456" />
@@ -73,7 +73,7 @@ function MockCompanySection() {
               <Input aria-label="Website" value={d.website} disabled={!can} onChange={(e) => set({ website: e.target.value })} placeholder="www.example.com" />
             </div>
           </SettingRow>
-          <SettingRow label="Official email domain" htmlFor="co-domain" hint="The company's own email domain. Employees may also use a personal email.">
+          <SettingRow label="Official email domain" htmlFor="co-domain" hint="Employees may also use a personal email.">
             <Input id="co-domain" className="font-mono" value={d.emailDomain} disabled={!can} onChange={(e) => set({ emailDomain: e.target.value })} placeholder="example.com" />
           </SettingRow>
           <SettingRow label="Postal address for outreach" htmlFor="co-postal" hint="Every sales email carries it (UK GDPR, US CAN-SPAM).">
@@ -129,7 +129,7 @@ export function ScheduleSection() {
               })}
             </div>
           </SettingRow>
-          <SettingRow label="Official hours" hint="People can check in and out at any time, many times a day. These hours decide late and absent: a first check-in after the start time plus the grace period is marked late. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM.">
+          <SettingRow label="Official hours" hint="A check-in after start plus grace is late; for night hours, end before the start.">
             <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
               <span>Start</span>
               <TimeField aria-label="Start time" value={d.startTime} disabled={!can} onChange={(startTime) => set({ startTime })} />
@@ -139,16 +139,16 @@ export function ScheduleSection() {
               <NumberInput value={d.graceMinutes} onChange={(n) => set({ graceMinutes: n })} suffix="min" disabled={!can} className="w-36 text-foreground" />
             </div>
           </SettingRow>
-          <SettingRow label="Weekly capacity" hint="Used by the task workload check.">
+          <SettingRow label="Weekly capacity">
             <div className="grid grid-cols-2 gap-2">
               <NumberInput value={d.weeklyCapacity} onChange={(n) => set({ weeklyCapacity: n })} suffix="h full-time" disabled={!can} />
               <NumberInput value={d.internCapacity} onChange={(n) => set({ internCapacity: n })} suffix="h part-time" disabled={!can} />
             </div>
           </SettingRow>
-          <SettingRow label="Regular hours per day" hint="The first hours of each day are regular; time above is additional, for information only. After 30 minutes without activity a session is checked out automatically at the last activity; nothing is closed at the end of hours.">
+          <SettingRow label="Regular hours per day" hint="Time above is information only. After 30 idle minutes a session ends at the last activity.">
             <RegularHoursField value={d.regularMinutesPerDay ?? 420} onChange={(regularMinutesPerDay) => set({ regularMinutesPerDay })} disabled={!can} />
           </SettingRow>
-          <SettingRow label="Office-only check-in" hint="Office staff can check in only from the office network. Remote staff are not affected.">
+          <SettingRow label="Office-only check-in" hint="Remote staff are not affected.">
             <Switch checked={d.officeOnlyCheckIn} disabled={!can} onCheckedChange={(v) => set({ officeOnlyCheckIn: v })} aria-label="Office-only check-in" />
           </SettingRow>
           <SettingRow label="Office networks">
@@ -272,9 +272,6 @@ export function LeaveTypesSection() {
                 </tbody>
               </table>
             </div>
-            <p className="text-[12px] text-muted-foreground">
-              Who approves: the Director, in one step, for everyone (Development, the CTO, Sales and Finance). The Director&apos;s own leave → the CEO / Founder / Owner. Nobody approves their own leave.
-            </p>
             <p className="text-[12px] text-muted-foreground">Unpaid leave days are passed to payroll at month end and deducted as base ÷ working days × unpaid days.</p>
             {can && (
               <Button variant="outline" className="w-fit" onClick={() => set({ types: [...d.types, { name: "New leave type", days: 0, paid: true }] })}>
@@ -419,7 +416,7 @@ function WeightsEditor({ kind, title, usedFor, fields, current, canEdit }: { kin
             onClick={async () => {
               const reason = await askReason({ title: `New ${kind} score weights`, description: "Old scorecards keep the weights they were made with. Your reason is logged.", confirmLabel: "Save version" });
               if (!reason) return;
-              save.mutate({ kind, weights: draft, reason }, { onSuccess: () => toast.success("New weights version saved", { description: "Used from the next scorecard run. Logged." }), onError: (e) => toast.error(e.message) });
+              save.mutate({ kind, weights: draft, reason }, { onSuccess: () => toast.success("New weights version saved", { description: "Used from the next scorecard run." }), onError: (e) => toast.error(e.message) });
             }}
           >
             <Save /> Save as new version
@@ -446,7 +443,7 @@ export function ScoreWeightsSection() {
         <WeightsEditor key={latest("sales")?.id ?? "sales"} kind="sales" title="Sales scorecard" usedFor="The Sales department." fields={SALES} current={latest("sales")} canEdit={canEdit} />
       </div>
       <p className="text-[12px] text-muted-foreground">
-        Each scorecard is reviewed and released by the person&apos;s manager: the CTO for Development; the Director for the CTO, Sales and Finance. The Director&apos;s own scorecard is shown to the CEO / Founder / Owner to view. Only the Director changes weights.
+        Each person&apos;s manager releases their scorecard. Only the Director changes weights.
       </p>
       <section>
         <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Version history</h3>

@@ -44,7 +44,7 @@ function entryRefs(linked: LedgerRefView[] | undefined, ownId: string | null, ow
  * The company details printed on invoices. DEVELOPMENT DEFAULT: what Aceva prints (legal name, address, tax numbers, bank
  * details) is decision D13 in docs/M7-M9-DECISIONS.md; until then only the name is printed.
  */
-export const INVOICE_COMPANY = { name: 'Aceva', note: 'Company details to be confirmed (decision D13).' };
+export const INVOICE_COMPANY = { name: 'Aceva', note: 'Company details to be confirmed.' };
 
 type Tx = Prisma.TransactionClient;
 

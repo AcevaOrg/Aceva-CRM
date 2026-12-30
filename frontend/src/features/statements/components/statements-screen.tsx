@@ -128,7 +128,7 @@ function Statements({ startMonth }: { startMonth: number }) {
       formats: ["csv", "pdf"],
       stepUp: true,
       rowCount: rowCountOf(s),
-      note: live ? "PDF opens a printable page: use Print, then Save as PDF. The file is in PKR unless the USD switch is on." : undefined,
+      note: live ? "PDF opens a printable page to save from Print. In PKR unless USD is on." : undefined,
       // Live: the server builds the file (confirm again, level check, watermark, audit). The demo only pretends, as before.
       fetchFile: live ? (format) => statementsApi.exportFile(p, format === "pdf" ? "pdf" : "csv") : undefined,
     });
@@ -144,7 +144,7 @@ function Statements({ startMonth }: { startMonth: number }) {
       formats: ["pdf"],
       stepUp: true,
       rowCount: rowCountOf(s),
-      note: live ? "Opens the printable page from the server: use Print there, then Save as PDF. The file is in PKR unless the USD switch is on." : undefined,
+      note: live ? "Opens a printable page to save from Print. In PKR unless USD is on." : undefined,
       fetchFile: live ? (format) => statementsApi.exportFile(p, format === "pdf" ? "pdf" : "csv") : undefined,
     });
   };
@@ -170,7 +170,6 @@ function Statements({ startMonth }: { startMonth: number }) {
     <>
       <PageHeader
         title="Financial statements"
-        description="Built from posted entries for any date range, in PKR. Each one checks itself before it can be marked final."
         seal="highly"
         actions={
           <>
@@ -194,7 +193,7 @@ function Statements({ startMonth }: { startMonth: number }) {
                       setFinalError(null);
                       try {
                         await markFinal.mutateAsync(p);
-                        toast.success(`${meta.title} marked final`, { description: "Logged in the audit trail." });
+                        toast.success(`${meta.title} marked final`);
                       } catch (err) {
                         // The server's own words: months not closed, a failing check, already a snapshot, already final.
                         const message = err instanceof Error ? err.message : "Couldn't mark final.";
@@ -214,7 +213,7 @@ function Statements({ startMonth }: { startMonth: number }) {
 
       {meta.isStatement && !canFinal && (
         <ViewOnlyNote className="mb-4 print:hidden">
-          {canExport ? "View and export only." : "View only."} The Director marks statements final once every built-in check passes.
+          {canExport ? "View and export only." : "View only."} The Director marks statements final.
         </ViewOnlyNote>
       )}
       {finalError && (
@@ -323,7 +322,6 @@ function Statements({ startMonth }: { startMonth: number }) {
                     ) : (
                       <Badge tone="outline">Verified</Badge>
                     ))}
-                  <span>{meta.description}.</span>
                   <span className={cn(q.isFetching && "animate-pulse")}>Generated {formatDateTime(s.generatedAt)}</span>
                   {s.compare && <span>· Compared with {formatDate(`${s.compare.from}T12:00:00`)} – {formatDate(`${s.compare.to}T12:00:00`)}</span>}
                   {s.currency === "USD" && (
@@ -388,7 +386,7 @@ function SnapshotHistory({ month, current, onOpen }: { month: string; current?: 
             {versions.error instanceof Error ? versions.error.message : "Couldn't load the versions."}
           </p>
         ) : versions.data.versions.length === 0 ? (
-          <p className="text-[12.5px] text-muted-foreground">No saved version yet. One is saved a few seconds after the month is closed.</p>
+          <p className="text-[12.5px] text-muted-foreground">No saved version yet. One is saved when the month is closed.</p>
         ) : (
           <ul className="grid gap-1.5">
             {versions.data.versions.map((v) => (

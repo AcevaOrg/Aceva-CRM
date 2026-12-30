@@ -9,6 +9,7 @@ export * from './approvals';
 export * from './performance';
 export * from './shared';
 export * from './attendance';
+export * from './attendance-hours';
 export * from './payroll';
 export * from './ledger';
 export * from './notifications';

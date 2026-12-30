@@ -57,7 +57,7 @@ export function AlertsPanel() {
       ) : query.isPending ? (
         <CardsSkeleton count={3} className="xl:grid-cols-1 sm:grid-cols-1" />
       ) : !query.data?.length ? (
-        <EmptyState icon={<ShieldCheck />} title={filter === "open" ? "No open alerts" : "Nothing here"} description={filter === "open" ? "Every alert has been checked." : undefined} />
+        <EmptyState icon={<ShieldCheck />} title={filter === "open" ? "No open alerts" : "Nothing here"} />
       ) : (
         <ul className="grid gap-3">
           {query.data.map((a) => (
@@ -146,7 +146,7 @@ function AlertCard({ a }: { a: SecurityAlert }) {
             <Button
               size="sm"
               onClick={async () => {
-                const note = await askReason({ title: "Mark this alert as checked", description: "Write what you found. The note stays with the alert.", confirmLabel: "Mark as checked", placeholder: "For example: confirmed with the employee, new phone" });
+                const note = await askReason({ title: "Mark this alert as checked", description: "The note stays with the alert.", confirmLabel: "Mark as checked", placeholder: "For example: confirmed with the employee, new phone" });
                 if (!note) return;
                 await check.mutateAsync({ id: a.id, note });
                 toast.success("Alert marked as checked");

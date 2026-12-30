@@ -60,7 +60,7 @@ const STEP_FIELDS: (keyof Values)[][] = [
 export function OnboardingWizard() {
   return (
     <RequireAccess permission="people.manage">
-      <PageHeader zone="work" eyebrow="People" title="Add an employee" description="The system creates the Emp-ID and emails a welcome message with a link to set a password." back={{ href: "/people", label: "People" }} seal="confidential" />
+      <PageHeader zone="work" eyebrow="People" title="Add an employee" description="A welcome email with a password link is sent." back={{ href: "/people", label: "People" }} seal="confidential" />
       <Wizard />
     </RequireAccess>
   );
@@ -237,10 +237,9 @@ function Wizard() {
                     {lookup.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </NativeSelect>
                 </Field>
-                <Field label="Email" htmlFor="o-mail" error={errors.officialEmail?.message} hint="A company or personal email. A company address is suggested from the name; replace it if needed. The welcome email goes here." required className="sm:col-span-2">
+                <Field label="Email" htmlFor="o-mail" error={errors.officialEmail?.message} hint="Company or personal email." required className="sm:col-span-2">
                   <Input id="o-mail" placeholder="name@example.com" {...register("officialEmail", { onChange: () => (emailTouched.current = true) })} />
                 </Field>
-                <p className="text-[12.5px] text-muted-foreground sm:col-span-2">The Emp-ID is assigned on save, in order (for example ACV-0015). It never changes and is never reused.</p>
               </div>
             )}
 
@@ -296,7 +295,7 @@ function Wizard() {
               ) : (
                 <div className="rounded-xl border border-dashed border-border bg-muted/40 p-5 text-[13.5px]">
                   <p className="font-medium">Pay details are added by the Director.</p>
-                  <p className="mt-1 text-muted-foreground">You can finish onboarding now. The Director will see “Pay details missing” on the profile and add them before the next payroll run.</p>
+                  <p className="mt-1 text-muted-foreground">You can finish onboarding now. They are needed before the next payroll run.</p>
                 </div>
               ))}
 
@@ -318,7 +317,6 @@ function Wizard() {
                     ["Emp-ID", <span key="e" className="text-muted-foreground">Assigned on save</span>],
                   ]}
                 />
-                <p className="rounded-lg bg-muted px-3 py-2 text-[12.5px] text-muted-foreground">On save: the Emp-ID is created, a welcome email with a link to set a password is sent, and the change is saved in the audit log.</p>
               </div>
             )}
 

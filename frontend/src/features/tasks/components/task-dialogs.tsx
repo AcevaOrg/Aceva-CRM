@@ -31,7 +31,7 @@ type DialogProps = { task: Task; open: boolean; onOpenChange: (o: boolean) => vo
 export function ReviewDialog({ task, open, onOpenChange, initial = "approve" }: DialogProps & { initial?: "approve" | "rework" }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>{open && <ReviewForm task={task} initial={initial} onClose={() => onOpenChange(false)} />}</DialogContent>
+      <DialogContent aria-describedby={undefined}>{open && <ReviewForm task={task} initial={initial} onClose={() => onOpenChange(false)} />}</DialogContent>
     </Dialog>
   );
 }
@@ -66,7 +66,6 @@ function ReviewForm({ task, initial, onClose }: { task: Task; initial: "approve"
     <>
       <DialogHeader>
         <DialogTitle>Review “{task.title}”</DialogTitle>
-        <DialogDescription>Approve it with a rating, or send it back with a reason. One of the two is required.</DialogDescription>
       </DialogHeader>
       <SegmentedControl
         value={mode}
@@ -87,7 +86,7 @@ function ReviewForm({ task, initial, onClose }: { task: Task; initial: "approve"
           </Field>
         </div>
       ) : (
-        <Field label="Reason" hint="The task goes back to the person for rework, with this reason.">
+        <Field label="Reason" hint="The person sees this reason.">
           <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="What needs to change" />
         </Field>
       )}
@@ -210,7 +209,7 @@ function DeadlineForm({ task, onClose }: { task: Task; onClose: () => void }) {
     <>
       <DialogHeader>
         <DialogTitle>Change the deadline</DialogTitle>
-        <DialogDescription>A reason is required and the change is logged.</DialogDescription>
+        <DialogDescription>Saved in the audit log.</DialogDescription>
       </DialogHeader>
       <div className="grid gap-4">
         <Field label="New deadline" error={date && badDate ? TASK_DATE_RANGE_MESSAGE : past ? "A deadline can't be in the past." : undefined}>

@@ -92,7 +92,7 @@ function DailyExpenses() {
     <>
       <PageHeader
         title="Daily expenses"
-        description="Write down everyday costs as they happen. When the month is over, record it once and the total goes into your accounts."
+        description="Record the month once; the total goes into your accounts."
         seal="confidential"
         back={{ href: "/finance/bills", label: "Bills and expenses" }}
         actions={
@@ -219,10 +219,9 @@ function ExpenseDialog({ expense, onSaved, onClose }: { expense?: DailyExpenseVi
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="sm">
+      <DialogContent size="sm" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{expense ? "Edit expense" : "Add expense"}</DialogTitle>
-          <DialogDescription>An everyday cost, in PKR. The invoice is optional.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4" noValidate>
           <Field label="Title" htmlFor="dx-title" required error={tried ? problems.title : undefined}>
@@ -339,7 +338,7 @@ function RecordMonthDialog({ view, onClose }: { view: DailyExpenseMonthView; onC
           <Field label="Kind of expense" required>
             <AccountPicker accounts={all} value={expenseId} onChange={setExpensePick} filter={isExpenseAccount} placeholder="Choose an expense account" onAdd={canAdd ? (typed) => setAdding({ group: "expense", typed }) : undefined} />
           </Field>
-          <Field label="Paid from" required hint="The cash or bank account the money came out of">
+          <Field label="Paid from" required>
             <AccountPicker accounts={all} value={paidId} onChange={setPaidPick} filter={isMoneyAccount} placeholder="Choose cash or a bank account" onAdd={canAdd ? (typed) => setAdding({ group: "asset", typed }) : undefined} />
           </Field>
         </div>

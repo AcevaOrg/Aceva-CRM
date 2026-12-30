@@ -204,7 +204,7 @@ export function ProfileScreen({ empId }: { empId: string }) {
       </Tabs>
       {visible.length < TABS.length && (
         <p className="mt-4 text-[12.5px] text-muted-foreground">
-          Some parts of this profile are hidden. Personal, pay and document details follow the hierarchy and confidentiality rules.
+          Some parts are hidden by the hierarchy and confidentiality rules.
         </p>
       )}
 

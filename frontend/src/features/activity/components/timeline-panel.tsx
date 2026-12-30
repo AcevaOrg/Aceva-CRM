@@ -43,7 +43,7 @@ export function TimelinePanel() {
       </div>
 
       {!emp ? (
-        <EmptyState icon={<UserSearch />} title="Choose a person" description="See their logins, screens, actions and idle time for one day, the latest first." />
+        <EmptyState icon={<UserSearch />} title="Choose a person" />
       ) : query.isPending ? (
         <ListSkeleton rows={6} />
       ) : query.isError ? (
@@ -115,7 +115,7 @@ function TimelineCard({ events, summary }: { events: ActivityEvent[] | null; sum
         {events === null ? (
           <p className="rounded-lg bg-muted px-3 py-3 text-[13px] text-muted-foreground">You see the daily summary. The full timeline of screens and actions is visible to the managers above this person (CTO, Director) and the CEO / Founder / Owner.</p>
         ) : events.length === 0 ? (
-          <EmptyState compact title="No events" description="Nothing was recorded for this person on this day." />
+          <EmptyState compact title="No events" />
         ) : (
           <>
             {view === "important" && hidden > 0 && (

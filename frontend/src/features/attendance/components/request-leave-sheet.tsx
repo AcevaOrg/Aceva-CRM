@@ -89,7 +89,7 @@ export function RequestLeaveSheet({ open, onOpenChange }: { open: boolean; onOpe
             {live && !preview.data
               ? "Pick the dates to see who approves it."
               : chain.length === 0
-              ? "As CEO / Founder / Owner there is no one above you, so your leave is recorded straight away."
+              ? "No one is above you, so your leave is recorded straight away."
               : `The ${chain[0].label} approves it.`}
           </SheetDescription>
         </SheetHeader>
@@ -182,7 +182,6 @@ export function RequestLeaveSheet({ open, onOpenChange }: { open: boolean; onOpe
                       </li>
                     ))}
                   </ul>
-                  <p className="pl-6 text-muted-foreground">Ask whoever assigned them for an extension, or finish them before you go.</p>
                 </div>
               )}
               {chain.length > 0 && (

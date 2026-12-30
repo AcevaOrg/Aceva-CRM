@@ -20,7 +20,7 @@ export function PhotoCropDialog({ file, busy, onCancel, onDone }: Props & { file
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Crop photo</DialogTitle>
-          <DialogDescription>Drag the picture to place it and zoom to get closer. The circle is what others will see.</DialogDescription>
+          <DialogDescription>The circle is what others will see.</DialogDescription>
         </DialogHeader>
         {file && <Cropper file={file} busy={busy} onCancel={onCancel} onDone={onDone} />}
       </DialogContent>

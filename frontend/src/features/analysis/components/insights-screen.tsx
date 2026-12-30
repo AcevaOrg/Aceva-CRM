@@ -156,7 +156,7 @@ function Insights() {
     <>
       <PageHeader
         title="Insights"
-        description="Graphs drawn from the same ledger as the statements. Amounts are in PKR. Click a bar or a slice to see the entries behind it."
+        description="Amounts in PKR."
         seal="highly"
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -190,7 +190,7 @@ function Insights() {
               <StatCard label="Cash in bank" value={<Exact money={k.cash} />} delta={k.cashDelta ?? undefined} hint="vs end of last month" icon={<Banknote />} accent="var(--chart-2)" />
               <StatCard label="Revenue this month" value={<Exact money={k.revenue} />} delta={k.revenueDelta ?? undefined} hint="vs same days" icon={<TrendingUp />} accent="var(--chart-1)" />
               <StatCard label="Expenses this month" value={<Exact money={k.expenses} />} delta={k.expensesDelta ?? undefined} deltaGoodWhen="down" hint="vs same days" icon={<TrendingDown />} accent="var(--chart-3)" />
-              <StatCard label="Profit this month" value={<Exact money={k.profit} />} delta={k.profitDelta ?? undefined} hint="month to date" icon={<CircleDollarSign />} accent="var(--chart-4)" />
+              <StatCard label="Profit this month" value={<Exact money={k.profit} />} delta={k.profitDelta ?? undefined} icon={<CircleDollarSign />} accent="var(--chart-4)" />
               <StatCard
                 label="Unpaid invoices"
                 value={<Exact money={k.unpaidInvoices} />}
@@ -202,7 +202,7 @@ function Insights() {
             </div>
 
             <div className="grid gap-5 lg:grid-cols-2">
-              <ChartCard title="Revenue vs expenses by month" question="Is Aceva earning more than it spends?">
+              <ChartCard title="Revenue vs expenses by month">
                 <EChart
                   option={charts.revExp}
                   ariaLabel="Revenue and expenses by month"
@@ -213,25 +213,24 @@ function Insights() {
                   }}
                 />
               </ChartCard>
-              <ChartCard title="Net profit trend" question="Is profit growing?">
+              <ChartCard title="Net profit trend">
                 <EChart option={charts.profit} ariaLabel="Net profit by month" onClick={(p) => setDrill({ kind: "profit-month", key: d.series.months[p.dataIndex], title: `Profit and loss lines in ${formatMonthKey(d.series.months[p.dataIndex])}` })} />
               </ChartCard>
-              <ChartCard title="Cash balance over time" question="How much cash is available?">
+              <ChartCard title="Cash balance over time">
                 <EChart option={charts.cash} ariaLabel="Cash and bank at each month end" onClick={(p) => setDrill({ kind: "cash-month", key: d.series.months[p.dataIndex], title: `Cash movements in ${formatMonthKey(d.series.months[p.dataIndex])}` })} />
               </ChartCard>
-              <ChartCard title="Expense breakdown by category" question="Where does the money go?">
+              <ChartCard title="Expense breakdown by category">
                 {d.expenseBreakdown.length ? (
                   <EChart option={charts.donut} ariaLabel="Expenses by category" onClick={(p) => setDrill({ kind: "expense-account", key: (p.data as { key: string }).key, title: `${p.name} (${range.label.toLowerCase()})` })} />
                 ) : (
                   <EmptyState compact title="No expenses in this range" />
                 )}
               </ChartCard>
-              <ChartCard title="Unpaid invoices by age" question={`Which client payments are late? Counted from the invoice date, as at ${formatDate(`${d.agingAsOf}T12:00:00`)}.`}>
+              <ChartCard title="Unpaid invoices by age" question={`Counted from the invoice date, as at ${formatDate(`${d.agingAsOf}T12:00:00`)}.`}>
                 <EChart option={charts.aging} ariaLabel="Unpaid invoices by age" onClick={(p) => setDrill({ kind: "aging-bucket", key: (p.data as { key: string }).key, title: `Unpaid invoices: ${p.name}` })} />
               </ChartCard>
               <ChartCard
                 title={`Profit by ${noun}`}
-                question="Which work earns the most?"
                 actions={
                   <SegmentedControl
                     value={by}
@@ -274,14 +273,14 @@ function Exact({ money }: { money: Money }) {
   );
 }
 
-function ChartCard({ title, question, actions, children }: { title: string; question: string; actions?: React.ReactNode; children: React.ReactNode }) {
+function ChartCard({ title, question, actions, children }: { title: string; question?: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <Card>
       <CardHeader className="pb-1">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <CardTitle>{title}</CardTitle>
-            <CardDescription>{question}</CardDescription>
+            {question && <CardDescription>{question}</CardDescription>}
           </div>
           {actions}
         </div>
@@ -309,7 +308,7 @@ function DrillSheet({ drill, params, onClose }: { drill: Drill; params: Insights
                 {usd && (
                   <>
                     {" "}
-                    = <Mono>{formatMoneyText(v.total.pkr, "PKR")}</Mono> at PKR {v.rate} per USD{v.rateDate ? ` (rate of ${formatDate(`${v.rateDate}T12:00:00`)})` : ""}. The lines below are in PKR so they add up exactly.
+                    = <Mono>{formatMoneyText(v.total.pkr, "PKR")}</Mono> at PKR {v.rate} per USD{v.rateDate ? ` (rate of ${formatDate(`${v.rateDate}T12:00:00`)})` : ""}.
                   </>
                 )}
               </>

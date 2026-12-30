@@ -69,15 +69,6 @@ export function TasksScreen() {
     <>
       <PageHeader
         title={view === "mine" ? "My tasks" : view === "workload" ? "Team workload" : "Tasks"}
-        description={
-          view === "mine"
-            ? "Everything assigned to you, by deadline."
-            : view === "workload"
-              ? "Open task hours against each person's weekly capacity."
-              : effectiveScope === "team"
-                ? "Tasks of everyone below you in the reporting line."
-                : "Your tasks."
-        }
         seal="internal"
         actions={
           <Can permission="task.assign">

@@ -41,14 +41,13 @@ export function SalesReportsScreen() {
 function ReportsInner() {
   const [tab, setTab] = useUrlState<Tab>("tab", "daily");
   const viewer = useViewer();
-  const team = !!viewer?.can(["sales.team", "sales.all"]);
   // Asking for proof is the sales manager's job: the Director.
   const canAskProof = !!viewer && isSalesManager(viewer);
   return (
     <>
       <PageHeader
         title="Sales reports"
-        description={team ? "Built every night from the connected tools and each person's manual log, compared with the day's targets." : "Your daily report, a dashboard of your own deals, and your sales scorecard."}
+        description="Updated every night."
         seal="confidential"
       />
       {/* Module 16: counts the salespeople flagged as wrong, for the sales manager to decide. */}
@@ -70,7 +69,7 @@ function ReportsInner() {
         <TabsContent value="dashboard">{isLive("m15") ? <LiveDashboard /> : <Dashboard />}</TabsContent>
         <TabsContent value="scorecard">
           {isLive("m15") ? (
-            <EmptyState icon={<ChartLine />} title="The sales scorecard is not connected yet" description="It comes with the Module 6 connection; Module 15.6 builds the targets and daily reports it will use." />
+            <EmptyState icon={<ChartLine />} title="The sales scorecard is not connected yet" />
           ) : (
             <Scorecards />
           )}
@@ -183,7 +182,7 @@ function DailyReport({ canAskProof }: { canAskProof: boolean }) {
           <CardHeader>
             <div>
               <CardTitle>Report lines</CardTitle>
-              <p className="text-[12.5px] text-muted-foreground">As sent in the daily summary email. Self-reported counts are marked.</p>
+              <p className="text-[12.5px] text-muted-foreground">Self-reported counts are marked.</p>
             </div>
           </CardHeader>
           <CardContent className="grid gap-2">
@@ -271,8 +270,8 @@ function Dashboard() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Open pipeline" value={formatMoneyCompact(openPkr, "PKR")} icon={<Wallet />} accent="var(--zone-sales)" />
         <StatCard label="Won value" value={formatMoneyCompact(d.wonLost.wonPkr, "PKR")} hint={`${d.wonLost.won} deals`} icon={<Trophy />} />
-        <StatCard label="Win rate" value={closed ? `${Math.round((d.wonLost.won / closed) * 100)}%` : "—"} hint="won ÷ closed deals" icon={<Target />} />
-        <StatCard label="Emails sent this week" value={d.activityWeek.reduce((n, a) => n + a.emailsSent, 0)} hint="Apollo and mailboxes" icon={<Mail />} />
+        <StatCard label="Win rate" value={closed ? `${Math.round((d.wonLost.won / closed) * 100)}%` : "—"} icon={<Target />} />
+        <StatCard label="Emails sent this week" value={d.activityWeek.reduce((n, a) => n + a.emailsSent, 0)} icon={<Mail />} />
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <ChartCard title="Pipeline value by stage" hint="In PKR">

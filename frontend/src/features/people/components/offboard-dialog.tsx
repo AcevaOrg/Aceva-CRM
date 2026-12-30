@@ -41,7 +41,7 @@ export function OffboardDialog({ employee, onClose }: { employee: Employee; onCl
           : { icon: ListTodo, text: p.openTasks ? handOverText(p.openTasks, manager?.name ?? "the manager") : "No open tasks to move." },
         ...(p.directReports ? [{ icon: ListTodo, text: `${p.directReports} direct report${p.directReports === 1 ? "" : "s"} need a new manager (the Director changes it in Org and access).` }] : []),
         ...(p.isSales ? [{ icon: Contact, text: "Their leads and deals move to the Director (sales manager)." }] : []),
-        { icon: Wallet, text: isLive("m3") ? "A final-salary request is queued for Payroll, which is not connected yet." : "Finance adds the final salary to the next payroll run; the Director approves it." },
+        { icon: Wallet, text: isLive("m3") ? "Their final salary is paid in the payroll run of their last working month." : "Finance adds the final salary to the next payroll run; the Director approves it." },
         { icon: Archive, text: "The record is kept, never deleted." },
       ]
     : [];

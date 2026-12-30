@@ -373,7 +373,7 @@ function InvoiceDetailBody({ id }: { id: string }) {
                   {inv.status === "draft"
                     ? "Scheduled when the invoice is issued."
                     : LIVE
-                      ? "To the client by email and to the assigned staff member in the app. None after the invoice is paid or cancelled."
+                      ? "Emailed to the client; none after the invoice is paid or cancelled."
                       : "Emails to the customer around the due date."}
                 </CardDescription>
               </div>
@@ -399,7 +399,7 @@ function InvoiceDetailBody({ id }: { id: string }) {
               {LIVE && inv.status !== "draft" ? (
                 <div className="grid gap-1.5">
                   <LedgerCell type="invoice" id={inv.id} reference={inv.number} entries={inv.ledgerEntries} canEnter={inv.status !== "cancelled"} />
-                  {!inv.ledgerEntries?.length && <p className="text-[12.5px] text-muted-foreground">Nothing is posted by itself. Make the journal entry when you book it.</p>}
+                  {!inv.ledgerEntries?.length && <p className="text-[12.5px] text-muted-foreground">Not posted to the ledger automatically.</p>}
                 </div>
               ) : inv.ledgerEntryNumber ? (
                 <p className="flex items-center justify-between gap-2">
@@ -542,7 +542,6 @@ function LiveExtras({ data }: { data: InvoiceDetailData }) {
           <CardHeader>
             <div>
               <CardTitle>{rule.kind === "rental" ? "Rental" : "Recurring"} invoice</CardTitle>
-              <CardDescription>A draft is created at the start of each period for the finance person to check and issue.</CardDescription>
             </div>
           </CardHeader>
           <CardContent className="grid gap-2 text-[13px]">
@@ -564,7 +563,7 @@ function LiveExtras({ data }: { data: InvoiceDetailData }) {
         <CardHeader>
           <div>
             <CardTitle>Emails to the client</CardTitle>
-            <CardDescription>Sent from the address in the billing settings. Nothing is sent while customer emails are off.</CardDescription>
+            <CardDescription>Nothing is sent while customer emails are off.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
@@ -676,13 +675,13 @@ function RecordPaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Reference (optional)" htmlFor="pay-ref" hint="Bank transfer ID, cheque number or receipt number. Never a card number.">
+          <Field label="Reference (optional)" htmlFor="pay-ref" hint="Transfer, cheque or receipt number. Never a card number.">
             <Input id="pay-ref" placeholder="For example: Transfer ID 48213" {...register("reference")} />
           </Field>
           <NotesField
             id="pay-notes"
             label="Notes"
-            hint="Optional. Saved with this payment."
+            hint="Optional"
             value={watch("notes")}
             onChange={(text) => setValue("notes", text)}
             placeholder="For example: Paid in two parts. The second part comes after the 15th."

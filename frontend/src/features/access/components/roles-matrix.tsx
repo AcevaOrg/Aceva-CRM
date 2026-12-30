@@ -30,7 +30,7 @@ export function RolesMatrix() {
   const toggle = async (role: Role, p: Permission, on: boolean) => {
     const reason = await askReason({
       title: `${on ? "Give" : "Remove"} “${permissionLabel(p)}” ${on ? "to" : "from"} ${role.name}`,
-      description: "Changing a permission changes access in every module at once. A reason is required and saved in the audit log.",
+      description: "Changes access in every module at once. Saved in the audit log.",
       confirmLabel: on ? "Give permission" : "Remove permission",
       destructive: !on,
     });
@@ -61,7 +61,7 @@ export function RolesMatrix() {
           <Info className="size-3.5" />
           {!canEdit
             ? "View only. The Director changes roles and permissions."
-            : "You can change the CTO, Sales, Finance and Development roles and the finance duty. The CEO / Founder / Owner role (view only, approves nothing), your own role and your own duties are fixed."}
+            : "The CEO / Founder / Owner role and your own role and duties can't be changed."}
         </p>
       </div>
 

@@ -37,10 +37,9 @@ type Tab = "overview" | "security" | "devices" | "history";
 /** /account: the signed-in part of Module 2 (spec §9.2). */
 export function AccountScreen() {
   const [tab, setTab] = useUrlState<Tab>("tab", "overview");
-  const twoStepOff = useTwoStepOff();
   return (
     <>
-      <PageHeader zone="control" eyebrow="My account" title="My account" description={twoStepOff ? "Your profile, password and where you're signed in." : "Your profile, password, two-step login and where you're signed in."} seal="own" />
+      <PageHeader zone="control" eyebrow="My account" title="My account" seal="own" />
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
         <TabsList>
           <TabsTrigger value="overview"><UserRound /> Overview</TabsTrigger>
@@ -88,7 +87,6 @@ function Overview() {
               ["Office", lookup.office(e.officeId)?.name],
               ["Reports to", e.reportsTo ? <EmpChip empId={e.reportsTo} size="sm" /> : "Nobody (top of the company)"],
               ["Joined", formatDate(e.joiningDate)],
-              ["Emp-ID", <span key="id" className="text-muted-foreground">Never changes and is never reused.</span>],
             ]}
           />
         </CardContent>
@@ -98,7 +96,6 @@ function Overview() {
           <CardHeader>
             <div>
               <CardTitle>Your full profile</CardTitle>
-              <CardDescription>Phone, address, emergency contact, documents and pay.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
@@ -113,7 +110,6 @@ function Overview() {
           <CardHeader>
             <div>
               <CardTitle>Session rules</CardTitle>
-              <CardDescription>Applied to everyone to keep company data safe.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
@@ -188,7 +184,6 @@ function Security() {
               <CardTitle className="flex items-center gap-2">
                 <Fingerprint className="size-4 text-primary" /> Two-step login
               </CardTitle>
-              <CardDescription>A 6-digit code from Google or Microsoft Authenticator after your password.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
@@ -203,7 +198,7 @@ function Security() {
                           ? "Required for your level or finance duty, so it can't be turned off."
                           : s.enabled
                             ? `Turned on ${s.enabledAt ? formatDate(s.enabledAt) : ""}. Optional for your level.`
-                            : "Optional for your level. We recommend turning it on."}
+                            : "Optional for your level."}
                       </p>
                     </div>
                     <Switch
@@ -216,7 +211,7 @@ function Security() {
                           return;
                         }
                         await setTwoFactor.mutateAsync(v);
-                        toast.success(v ? "Two-step login turned on" : "Two-step login turned off", { description: "Security events are logged." });
+                        toast.success(v ? "Two-step login turned on" : "Two-step login turned off");
                       }}
                       aria-label="Two-step login"
                     />

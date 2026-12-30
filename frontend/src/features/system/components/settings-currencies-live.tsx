@@ -13,7 +13,7 @@ export function LiveCurrenciesSection() {
   return (
     <Card>
       <CardContent className="grid gap-5 pt-5">
-        <SettingRow label="Main currency" hint="All statements are kept in PKR.">
+        <SettingRow label="Main currency">
           <Badge tone="finance" className="text-[13px]">PKR · Pakistani rupee</Badge>
         </SettingRow>
         <SettingRow label="Second currency" hint="Each USD entry saves the rate used.">

@@ -71,7 +71,7 @@ export function UnmeasuredNotice({ kind, unmeasured, className }: { kind: Scorec
         <p>
           <span className="font-semibold">Not available yet: {names.join(", ")}.</span> {reasons.join(" ")}
         </p>
-        <p className="text-muted-foreground">The score uses only the figures that exist; the weights of the others are shared between them, so nobody gains or loses points for a missing figure.</p>
+        <p className="text-muted-foreground">Missing figures&apos; weights are shared among the others, so nobody gains or loses points.</p>
       </div>
     </div>
   );

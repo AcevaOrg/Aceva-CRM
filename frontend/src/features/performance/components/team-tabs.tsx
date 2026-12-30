@@ -36,12 +36,12 @@ export function TeamPerformance() {
     <div className="grid gap-3">
       <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-[12.5px] text-muted-foreground">
         <Info className="mt-0.5 size-4 shrink-0" />
-        Side by side, sorted by name. There is no ranking. You see the people below you in the reporting line. Sales staff are scored with the sales weights, so compare them with each other, not with task-based scores.
+        No ranking. Sales staff use sales weights; compare them only with each other.
       </p>
       {!canRelease && (
         <p className="flex items-start gap-2 text-[12.5px] text-muted-foreground">
           <Eye className="mt-0.5 size-4 shrink-0" />
-          View only. Each person&apos;s manager releases their scorecard: the CTO for Development, the Director for the CTO, Sales and Finance. The Director&apos;s own scorecard is released automatically.
+          View only. Each person&apos;s manager releases their scorecard.
         </p>
       )}
       <DataTable
@@ -145,7 +145,7 @@ export function ReviewQueue() {
   const me = viewer?.employee.empId;
   return (
     <section className="grid gap-3">
-      <SectionTitle title="Waiting for your review" description="Approve with a rating from 1 to 5, or send back for rework with a reason. A rating or a reason is required." />
+      <SectionTitle title="Waiting for your review" />
       <QueryState query={q}>
         {(tasks) => {
           const list = tasks.filter((t) => t.assignedBy === me && (t.status === "submitted" || t.status === "under_review")).sort((a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? ""));
@@ -156,7 +156,7 @@ export function ReviewQueue() {
               ))}
             </div>
           ) : (
-            <EmptyState compact icon={<ClipboardCheck />} title="Nothing to review" description="When someone you assigned work to submits it, it shows here." />
+            <EmptyState compact icon={<ClipboardCheck />} title="Nothing to review" />
           );
         }}
       </QueryState>
@@ -182,9 +182,9 @@ export function DisputesPanel() {
     <section className="grid gap-3">
       <SectionTitle
         title="Rating disputes"
-        description="If someone disagrees with a task rating, the level above the reviewer decides: the Director for ratings the CTO gave. The Director looks again at ratings the Director gave."
+        description="The level above the reviewer decides disputes."
       />
-      <QueryState query={q} isEmpty={(d) => d.length === 0} empty={<EmptyState compact icon={<Scale />} title="No disputes" description="Disputes you raise or need to decide appear here." />}>
+      <QueryState query={q} isEmpty={(d) => d.length === 0} empty={<EmptyState compact icon={<Scale />} title="No disputes" />}>
         {(list) => (
           <div className="grid gap-3">
             {list.map((d) => (

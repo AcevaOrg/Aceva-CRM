@@ -79,7 +79,7 @@ function PipelineInner() {
       }
       const r = await askReason({
         title: `Why was ${d.companyName} lost?`,
-        description: `A reason is required. The lead can be contacted again after ${rules.recontactMonths} months (a setting).`,
+        description: `The lead can be contacted again after ${rules.recontactMonths} months.`,
         options: rules.lostReasons,
         confirmLabel: "Mark as lost",
         destructive: true,
@@ -107,7 +107,7 @@ function PipelineInner() {
         title="Pipeline"
         description={
           all.some(canMove) || !all.length
-            ? "Drag a deal to move it. Lost needs a reason; Won by a salesperson waits for the Director to confirm."
+            ? "Lost needs a reason. Won needs the Director's confirmation."
             : "View only. Salespeople move their own deals; the Director confirms Won deals."
         }
         seal="confidential"
@@ -138,8 +138,8 @@ function PipelineInner() {
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Open pipeline" value={total(open)} hint={`${open.length} open deals${live ? " · per currency" : ""}`} icon={<Wallet />} accent="var(--zone-sales)" />
         <StatCard label="Won in the last 30 days" value={total(wonMonth)} hint={`${wonMonth.length} deals${live ? " · per currency" : ""}`} icon={<Trophy />} />
-        <StatCard label="Waiting for confirmation" value={pending.length} hint={team ? "Won deals, confirmed by the Director" : "Won, with the Director"} icon={<Hourglass />} />
-        <StatCard label="Without a next step date" value={open.filter((d) => !d.nextStepDate).length} hint="every open deal needs one" icon={<TriangleAlert />} />
+        <StatCard label="Waiting for confirmation" value={pending.length} icon={<Hourglass />} />
+        <StatCard label="Without a next step date" value={open.filter((d) => !d.nextStepDate).length} icon={<TriangleAlert />} />
       </div>
 
       {deals.isPending ? (

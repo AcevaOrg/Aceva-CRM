@@ -72,7 +72,7 @@ function RolesForm({ roles, accounts }: { roles: SystemAccountRoleView[]; accoun
     setBusy(role.role);
     try {
       await http.put(`/settings/finance/account-roles/${role.role}`, { accountId, reason });
-      toast.success("Saved", { description: `${role.label}: account ${target.code}. Logged in the audit trail.` });
+      toast.success("Saved", { description: `${role.label}: account ${target.code}.` });
       setPicked((p) => {
         const next = { ...p };
         delete next[role.role];
@@ -95,7 +95,7 @@ function RolesForm({ roles, accounts }: { roles: SystemAccountRoleView[]; accoun
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
             <span>
               {missing.length} of {roles.length} roles have no account yet. A posting that needs one is refused: for example a bill cannot be saved until Accounts payable has an account.
-              {can ? " Add the accounts first with &ldquo;+ Add new account&rdquo; in the General ledger, then choose them here." : " The Director chooses them here, after the accountant has added the accounts."}
+              {can ? " Add the accounts in the General ledger first, then choose them here." : " The Director chooses them here."}
             </span>
           </p>
         ) : (

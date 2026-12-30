@@ -117,7 +117,7 @@ export function DataTable<T>({
       {loading ? (
         <ListSkeleton />
       ) : filtered.length === 0 ? (
-        (empty ?? <EmptyState compact title={q ? "No matches" : "Nothing here yet"} description={q ? "Try a different search." : undefined} />)
+        (empty ?? <EmptyState compact title={q ? "No matches" : "Nothing here yet"} />)
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-strata">
           {/* Desktop table */}

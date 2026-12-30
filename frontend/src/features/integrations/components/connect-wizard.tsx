@@ -101,7 +101,7 @@ function Wizard({ tool }: { tool: ToolId }) {
     <>
       <PageHeader
         title={m.name}
-        description={tool === "salesforce" ? "Not connected on purpose: the Sales module already does this job." : c.status === "not_connected" ? "Connect this tool step by step. Every step is saved in the audit log." : "Manage the connection. Every change is saved in the audit log."}
+        description={tool === "salesforce" ? "Not connected on purpose: the Sales module already does this job." : c.status === "not_connected" ? "Every step is saved in the audit log." : "Every change is saved in the audit log."}
         back={{ href: "/integrations", label: "Integrations" }}
         seal="highly"
         meta={
@@ -200,7 +200,7 @@ function AboutStep({ tool, onNext }: { tool: ToolId; onNext?: () => void }) {
       </dl>
       {isApolloTool(tool) && (
         <p className="rounded-lg border border-info/30 bg-info/10 px-3 py-2.5 text-[13px]">
-          Each Apollo account has its own key, users, sync and alerts, and a problem in one doesn&apos;t stop the others. A salesperson holds a seat in only one Apollo account, and an email seen through two accounts (or an account and a mailbox) is counted once.
+          A salesperson has a seat in only one Apollo account; an email seen twice is counted once.
         </p>
       )}
       <p className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -249,7 +249,7 @@ function KeyStep({ c, canManage, onNext }: { c: ToolConnection; canManage: boole
   return (
     <StepCard
       title={m.keyLabel}
-      description="Encrypted with AES-256 as soon as it's saved. It is never shown again and never sent to a browser; you'll only see the last 4 characters."
+      description="Encrypted. Only the last 4 characters are shown again."
       footer={
         changing ? (
           <>
@@ -352,7 +352,7 @@ function TestStep({ c, canManage, result, setResult, onNext }: { c: ToolConnecti
   return (
     <StepCard
       title="Test connection"
-      description="Checks the key works and shows what it can read. A passed test is needed before the connection can be turned on."
+      description="A passed test is needed before the connection can be turned on."
       footer={
         <>
           {canManage && (
@@ -387,7 +387,7 @@ function UsersStep({ tool, users, canManage, onNext }: { tool: ToolId; users: To
   return (
     <StepCard
       title="Link users to Emp-IDs"
-      description="Link each tool user to a salesperson (Sales only). Activity from an unlinked user waits in the unmatched list and isn't counted for anyone."
+      description="Activity from unlinked users isn't counted."
       footer={<Button onClick={onNext}>Continue</Button>}
     >
       {unmatched > 0 && (
@@ -457,7 +457,7 @@ function MailboxesStep({ canManage, onNext }: { canManage: boolean; onNext: () =
   return (
     <StepCard
       title="Outreach mailboxes"
-      description="Each mailbox has its own read-only login. Passwords are encrypted at once and nothing of them is ever shown again. Only sender, receiver, date and subject are read."
+      description="Passwords are encrypted at once. Only sender, receiver, date and subject are read."
       footer={<Button onClick={onNext}>Continue</Button>}
     >
       {q.isPending ? (
@@ -643,7 +643,7 @@ function ScheduleStep({ c, canManage }: { c: ToolConnection; canManage: boolean 
   };
 
   return (
-    <StepCard title="Schedule and turn on" description="A scheduled job asks the tool only for what changed, so it stays within the tool's limits. Nothing from before the day it is first turned on is read.">
+    <StepCard title="Schedule and turn on" description="Nothing from before the day it is first turned on is read.">
       <Field label="Sync every">
         <SegmentedControl
           value={String(c.syncEveryMin) as "15" | "30"}
@@ -715,7 +715,7 @@ function RemoveAccountCard({ c }: { c: ToolConnection }) {
           Remove this Apollo account
         </h2>
         <p className="text-[12.5px] text-muted-foreground">
-          For a team that no longer uses this Apollo account. Its key is erased and its users are unlinked; synced work and the audit log stay. The name {c.tool} can&apos;t be used again.
+          Its key is erased and its users are unlinked; synced work and the audit log stay. The name {c.tool} can&apos;t be used again.
         </p>
       </div>
       <Button variant="outline" className="w-fit" loading={remove.isPending} onClick={removeAccount}>

@@ -3,7 +3,7 @@
 import { ArrowDown, ArrowUp, ChevronsUp, Minus, Scissors, TriangleAlert } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { statusMap, StatusBadge } from "@/components/shared/chips";
 import { cn } from "@/lib/utils";
 import { useSizeRules } from "../hooks";
@@ -115,10 +115,9 @@ export function SizePicker({ value, onChange }: { value: TaskSize; onChange: (s:
 export function ConfirmWarningsDialog({ lines, confirmLabel, busy, onConfirm, onCancel }: { lines: string[]; confirmLabel: string; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onCancel()}>
-      <DialogContent size="sm">
+      <DialogContent size="sm" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Continue anyway?</DialogTitle>
-          <DialogDescription>These are warnings, not errors. You can go back and change it, or continue.</DialogDescription>
         </DialogHeader>
         <ul className="grid gap-2">
           {lines.map((l) => (

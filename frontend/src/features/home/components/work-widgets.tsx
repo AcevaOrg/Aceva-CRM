@@ -59,7 +59,7 @@ function CheckInLive(props: CheckInProps) {
 /* ------------------------------------------------------------------ team today */
 
 const TEAM_TODAY_CARD = { title: "My team today", icon: <Users />, href: "/attendance?tab=team" };
-const NO_TEAM_TODAY = "People who report to you appear here.";
+const NO_TEAM_TODAY = "Nobody reports to you yet.";
 
 export function TeamTodayCard() {
   return HOME_LIVE ? <TeamTodayLive /> : <AttendanceTeamTodayCard />;
@@ -120,7 +120,7 @@ function FirstLogin({ checkIn, firstLogin }: { checkIn: string; firstLogin: stri
   if (!firstLogin || gap === null) return <span className="text-[11.5px] text-muted-foreground">No login yet</span>;
   const flag = gap > 30;
   return (
-    <Tip content="Minutes between check-in and the first login to the system (from activity tracking).">
+    <Tip content="Minutes from check-in to the first sign-in.">
       <span tabIndex={0} className={cn("inline-flex items-center gap-1 text-[11.5px] outline-none", flag ? "font-medium text-[oklch(0.58_0.14_65)]" : "text-muted-foreground")}>
         {flag && <TriangleAlert className="size-3" />}
         Login {formatTime(firstLogin)} · {gap >= 0 ? "+" : ""}

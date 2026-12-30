@@ -121,7 +121,7 @@ export function UnresolvedReportsPanel() {
         <UserX className="size-4" /> Need a new manager ({rows.length})
       </p>
       <p className="mb-3 text-[12.5px] text-muted-foreground">
-        These people still report to someone who has left. Nothing is moved automatically. {authorize ? "Open each profile, then Job, to choose the new manager." : "The Director assigns the new manager."}
+        These people still report to someone who has left. {authorize ? "Open each profile, then Job, to choose the new manager." : "The Director assigns the new manager."}
       </p>
       <ul className="grid gap-1.5 text-[13px]">
         {rows.map((r) => (

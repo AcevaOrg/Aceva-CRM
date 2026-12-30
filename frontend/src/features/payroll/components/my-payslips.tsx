@@ -62,7 +62,7 @@ function MyPayslips() {
     <>
       <PageHeader
         title="My payslips"
-        description="Your fixed monthly salary and what was deducted from it, month by month. A payslip appears here once the month is locked. Only you, Finance, the Director and the CEO / Founder / Owner can see it."
+        description="Visible to you, Finance, the Director and the CEO. Appears once the month is locked."
         zone="work"
         seal="own"
       />
@@ -76,7 +76,7 @@ function MyPayslips() {
           rowKey={(p) => p.lineId}
           initialSort={{ key: "month", dir: "desc" }}
           pageSize={24}
-          empty={<EmptyState compact icon={<Receipt />} title="No payslips yet" description="Your first payslip appears here after Finance locks the month." />}
+          empty={<EmptyState compact icon={<Receipt />} title="No payslips yet" />}
         />
       )}
     </>

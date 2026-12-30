@@ -21,7 +21,7 @@ import { Widget, WidgetEmpty, WidgetSkeleton } from "./widget";
 
 const KPI_CARD = { title: "Company finances", icon: <Landmark /> };
 const CHART_CARD = { title: "Revenue vs expenses", icon: <ChartColumn />, href: "/finance/insights", linkLabel: "Insights", seal: "highly" as const };
-const NOT_SWITCHED_ON = "Available when Module 11 is switched on";
+const NOT_SWITCHED_ON = "Not switched on yet.";
 const KPI_SKELETON = <CardsSkeleton count={5} className="xl:grid-cols-5" />;
 
 /** A calm line when the finance figures can't be read: no alarm on the Home page. Trying again is the person's own choice. */

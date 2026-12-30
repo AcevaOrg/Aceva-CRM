@@ -114,12 +114,12 @@ export function CorrectionsPanel() {
         <section>
           <SectionTitle
             title="Team requests"
-            description="The Director approves every correction (or the Director's stand-in while the Director is away); the CEO / Founder / Owner approves only the Director's own. Managers and the CEO / Founder / Owner see their team's requests, view only."
+            description="The Director approves; the CEO / Founder / Owner approves the Director's own."
           />
           <QueryState
             query={team}
             isEmpty={(d) => d.length === 0}
-            empty={<EmptyState compact icon={<ClipboardCheck />} title="No correction requests" description="When someone in your team asks to fix a check-in or check-out, it shows here." />}
+            empty={<EmptyState compact icon={<ClipboardCheck />} title="No correction requests" />}
           >
             {(list) => (
               <div className="grid gap-3">
@@ -137,12 +137,12 @@ export function CorrectionsPanel() {
       <section>
         <SectionTitle
           title="My requests"
-          description="Open a day in My attendance to ask for a correction: pick the session to fix, or add a missing session (both times). The attendance day changes at 12:00 noon, so times from 12:00 AM to 11:59 AM belong to the morning after that day."
+          description="Open a day in My attendance. 12:00 AM to 11:59 AM means the next morning."
         />
         <QueryState
           query={mine}
           isEmpty={(d) => d.length === 0}
-          empty={<EmptyState compact icon={<ClipboardCheck />} title="You haven't asked for any corrections" description="If you forget to check in or out, open that day in My attendance." />}
+          empty={<EmptyState compact icon={<ClipboardCheck />} title="You haven't asked for any corrections" />}
         >
           {(list) => (
             <div className="grid gap-3">

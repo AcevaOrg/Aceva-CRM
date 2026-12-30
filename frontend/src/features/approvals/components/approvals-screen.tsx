@@ -178,7 +178,7 @@ function OversightSection({ prominent }: { prominent: boolean }) {
           <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
             <Eye className="size-4 text-muted-foreground" /> Waiting for others <span className="rounded-full bg-muted px-1.5 text-[11px] tabular">{items.length}</span>
           </h2>
-          <p className="text-[13px] text-muted-foreground">View only. The person named on each row decides; you can follow progress here.</p>
+          <p className="text-[13px] text-muted-foreground">View only. The person named on each row decides.</p>
         </div>
       </div>
       {items.length ? (
@@ -208,7 +208,7 @@ function OversightSection({ prominent }: { prominent: boolean }) {
           </ul>
         </Card>
       ) : (
-        <EmptyState compact icon={<Inbox />} title="Nothing is waiting" description="No approvals are pending anywhere in your reporting line." />
+        <EmptyState compact icon={<Inbox />} title="Nothing is waiting" />
       )}
     </section>
   );
@@ -224,11 +224,7 @@ export function ApprovalsScreen() {
     <>
       <PageHeader
         title="Approvals"
-        description={
-          observer
-            ? "You see every approval in the company. The Director decides; anything only you can sign off (the Director's own requests) is listed first."
-            : "Everything waiting for your decision, from every module, in one place. Oldest first."
-        }
+        description={observer ? "The Director decides. Your own sign-offs are listed first." : undefined}
         actions={
           <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
             <BadgeCheck className="size-4 text-success" /> Nobody approves their own request
@@ -266,12 +262,12 @@ export function ApprovalsScreen() {
                   compact={observer}
                   icon={<Inbox />}
                   title="All clear"
-                  description={observer ? "Nothing needs your sign-off. Approvals are made by the Director; follow them below." : "Nothing is waiting for your decision. New requests appear here and in the bell."}
+                  description={observer ? "Nothing needs your sign-off." : "Nothing is waiting for your decision."}
                 />
               )}
               {routedUp > 0 && (
                 <p className="mt-4 flex items-center gap-2 text-[12.5px] text-muted-foreground">
-                  <Info className="size-4" /> {routedUp} item{routedUp > 1 ? "s" : ""} you prepared went to the next level up for approval (maker-checker).
+                  <Info className="size-4" /> {routedUp} item{routedUp > 1 ? "s" : ""} you prepared went to the next level up for approval.
                 </p>
               )}
             </>

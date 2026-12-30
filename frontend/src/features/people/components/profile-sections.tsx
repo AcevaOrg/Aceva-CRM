@@ -373,7 +373,7 @@ export function PersonalSection({ view }: { view: ProfileView }) {
                 <Input id="p-cnic" className="font-mono" placeholder="42101-1234567-1" {...form.register("cnic")} />
               </Field>
             ) : (
-              <p className="self-end text-[12.5px] text-muted-foreground sm:col-span-2">You can update your phone, address and emergency contact. Ask the Director (HR duty) to change your CNIC.</p>
+              <p className="self-end text-[12.5px] text-muted-foreground sm:col-span-2">Ask the Director (HR duty) to change your CNIC.</p>
             )}
             <Field label="Phone" htmlFor="p-phone" error={fe.phone?.message}>
               <Input id="p-phone" inputMode="tel" placeholder="+92 300 1234567" {...form.register("phone")} />
@@ -623,7 +623,7 @@ export function DocumentsSection({ view }: { view: ProfileView }) {
           ))}
         </ul>
       ) : (
-        <EmptyState compact title="No documents yet" description="CV, contract, CNIC copy and certificates appear here." />
+        <EmptyState compact title="No documents yet" />
       )}
     </SectionCard>
   );
@@ -631,7 +631,7 @@ export function DocumentsSection({ view }: { view: ProfileView }) {
 
 /* ---------------- History ---------------- */
 
-export function HistorySection({ view, employee }: { view: ProfileView; employee: Employee }) {
+export function HistorySection({ view }: { view: ProfileView; employee: Employee }) {
   const list = view.history ?? [];
   return (
     <SectionCard title="Change history" visibleTo="the same people who can see each section. Nobody can edit or delete history">
@@ -656,7 +656,7 @@ export function HistorySection({ view, employee }: { view: ProfileView; employee
           }))}
         />
       ) : (
-        <EmptyState compact title="No changes yet" description={`Changes to ${employee.name.split(" ")[0]}'s profile will appear here with the old and new values.`} />
+        <EmptyState compact title="No changes yet" />
       )}
     </SectionCard>
   );

@@ -118,7 +118,7 @@ function Bills() {
     <>
       <PageHeader
         title="Bills and expenses"
-        description="Vendor bills with their receipts. Every bill and payment becomes a ledger entry that goes through approval."
+        description="Every bill and payment goes through approval."
         seal="confidential"
         actions={
           <>
@@ -139,7 +139,7 @@ function Bills() {
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard label="Unpaid" value={formatMoneyCompact(open.reduce((s, b) => s + outstanding(b), 0))} hint={`${open.length} bills`} icon={<Wallet />} accent="var(--zone-finance)" />
         <StatCard label="Due in the next 7 days" value={dueSoon.length} hint={formatMoneyCompact(dueSoon.reduce((s, b) => s + outstanding(b), 0))} icon={<AlarmClock />} accent="var(--warning)" />
-        <StatCard label="Overdue" value={overdue.length} hint={overdue.length ? formatMoneyCompact(overdue.reduce((s, b) => s + outstanding(b), 0)) : "Nothing late"} icon={<Receipt />} accent={overdue.length ? "var(--danger)" : undefined} />
+        <StatCard label="Overdue" value={overdue.length} hint={overdue.length ? formatMoneyCompact(overdue.reduce((s, b) => s + outstanding(b), 0)) : undefined} icon={<Receipt />} accent={overdue.length ? "var(--danger)" : undefined} />
       </div>
       <DataTable
         rows={rows}
@@ -163,7 +163,7 @@ function Bills() {
             ]}
           />
         }
-        empty={<EmptyState icon={<Receipt />} title={filter === "open" ? "No bills to pay" : "No bills"} description={filter === "open" ? "Everything is paid." : undefined} />}
+        empty={<EmptyState icon={<Receipt />} title={filter === "open" ? "No bills to pay" : "No bills"} />}
       />
       {adding && <NewBillSheet onClose={() => setAdding(false)} />}
       {paying && <PayBillDialog bill={paying} vendor={vendor(paying.vendorId)} onClose={() => setPaying(null)} />}
@@ -262,7 +262,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
       <SheetContent size="lg">
         <SheetHeader>
           <SheetTitle>New bill</SheetTitle>
-          <SheetDescription>Saved with its receipt. The entry (expense against accounts payable) goes for approval.</SheetDescription>
+          <SheetDescription>Creates an expense against accounts payable and sends it for approval.</SheetDescription>
         </SheetHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"
@@ -317,7 +317,7 @@ function NewBillSheet({ onClose }: { onClose: () => void }) {
             <Field label="What it's for" htmlFor="b-desc" required error={e.description?.message}>
               <Input id="b-desc" {...register("description")} placeholder="e.g. LinkedIn ads for November" />
             </Field>
-            <Field label="Expense or asset account" required error={e.categoryAccountId?.message} hint="Type a code or a name">
+            <Field label="Expense or asset account" required error={e.categoryAccountId?.message}>
               <Controller
                 control={control}
                 name="categoryAccountId"

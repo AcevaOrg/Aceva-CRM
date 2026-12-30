@@ -21,7 +21,7 @@ export function EnableTwoFactorDialog({ onClose, onDone }: { onClose: () => void
         <TwoFactorSetupPanel
           submitLabel="Turn on"
           onVerified={() => {
-            toast.success("Two-step login turned on", { description: "Security events are logged." });
+            toast.success("Two-step login turned on");
             onDone();
             onClose();
           }}
@@ -44,7 +44,7 @@ export function DisableTwoFactorDialog({ onClose, onDone }: { onClose: () => voi
     setError(null);
     try {
       await authApi.disable2fa(password, code.replace(/\s/g, ""));
-      toast.success("Two-step login turned off", { description: "Security events are logged." });
+      toast.success("Two-step login turned off");
       onDone();
       onClose();
     } catch (err) {

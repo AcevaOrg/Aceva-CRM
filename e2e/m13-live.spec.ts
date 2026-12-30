@@ -44,7 +44,7 @@ test('an invoice made on the screen: a draft is not in the ledger; issuing creat
   await page.locator('#customerId').selectOption(client);
   await page.getByLabel('Line 1 description').fill('Website maintenance, November');
   await page.getByLabel('Line 1 rate').fill('25000');
-  await expect(page.getByText('No sales tax is added to invoices (decision D13).')).toBeVisible();
+  await expect(page.getByText('No sales tax is added to invoices.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Issue invoice' }).click();
   await page.waitForURL(/\/billing\/invoices\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   const id = page.url().split('/').pop()!;

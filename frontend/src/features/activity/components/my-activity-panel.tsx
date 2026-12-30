@@ -32,7 +32,7 @@ function CompanionCard() {
             </Badge>
           </CardTitle>
           <CardDescription>
-            A small browser extension that tells the system the name of the website that is in front, for example github.com, between your check-in and check-out (nothing is recorded before you check in or after you check out). With its optional Windows helper it also reports the name of the program in front, for example Microsoft Excel, and that window&apos;s title. A web page cannot see other tabs or programs by itself.
+            Records the website in front, and with the Windows helper the program and window title, only while you are checked in.
           </CardDescription>
         </div>
       </CardHeader>
@@ -83,9 +83,9 @@ export function MyActivityPanel() {
         return (
           <div className="grid grid-cols-1 gap-6">
             <div className="grid gap-4 sm:grid-cols-3">
-              <StatCard label="Active today" value={minutesLabel((d.today?.activeMinutes ?? 0) + activeBeats)} icon={<Activity />} accent="var(--signal)" hint="mouse or keyboard used" />
-              <StatCard label="Idle today" value={minutesLabel((d.today?.idleMinutes ?? 0) + (beats.length - activeBeats))} icon={<Moon />} accent="var(--warning)" hint="5 min or more without input" />
-              <StatCard label="Screens opened this session" value={d.liveScreens.length} icon={<MonitorSmartphone />} accent="var(--zone-control)" hint="recorded live as you click" />
+              <StatCard label="Active today" value={minutesLabel((d.today?.activeMinutes ?? 0) + activeBeats)} icon={<Activity />} accent="var(--signal)" />
+              <StatCard label="Idle today" value={minutesLabel((d.today?.idleMinutes ?? 0) + (beats.length - activeBeats))} icon={<Moon />} accent="var(--warning)" />
+              <StatCard label="Screens opened this session" value={d.liveScreens.length} icon={<MonitorSmartphone />} accent="var(--zone-control)" />
             </div>
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -118,7 +118,7 @@ export function MyActivityPanel() {
                       }))}
                     />
                   ) : (
-                    <EmptyState compact title="Nothing yet" description="Open a few pages; they appear here." />
+                    <EmptyState compact title="Nothing yet" />
                   )}
                 </CardContent>
               </Card>
@@ -126,7 +126,6 @@ export function MyActivityPanel() {
                 <CardHeader>
                   <div>
                     <CardTitle>Today</CardTitle>
-                    <CardDescription>Your check-in next to your first login, and the day so far.</CardDescription>
                   </div>
                 </CardHeader>
                 <CardContent className="grid grid-cols-1 gap-5">

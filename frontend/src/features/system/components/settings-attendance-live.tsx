@@ -84,7 +84,7 @@ function useSaver() {
     if (!reason) return false;
     try {
       await run(reason);
-      toast.success("Saved", { description: "Logged in the audit trail." });
+      toast.success("Saved");
       await qc.invalidateQueries({ queryKey: ["m7-settings"] });
       await qc.invalidateQueries({ queryKey: ["attendance"] });
       return true;
@@ -185,7 +185,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
           </Row>
           <Row
             label="Official hours (Pakistan time)"
-            hint="People can check in and out at any time, many times a day. These hours decide late and absent: on a working day, a first check-in after the start time plus the grace period is marked late, and a day with no check-in is absent once the attendance day ends at noon. The start must be at or after 12:00 PM. For night hours choose an end that is earlier than the start, for example 7:00 PM to 2:00 AM."
+            hint="Late after start plus grace. Start at 12:00 PM or later; a night shift ends earlier, e.g. 2:00 AM."
           >
             <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-[12.5px] text-muted-foreground">
               <span>Start</span>
@@ -207,7 +207,7 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
             )}
             {pastMidnight && (
               <p className="mt-2 text-[12px] text-muted-foreground">
-                These hours end {nextDayWord(draft.end)} at {formatClock(draft.end)}. The attendance day changes at 12:00 noon: a check-in at 1:00 AM on Tuesday counts for Monday, and Friday&apos;s night may end on Saturday morning.
+                These hours end {nextDayWord(draft.end)} at {formatClock(draft.end)}. A check-in before noon counts for the day before.
               </p>
             )}
             {longShift && (
@@ -224,16 +224,16 @@ function ScheduleForm({ data }: { data: WorkScheduleResponse }) {
               </div>
             )}
             <p className="mt-2 text-[12px] text-muted-foreground">
-              The rest of the app (tasks, sales, activity, chat) changes the day at 2:00 AM; attendance changes it at 12:00 noon, so between 2:00 AM and noon the two can show different days.
+              Attendance changes the day at 12:00 noon; the rest of the app at 2:00 AM.
             </p>
           </Row>
           <Row
             label="Regular hours per day"
-            hint="The first hours of each day are regular; time above is additional, shown for information only (no extra pay). The same rule applies on every day. A day keeps the value in force at its first check-in, so a change never alters past days."
+            hint="Time above this is information only (no extra pay); past days never change."
           >
             <RegularHoursField value={draft.regularMinutesPerDay} onChange={(regularMinutesPerDay) => set({ regularMinutesPerDay })} disabled={!can} />
           </Row>
-          <Row label="Office-only check-in" hint="Office staff can check in only from their office network. An office without networks (Remote) is not restricted.">
+          <Row label="Office-only check-in" hint="Offices without a network (Remote) aren't restricted.">
             <Switch checked={draft.officeOnlyCheckIn} disabled={!can} onCheckedChange={(v) => set({ officeOnlyCheckIn: v })} aria-label="Office-only check-in" />
           </Row>
           <Row label="Starts on" hint="Today or a later day.">
@@ -447,9 +447,6 @@ export function LiveLeaveTypesSection() {
             </Button>
           </div>
         )}
-        <p className="text-[12px] text-muted-foreground">
-          Who approves: the Director, in one step, for everyone below the Director (the Director&apos;s stand-in while the Director is away). The Director&apos;s own leave goes to the CEO. Nobody approves their own leave.
-        </p>
         <p className="text-[12px] text-muted-foreground">Unpaid leave days are passed to payroll at month end. Archived types stay on old requests but cannot be requested.</p>
       </CardContent>
     </Card>

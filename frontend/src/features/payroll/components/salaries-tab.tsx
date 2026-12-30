@@ -84,7 +84,7 @@ export function SalariesTab() {
         <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <div className="grid gap-0.5">
           <p>
-            Payroll pays one <span className="font-medium">fixed monthly salary</span> to each person. People without a salary are left out of payroll until one is set.
+            People without a <span className="font-medium">fixed monthly salary</span> are left out of payroll until one is set.
           </p>
           {rows && notSet > 0 && <p className="text-muted-foreground">{peopleLabel(notSet)} without a salary right now.</p>}
           {!canEdit && <p className="text-muted-foreground">Finance and the Director change fixed salaries, never their own.</p>}
@@ -155,7 +155,7 @@ function SalaryDialog({ row, asFinance, onClose }: { row: PayrollSalaryRowView; 
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4" noValidate>
-          <Field label="Fixed monthly salary (PKR)" htmlFor="sal-amount" required hint="The only required amount. Deductions are added month by month" error={tried ? problems.amount : undefined}>
+          <Field label="Fixed monthly salary (PKR)" htmlFor="sal-amount" required hint="Deductions are added month by month." error={tried ? problems.amount : undefined}>
             <Input
               id="sal-amount"
               autoFocus
@@ -167,7 +167,7 @@ function SalaryDialog({ row, asFinance, onClose }: { row: PayrollSalaryRowView; 
               onChange={(e) => setAmount(e.target.value)}
             />
           </Field>
-          <Field label="Reason" htmlFor="sal-reason" required hint="Saved with the change in the audit log" error={tried ? problems.reason : undefined}>
+          <Field label="Reason" htmlFor="sal-reason" required hint="Saved in the audit log." error={tried ? problems.reason : undefined}>
             <Input
               id="sal-reason"
               maxLength={500}

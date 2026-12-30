@@ -261,12 +261,10 @@ export function DaySheet({ day, onClose }: { day: AttendanceDay | null; onClose:
                       </Field>
                     ))}
                   </div>
-                  {live && (
+                  {live && boundary !== null && (
                     <p className="flex gap-2 rounded-lg bg-muted p-3 text-[12.5px] text-muted-foreground">
                       <Info className="mt-0.5 size-4 shrink-0" />
-                      {boundary !== null
-                        ? `The attendance day changes at noon: times from 12:00 AM to 11:59 AM belong to the morning after ${formatDate(day.date)}, so 1:30 AM is the night of this day.`
-                        : "Type the times as they were on the clock. The server places them on this day with the working hours that applied then, and checks their order."}
+                      {`Times from 12:00 AM to 11:59 AM belong to the morning after ${formatDate(day.date)}.`}
                     </p>
                   )}
                   <Field label="What happened?" htmlFor="cor-reason" required error={form.formState.errors.reason?.message}>
@@ -275,7 +273,7 @@ export function DaySheet({ day, onClose }: { day: AttendanceDay | null; onClose:
                 </form>
               ) : correctable && !live && !approver ? (
                 <p className="flex gap-2 rounded-lg bg-muted p-3 text-[12.5px] text-muted-foreground">
-                  <Info className="mt-0.5 size-4 shrink-0" /> Corrections are approved by the Director (the Director&apos;s own by the person above). As CEO / Founder / Owner there is no one above you, so this record stays as it is.
+                  <Info className="mt-0.5 size-4 shrink-0" /> No one is above the CEO / Founder / Owner to approve a correction, so this stays.
                 </p>
               ) : (
                 !existing &&

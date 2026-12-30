@@ -104,7 +104,7 @@ export function MyTasksView() {
         const later = open.filter((t) => !overdue.includes(t) && !today.includes(t) && !week.includes(t));
         const done = work.filter((t) => !isOpen(t.status)).slice(0, 5);
         if (!work.length && !all.some((t) => t.personal))
-          return <EmptyState icon={<ListTodo />} title="No tasks yet" description="When your manager assigns you work, it shows up here, sorted by deadline." />;
+          return <EmptyState icon={<ListTodo />} title="No tasks yet" />;
         return (
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="grid content-start gap-6">
@@ -142,7 +142,7 @@ function PersonalTodos({ todos }: { todos: Task[] }) {
   return (
     <Card className="h-fit p-4">
       <h3 className="text-[13px] font-semibold">My to-dos</h3>
-      <p className="text-[12px] text-muted-foreground">Personal reminders. Only you see them and they are not scored.</p>
+      <p className="text-[12px] text-muted-foreground">Only you see them; they are not scored.</p>
       <form
         className="mt-3 flex gap-2"
         onSubmit={(e) => {
@@ -254,7 +254,7 @@ export function TaskBoardView({ scope }: { scope: "mine" | "team" | "all" }) {
   const actor = (t: Task) => ({ empId: me, isAssigner: t.assignedBy === me, isReviewer: t.assignedBy === me });
   return (
     <>
-      <p className="mb-3 text-[12.5px] text-muted-foreground">Drag a card to move it. Only moves your role allows are accepted; approvals need a rating, so they open the task.</p>
+      <p className="mb-3 text-[12.5px] text-muted-foreground">Drag a card to move it. Approvals need a rating, so they open the task.</p>
       <KanbanBoard
         columns={BOARD_COLUMNS.map((s) => ({ id: s, title: STATUS_LABEL[s], color: STATUS_COLOR[s] }))}
         items={(q.data ?? []).filter((t) => t.status !== "cancelled")}
@@ -355,7 +355,7 @@ export function WorkloadView() {
   const [who, setWho] = React.useState<string | null>(null);
   const lookup = useLookup();
   return (
-    <QueryState query={q} isEmpty={(d) => !d.length} empty={<EmptyState title="No team members below you" description="Workload shows open task hours for the people you manage." />}>
+    <QueryState query={q} isEmpty={(d) => !d.length} empty={<EmptyState title="No team members below you" />}>
       {(rows) => (
         <>
           <Card className="divide-y divide-border">
@@ -370,10 +370,9 @@ export function WorkloadView() {
               ))}
           </Card>
           <Sheet open={!!who} onOpenChange={(o) => !o && setWho(null)}>
-            <SheetContent size="lg">
+            <SheetContent size="lg" aria-describedby={undefined}>
               <SheetHeader>
                 <SheetTitle>{lookup.employee(who)?.name}&apos;s open tasks</SheetTitle>
-                <SheetDescription>Estimated hours count toward the weekly capacity.</SheetDescription>
               </SheetHeader>
               <SheetBody className="p-0">
                 {(tasks.data ?? [])
