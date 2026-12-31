@@ -48,6 +48,13 @@ const alertsOf = (empId: string, kind?: string) => prisma.securityAlert.findMany
 const sessionOf = (cookie: string) => prisma.session.findUniqueOrThrow({ where: { tokenHash: createHash('sha256').update(cookie.split('=')[1]).digest('hex') } });
 /** HH:MM in Pakistan time. */
 const pkt = (ms: number) => new Date(ms + 5 * 3_600_000).toISOString().slice(11, 16);
+/** Puts a two-hour shift, every day of the week, that starts this many minutes from now, in force for yesterday and on. */
+const shiftStartingIn = (minutes: number) => {
+  const local = new Date(t.clock.now().getTime() + 5 * 3_600_000);
+  const startMinute = (local.getUTCHours() * 60 + local.getUTCMinutes() + minutes + 1440) % 1440;
+  const effectiveFrom = new Date(`${new Date(local.getTime() - 2 * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z`);
+  return prisma.workSchedule.create({ data: { effectiveFrom, startMinute, endMinute: startMinute + 120, graceMinutes: 0, workingWeekdays: [1, 2, 3, 4, 5, 6, 7] } });
+};
 
 beforeAll(async () => {
   t = await createTestApp();
@@ -142,16 +149,35 @@ describe('M4 security alerts from sign-ins', () => {
   it('a sign-in outside the working hours in the settings raises a low alert (the window is read from settings)', async () => {
     const now = t.clock.now().getTime();
     await setRules({ outsideHours: true, outsideFrom: pkt(now - 3_600_000), outsideTo: pkt(now + 3_600_000) });
+    // The working hours are elsewhere in the day, so this sign-in is really outside them.
+    const shift = await shiftStartingIn(6 * 60);
     try {
       await t.signIn(NEWBIE, { ip: KARACHI });
+      await t.signIn(NEWBIE, { ip: KARACHI }); // the same night again: no second alert
       await settle();
     } finally {
       await setRules(QUIET);
+      await prisma.workSchedule.delete({ where: { id: shift.id } });
     }
     const alerts = await alertsOf(NEWBIE, 'outside_hours');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ rule: 'Login outside working hours', severity: 'low' });
     expect(alerts[0].details).toMatch(/^Signed in at \d{1,2}:\d\d (AM|PM) \(Pakistan time\) from Karachi, Chrome 142 on Windows\.$/);
+  });
+
+  it('a sign-in during the working shift raises nothing, even inside the unusual-hours window', async () => {
+    const now = t.clock.now().getTime();
+    await setRules({ outsideHours: true, outsideFrom: pkt(now - 3_600_000), outsideTo: pkt(now + 3_600_000) });
+    const shift = await shiftStartingIn(-30);
+    const before = (await alertsOf(CTO, 'outside_hours')).length;
+    try {
+      await t.signIn(CTO, { ip: KARACHI });
+      await settle();
+    } finally {
+      await setRules(QUIET);
+      await prisma.workSchedule.delete({ where: { id: shift.id } });
+    }
+    expect(await alertsOf(CTO, 'outside_hours')).toHaveLength(before);
   });
 
   it('five wrong passwords lock the account: one alert, mailed to the Director and the CTO; the lock is listed', async () => {

@@ -5,10 +5,10 @@
  * functions only translate between the API and the shapes the screens use. Money stays a decimal string from the server, in PKR
  * unless the person switched the display to USD (then the server converts at one saved rate and says which).
  */
-import type { FinancialStatementView, FinanceSettingsView, FinancialStatementSnapshotListView } from "@aceva/contracts";
+import type { FinancialStatementCopySummaryView, FinancialStatementCopyView, FinancialStatementView, FinanceSettingsView, FinancialStatementSnapshotListView } from "@aceva/contracts";
 import { liveLedgerApi } from "@/features/ledger/live-api";
 import { http } from "@/lib/api/http";
-import { statementFileName, watermarkFromCsv } from "./export-name";
+import { editedCopyFileName, statementFileName, watermarkFromCsv } from "./export-name";
 import { STATEMENT_META, type Statement, type StatementParams, type StatementsApi } from "./types";
 
 /** The path of a statement (`/statements/:type`) or of a report (`/reports/:type`). */
@@ -83,6 +83,14 @@ function watermarkFromPage(html: string): string {
   }
 }
 
+/** The server's file as a blob, with the watermark line read back out of it (never built here). */
+async function readFile(path: string, params: Record<string, string | number | undefined>, ext: "csv" | "html", fileName: string) {
+  const blob = await http.blob(path, { ...params, format: ext });
+  // Blob.text() drops a leading byte-order mark; watermarkFromCsv drops one too if it is still there.
+  const watermark = ext === "csv" ? watermarkFromCsv(await blob.slice(0, 2048).text()) : watermarkFromPage(await blob.text());
+  return { blob, fileName, watermark };
+}
+
 export const liveStatementsApi: StatementsApi = {
   /** GET /statements/:type?from&to&currency&compare&version (the five statements) or GET /reports/:type?...&accountId&by (the six reports) */
   get: async (p) => mapView(await http.get<FinancialStatementView>(basePath(p), query(p))),
@@ -104,11 +112,26 @@ export const liveStatementsApi: StatementsApi = {
    */
   exportFile: async (p, format) => {
     const ext = format === "pdf" ? "html" : "csv";
-    const blob = await http.blob(`${basePath(p)}/export`, { ...query(p), format: ext });
     const fileName = statementFileName({ isStatement: STATEMENT_META[p.type].isStatement, type: p.type, from: p.from, to: p.to, currency: p.currency, ext });
-    // Blob.text() drops a leading byte-order mark; watermarkFromCsv drops one too if it is still there.
-    const watermark = ext === "csv" ? watermarkFromCsv(await blob.slice(0, 2048).text()) : watermarkFromPage(await blob.text());
-    return { blob, fileName, watermark };
+    return readFile(`${basePath(p)}/export`, query(p), ext, fileName);
+  },
+
+  /** GET /statement-copies?type */
+  copies: (type) => http.get<FinancialStatementCopySummaryView[]>("/statement-copies", { type }),
+  /** GET /statement-copies/:id */
+  copy: (id) => http.get<FinancialStatementCopyView>(`/statement-copies/${id}`),
+  /** POST /statement-copies */
+  createCopy: (input) => http.post<FinancialStatementCopyView>("/statement-copies", input),
+  /** PATCH /statement-copies/:id (409 version_conflict) */
+  updateCopy: (id, change) => http.patch<FinancialStatementCopyView>(`/statement-copies/${id}`, change),
+  /** DELETE /statement-copies/:id */
+  deleteCopy: async (id) => {
+    await http.delete(`/statement-copies/${id}`);
+  },
+  /** GET /statement-copies/:id/export (the same safeguards as a statement export) */
+  exportCopy: async (copy, format) => {
+    const ext = format === "pdf" ? "html" : "csv";
+    return readFile(`/statement-copies/${copy.id}/export`, {}, ext, editedCopyFileName({ type: copy.type, from: copy.from, to: copy.to, ext }));
   },
 
   /** GET /statements/snapshots/:month */

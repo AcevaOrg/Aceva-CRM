@@ -195,12 +195,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-card focus:px-3 focus:py-2 focus:shadow-float">
         Skip to content
       </a>
-      <FrameSidebar />
-      <FrameMobileSidebar />
+      {/* The menu and the top bar are for the screen: a printed page holds only the page itself. */}
+      <div className="contents print:hidden">
+        <FrameSidebar />
+        <FrameMobileSidebar />
+      </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <FrameTopbar secondsLeft={timers.secondsLeft} limitMin={timers.limitMin} isIdle={timers.isIdle} />
-        <FrameCompanionPrompt />
-        <main id="main" className="flex-1 px-4 pb-16 sm:px-6 lg:px-8">
+        <div className="contents print:hidden">
+          <FrameTopbar secondsLeft={timers.secondsLeft} limitMin={timers.limitMin} isIdle={timers.isIdle} />
+          <FrameCompanionPrompt />
+        </div>
+        <main id="main" className="flex-1 px-4 pb-16 sm:px-6 lg:px-8 print:p-0">
           <React.Suspense fallback={null}>{children}</React.Suspense>
         </main>
       </div>

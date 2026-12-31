@@ -1,5 +1,5 @@
 "use client";
-import { AcevaMark } from "@/components/layout/logo";
+import { AcevaLetterhead } from "@/components/layout/logo";
 import { isLive } from "@/lib/api/http";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
@@ -61,7 +61,7 @@ export function InvoicePreview({ invoice, customer, className, watermark }: { in
       <div className="grid gap-6 p-6 sm:p-8">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <AcevaMark size={36} />
+            <AcevaLetterhead className="w-28 p-0" />
             <div className="text-[11.5px] leading-relaxed text-[oklch(0.45_0.02_265)]">
               <p className="text-[14px] font-semibold text-[oklch(0.22_0.02_265)]">{company.name}</p>
               {company.lines.map((l) => (

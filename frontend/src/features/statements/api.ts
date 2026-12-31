@@ -14,9 +14,22 @@ import {
   apDue, arAging, balanceSheet, cashFlow, comprehensiveIncome, dayEnd, dayStart, equityStatement, generalLedger, incomeChecks,
   incomeStatement, mergeCompare, profitByProject, taxPayable, trialBalance, ymd, type BuildContext, type Built,
 } from "./logic";
-import { STATEMENT_META, STATEMENT_ORDER, type Statement, type StatementParams, type StatementsApi } from "./types";
+import { STATEMENT_META, STATEMENT_ORDER, type Statement, type StatementCopy, type StatementParams, type StatementsApi } from "./types";
 
 const finals = () => table<{ key: string; by: string; at: string }>("statements.final", () => []);
+const copies = () => table<StatementCopy>("statements.copies", () => []);
+
+/** The demo's rule, the same as the server's: the Director and the finance person change copies, others only read. */
+function editor() {
+  const v = getViewer();
+  if (!v.can("finance.entry_create") && !v.can("finance.close_approve")) throw new ApiError("forbidden", "Only the Director or the finance person can change edited copies.", 403);
+  return v.employee.empId;
+}
+const findCopy = (id: string) => {
+  const copy = copies().find((c) => c.id === id);
+  if (!copy) throw notFound("Copy");
+  return copy;
+};
 const keyOf = (p: StatementParams) => `${p.type}|${p.from}|${p.to}`;
 
 export function rateAt(time: number) {
@@ -143,6 +156,34 @@ export const mockStatementsApi: StatementsApi = {
   exportFile: (p: StatementParams) =>
     mock((): never => {
       throw new ApiError("not_available", `${STATEMENT_META[p.type].title} files are built by the server. Switch the statements module live (m10) to export.`, 400);
+    }),
+
+  copies: (type) => mock(() => copies().filter((c) => c.type === type).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))),
+  copy: (id) => mock(() => structuredClone(findCopy(id))),
+  createCopy: (input) =>
+    mock(() => {
+      const by = editor();
+      const now = new Date().toISOString();
+      const copy: StatementCopy = { ...input, id: crypto.randomUUID(), autoTotals: input.autoTotals ?? true, version: 1, createdByEmpId: by, createdAt: now, updatedByEmpId: by, updatedAt: now };
+      copies().push(copy);
+      return structuredClone(copy);
+    }),
+  updateCopy: (id, change) =>
+    mock(() => {
+      const by = editor();
+      const copy = findCopy(id);
+      if (copy.version !== change.version) throw new ApiError("conflict", "Someone else saved this copy while you were editing it.", 409);
+      Object.assign(copy, { title: change.title, content: change.content, autoTotals: change.autoTotals, version: copy.version + 1, updatedByEmpId: by, updatedAt: new Date().toISOString() });
+      return structuredClone(copy);
+    }),
+  deleteCopy: (id) =>
+    mock(() => {
+      editor();
+      copies().splice(copies().indexOf(findCopy(id)), 1);
+    }),
+  exportCopy: () =>
+    mock((): never => {
+      throw new ApiError("not_available", "Files are built by the server. Switch the statements module live (m10) to export.", 400);
     }),
 
   /** GET /statements/snapshots/:month (the demo has one version per closed month) */

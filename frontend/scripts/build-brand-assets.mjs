@@ -11,12 +11,15 @@
 // Writes (all small, safe to commit):
 //   frontend/public/brand/aceva-mark.png        the monogram tile, used in the app next to the name
 //   frontend/public/brand/aceva-logo.png        the full lockup
+//   frontend/public/brand/aceva-logo-light.png  the lockup on white, trimmed, for the head of documents
+//   backend/src/common/brand-logo.ts            the same picture for the server's invoices and payslips
 //   frontend/src/app/icon.png, apple-icon.png   browser tab and phone home-screen icons (Next.js picks them up by name)
 //   browser-extension/icons/icon{16,32,48,128}  the browser companion's toolbar icons
 // Uses sharp, which is installed together with Next.js.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import sharp from 'sharp';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -93,3 +96,41 @@ write(out.app, 'apple-icon.png', await mark(180, 0.7));
 // The toolbar icons are tiny, so the monogram fills more of them.
 const fillFor = { 16: 0.9, 32: 0.86, 48: 0.82, 128: 0.76 };
 for (const size of [16, 32, 48, 128]) write(out.extension, `icon${size}.png`, await mark(size, fillFor[size]));
+
+// 4. The lockup for paper: dark letters on white (the master's white letters would vanish), cut to the drawing so it
+// sits flush at the side of a page.
+const paper = Buffer.alloc(width * height * 3, 255);
+let l2 = width, r2 = 0, t2 = height, b2 = 0;
+for (let y = 0; y < height; y++) {
+  for (let x = 0; x < width; x++) {
+    const i = at(x, y);
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+    const blue = b - r > 25;
+    const cover = Math.min(1, Math.max(0, blue ? ((b - 14) / 130) * 1.3 : (Math.max(r, g, b) - 18) / 225));
+    if (cover < 0.06) continue;
+    const ink = blue ? [28, 68, 150] : [10, 10, 10];
+    for (let c = 0; c < 3; c++) paper[(y * width + x) * 3 + c] = Math.round(255 - cover * (255 - ink[c]));
+    if (cover > 0.2) { l2 = Math.min(l2, x); r2 = Math.max(r2, x); t2 = Math.min(t2, y); b2 = Math.max(b2, y); }
+  }
+}
+const light = await sharp(paper, { raw: { width, height, channels: 3 } })
+  .extract({ left: l2, top: t2, width: r2 - l2 + 1, height: b2 - t2 + 1 })
+  .resize({ width: 400, kernel: 'lanczos3' })
+  .png({ compressionLevel: 9 })
+  .toBuffer();
+write(out.brand, 'aceva-logo-light.png', light);
+const pixels = await sharp(light).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+write(
+  join(root, 'backend', 'src', 'common'),
+  'brand-logo.ts',
+  Buffer.from(`// Made by frontend/scripts/build-brand-assets.mjs. Do not edit by hand.
+/** The logo on white, for documents: a PNG for web pages and the same pixels (RGB, deflated) for PDF files. */
+export const BRAND_LOGO = {
+  width: ${pixels.info.width},
+  height: ${pixels.info.height},
+  png: '${light.toString('base64')}',
+  rgbDeflated: '${deflateSync(pixels.data, { level: 9 }).toString('base64')}',
+} as const;
+`),
+);
+

@@ -89,7 +89,7 @@ function AlertsForm({ view }: { view: SettingsRecord }) {
         <SettingRow label="Sign-in from a new city" hint="An approximate city from the internet connection, never GPS.">
           <Switch checked={rules.newCity} disabled={!can} onCheckedChange={(v) => set({ newCity: v })} aria-label="New city" />
         </SettingRow>
-        <SettingRow label="Sign-in at unusual hours" hint="Pakistan time.">
+        <SettingRow label="Sign-in at unusual hours" hint="Pakistan time. Signing in during your working hours, or an hour either side, never raises this.">
           <div className="flex flex-wrap items-center gap-2">
             <Switch checked={rules.outsideHours} disabled={!can} onCheckedChange={(v) => set({ outsideHours: v })} aria-label="Unusual hours" />
             <TimeField aria-label="From" value={rules.outsideFrom} disabled={!can || !rules.outsideHours} onChange={(outsideFrom) => set({ outsideFrom })} />

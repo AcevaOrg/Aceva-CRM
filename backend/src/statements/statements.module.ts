@@ -5,6 +5,8 @@ import { FinanceModule } from '../finance/finance.module';
 import { FinanceStatementsController } from './finance-statements.controller';
 import { FinanceStatementsService } from './finance-statements.service';
 import { ReportsController } from './reports.controller';
+import { StatementCopiesController } from './statement-copies.controller';
+import { StatementCopyService } from './statement-copy.service';
 import { StatementDataService } from './statement-data.service';
 import { StatementExportService } from './statement-export.service';
 import { StatementFinalService } from './statement-final.service';
@@ -32,8 +34,8 @@ import { StatementsService } from './statements.service';
  */
 @Module({
   imports: [FinanceModule],
-  controllers: [StatementsController, ReportsController, FinanceStatementsController],
-  providers: [StatementDataService, StatementsService, StatementFinalService, StatementExportService, StatementSnapshotService, StatementSnapshotConsumer, StatementSnapshotBackfill, FinanceStatementsService],
+  controllers: [StatementsController, ReportsController, StatementCopiesController, FinanceStatementsController],
+  providers: [StatementDataService, StatementsService, StatementFinalService, StatementExportService, StatementSnapshotService, StatementSnapshotConsumer, StatementSnapshotBackfill, StatementCopyService, FinanceStatementsService],
   exports: [StatementDataService, StatementsService],
 })
 export class StatementsModule implements OnApplicationBootstrap {

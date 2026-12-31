@@ -1,5 +1,6 @@
 /** A prepared statement as a page: what is read on screen once it is final, and what is printed. */
 import { computeFinanceStatement, FINANCE_STATEMENT_SECTIONS, type FinanceStatementTotals, type FinanceStatementType } from "@aceva/contracts";
+import { AcevaLetterhead } from "@/components/layout/logo";
 import { Money } from "@/components/shared/money";
 import { formatDate } from "@/lib/dates";
 import { toNumber } from "@/lib/format";
@@ -71,11 +72,15 @@ export function FinanceStatementPaper({
   const totals = computeFinanceStatement(type, lines);
   return (
     <article className={cn("mx-auto w-full max-w-3xl rounded-xl border border-border bg-card px-5 py-7 shadow-strata sm:px-10 print:max-w-none print:border-0 print:p-0 print:shadow-none", className)}>
-      <header className="border-b border-border pb-4 text-center">
-        <h2 className="text-[20px] font-semibold">{title}</h2>
-        <p className="mt-1 text-[13px] text-muted-foreground">
-          {periodText(type, from, to)} · PKR{status === "draft" ? " · DRAFT, not final" : ""}
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+        <AcevaLetterhead />
+        <div className="text-right">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">ACEVA Technology (Private) Limited</p>
+          <h2 className="text-[20px] font-semibold">{title}</h2>
+          <p className="mt-1 text-[13px] text-muted-foreground">
+            {periodText(type, from, to)} · PKR{status === "draft" ? " · DRAFT, not final" : ""}
+          </p>
+        </div>
       </header>
       {statementGroups(type).map((g) => {
         const rows = lines.filter((l) => g.sections.some((s) => s.key === l.section));

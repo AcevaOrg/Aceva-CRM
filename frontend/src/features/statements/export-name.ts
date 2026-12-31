@@ -50,6 +50,11 @@ export function statementFileName(opts: { isStatement: boolean; type: string; fr
   return exportFileName(opts.isStatement ? "statements" : "reports", [opts.type, opts.from, opts.to, ...(opts.currency === "USD" ? ["usd"] : [])], opts.ext);
 }
 
+/** The name of an edited copy's file (the server's `StatementExportService.exportCopy`): the same, marked `edited-copy`. */
+export function editedCopyFileName(opts: { type: string; from: string; to: string; ext: "csv" | "html" }): string {
+  return exportFileName("statements", [opts.type, opts.from, opts.to, "edited-copy"], opts.ext);
+}
+
 const BOM = String.fromCharCode(0xfeff);
 
 /**

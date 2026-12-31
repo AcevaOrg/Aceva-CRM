@@ -1,6 +1,6 @@
 # Chrome Web Store: what to paste when publishing
 
-Upload `browser-extension/dist/aceva-companion-1.0.0.zip` (made by `package.ps1`). Copy each text below into the matching
+Upload `browser-extension/dist/aceva-companion-1.1.0.zip` (made by `package.ps1`). Copy each text below into the matching
 field of the developer dashboard. Read the data answers yourself before ticking them: they are declarations made in the
 company's name.
 
@@ -23,6 +23,9 @@ Windows helper, the program and window title.
 > a title are hidden. Web browsers and password managers never have a title recorded. A title can still contain names of
 > people or customers.
 >
+> While a work tool (for example Salesforce, HubSpot or Visual Studio Code) is in front and the computer is being used, it
+> tells the open Aceva page that you are still working, so you are not checked out automatically.
+>
 > It never records page addresses, page titles, page content, anything you type, screenshots, or anything from private
 > windows. When no Aceva tab is signed in, nothing is sent.
 >
@@ -44,6 +47,8 @@ its window title) to the signed-in employee's work activity in the company's Ace
 | `tabs` | Reads the address of the active tab in order to take its site name only. The rest of the address is never kept or sent. |
 | `storage` | Remembers the last report for the browser session, so the same thing is not sent twice. |
 | `nativeMessaging` | Talks to the optional Windows helper, which names the program in front. |
+| `alarms` | Once a minute, checks whether a work tool is in front, to tell the Aceva page the person is still working. |
+| `idle` | Sends "still working" only while the computer is in use: not when it is locked or untouched. Nothing else is read. |
 | `scripting` | When the extension is added, connects it to Aceva tabs that are already open, so they need no reload. |
 | Access to `https://flow.acevatech.com/*` | The only site it runs on. It hands the names to the signed-in Aceva page, which sends them to the company's server. |
 

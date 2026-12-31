@@ -35,7 +35,7 @@ function build(mail: () => Promise<number>) {
   };
   const dispatcher = new OutboxDispatcher(prisma as unknown as PrismaService, new StepClock(), { OUTBOX_DISPATCH_INTERVAL_MS: 0 } as Env);
   const alerts = { mail: vi.fn(mail), evaluate: vi.fn(async () => undefined) };
-  const consumers = new ActivityConsumers(dispatcher, {} as never, {} as never, alerts as never, {} as never);
+  const consumers = new ActivityConsumers(dispatcher, {} as never, {} as never, alerts as never, {} as never, {} as never);
   consumers.onModuleInit();
   return { dispatcher, alerts, updates, rows };
 }
@@ -57,7 +57,7 @@ beforeAll(() => {
 describe('Module 4 outbox consumers', () => {
   it('registers the three consumers for the events they handle', () => {
     const registered: OutboxConsumer[] = [];
-    new ActivityConsumers({ register: (c: OutboxConsumer) => registered.push(c) } as never, {} as never, {} as never, {} as never, {} as never).onModuleInit();
+    new ActivityConsumers({ register: (c: OutboxConsumer) => registered.push(c) } as never, {} as never, {} as never, {} as never, {} as never, {} as never).onModuleInit();
     expect(registered.map((c) => [c.name, c.handles.map((h) => h.type)])).toEqual([
       ['activity.auth', ['auth.login', 'auth.login_failed', 'auth.logout', 'auth.security']],
       ['activity.alert-rules', ['activity.flagged']],

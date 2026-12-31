@@ -4,6 +4,7 @@ import type { BillView, EntryStatus, InvoiceView, LedgerRefView, PaymentView, Re
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
+import { letterheadHtml } from '../common/letterhead';
 import { Clock } from '../common/clock';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
 import { dec, money, round2, sum, ZERO, type Decimal } from '../common/money';
@@ -252,7 +253,7 @@ export class FinanceDocumentsService {
 <style>body{font-family:system-ui,sans-serif;margin:40px;color:#111}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:24px}
 th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left}.n{text-align:right}.muted{color:#666;font-size:12px}.tot td{font-weight:700}</style></head>
 <body>
-<header><h1>${esc(INVOICE_COMPANY.name)}</h1><div class="muted">${esc(INVOICE_COMPANY.note)}</div></header>
+<header>${letterheadHtml(`<h1>${esc(INVOICE_COMPANY.name)}</h1><div class="muted">${esc(INVOICE_COMPANY.note)}</div>`)}</header>
 <h2>Invoice ${esc(inv.number)}</h2>
 <p><strong>Bill to:</strong> ${esc(party.name)}${party.address ? `<br>${esc(party.address)}` : ''}${party.email ? `<br>${esc(party.email)}` : ''}</p>
 <p>Issue date: ${esc(inv.issueDate)} &middot; Due date: ${esc(inv.dueDate)} &middot; Currency: ${esc(inv.currency)} &middot; Status: ${esc(statusLabel)}</p>

@@ -2,6 +2,8 @@
  * A very small PDF writer: A4 pages with text, lines and filled rectangles in the two built-in fonts (Helvetica and
  * Helvetica-Bold). No dependency, no compression, no embedded fonts, so the file is plain and easy to check.
  *
+ * One picture kind is known (RGB pixels, already deflated), for the logo.
+ *
  * Used for payslips and payroll reports. Coordinates are in points (1/72 inch) measured from the TOP-LEFT corner of the
  * page, which is how a layout is usually thought about; the writer flips them for PDF.
  *
@@ -85,8 +87,16 @@ const num = (n: number): string => (Math.round(n * 100) / 100).toString();
 const rgb = (c: PdfColor): string => `${num(c[0])} ${num(c[1])} ${num(c[2])}`;
 const escapeText = (s: string): string => winAnsi(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 
+/** RGB pixels, 8 bits each, row by row, compressed with zlib. */
+export interface PdfImage {
+  width: number;
+  height: number;
+  rgbDeflated: string;
+}
+
 export class PdfPage {
   private readonly ops: string[] = [];
+  readonly images: PdfImage[] = [];
 
   constructor(
     readonly width: number,
@@ -117,6 +127,14 @@ export class PdfPage {
     parts.push(`${num(x)} ${num(this.height - y - h)} ${num(w)} ${num(h)} re`);
     parts.push(options.fill && options.stroke ? 'B' : options.fill ? 'f' : 'S');
     this.ops.push(parts.join(' '));
+    return this;
+  }
+
+  /** A picture with its top-left corner at (x, y), drawn w points wide; the height keeps its shape. */
+  image(x: number, y: number, w: number, picture: PdfImage): this {
+    const h = (w * picture.height) / picture.width;
+    this.images.push(picture);
+    this.ops.push(`q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(this.height - y - h)} cm /Im${this.images.length} Do Q`);
     return this;
   }
 
@@ -155,13 +173,23 @@ export class PdfDocument {
       '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
       `<< /Title (${escapeText(this.title)}) /Producer (Aceva CRM) >>`,
     ];
+    // The pictures come after the pages, each written once however many pages show it.
+    const pictures = [...new Set(this.pages.flatMap((p) => p.images))];
+    const pictureObject = (picture: PdfImage) => 6 + this.pages.length * 2 + pictures.indexOf(picture);
     this.pages.forEach((page, i) => {
+      const xobjects = page.images.length ? ` /XObject << ${page.images.map((p, n) => `/Im${n + 1} ${pictureObject(p)} 0 R`).join(' ')} >>` : '';
       const content = page.content();
       objects.push(
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(this.width)} ${num(this.height)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(this.width)} ${num(this.height)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobjects} >> /Contents ${7 + i * 2} 0 R >>`,
         `<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`,
       );
     });
+    for (const picture of pictures) {
+      const bytes = Buffer.from(picture.rgbDeflated, 'base64');
+      objects.push(
+        `<< /Type /XObject /Subtype /Image /Width ${picture.width} /Height ${picture.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${bytes.length} >>\nstream\n${bytes.toString('latin1')}\nendstream`,
+      );
+    }
     const chunks: Buffer[] = [Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
     const offsets: number[] = [];
     let length = chunks[0]!.length;

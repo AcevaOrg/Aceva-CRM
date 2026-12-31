@@ -29,7 +29,7 @@ describe('the headers of an exported file', () => {
     const headers = fileHeaders('html', 'statements-balance-sheet-2026-07-01-2026-11-30-CONFIDENTIAL.html');
     expect(headers).toEqual({
       'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     });

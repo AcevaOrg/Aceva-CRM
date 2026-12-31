@@ -504,7 +504,7 @@ describe('export: the Director after confirming again', () => {
     const r = await t.as(DIRECTOR).get(`${url}&format=html`);
     expect(r.status).toBe(200);
     expect(r.headers['content-type']).toBe('text/html; charset=utf-8');
-    expect(r.headers['content-security-policy']).toBe("default-src 'none'; style-src 'unsafe-inline'");
+    expect(r.headers['content-security-policy']).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
     expect(r.headers['x-content-type-options']).toBe('nosniff');
     expect(r.headers['cache-control']).toBe('private, no-store');
     expect(r.headers['content-disposition']).toBe(`inline; filename="statements-balance-sheet-${FROM}-${TO}-HIGHLY-CONFIDENTIAL.html"`);

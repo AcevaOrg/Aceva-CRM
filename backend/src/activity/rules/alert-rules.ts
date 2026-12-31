@@ -2,13 +2,13 @@
  * Security alert rules (plan section 8, "Alerts the system raises"). Pure functions: no Nest, no database.
  *   - an account locked after 5 wrong passwords
  *   - a login from a new device or a new city
- *   - a login outside working hours (the hours come from settings)
+ *   - a login outside working hours: inside the window set in Settings AND not during the company's working shift
  *   - a large export of finance or employee data; many salary records opened in a short time
  *   - repeated attempts to open finance screens without permission
  */
 import { z } from 'zod';
 import type { AlertKindName, AlertSeverityName } from '@aceva/contracts';
-import { pkClockLabel } from '../../common/pakistan-time';
+import { addDays, pkClockLabel, pkDate } from '../../common/pakistan-time';
 import { PKT_OFFSET_MS } from './activity-time';
 import { plainIp } from './ip-ranges';
 
@@ -87,6 +87,34 @@ export function isOutsideWorkingHours(at: Date, from: string, to: string): boole
   const t = pakistanClock(at);
   if (from === to) return false;
   return from < to ? t >= from && t < to : t >= from || t < to;
+}
+
+/** A sign-in up to this long before a shift starts, or after it ends, still counts as working hours. */
+export const SHIFT_MARGIN_MIN = 60;
+
+/** One day's shift from the work calendar, in minutes after that day's midnight (an end above 1440 runs past midnight). */
+export interface DayShift {
+  startMinute: number;
+  endMinute: number;
+}
+
+/**
+ * Is this moment during a working shift, or within the margin of one? `minuteOfDay` is the moment in Pakistan time. Each
+ * shift is null on a day that is not a working day. Yesterday's is needed because a shift can run past midnight (7 PM to
+ * 2 AM), and tomorrow's for a shift that starts just after midnight.
+ */
+export function nearWorkingShift(minuteOfDay: number, shifts: { yesterday: DayShift | null; today: DayShift | null; tomorrow: DayShift | null }): boolean {
+  return [shifts.yesterday, shifts.today, shifts.tomorrow].some((shift, index) => {
+    if (!shift) return false;
+    const sinceItsMidnight = minuteOfDay - (index - 1) * 1440;
+    return sinceItsMidnight >= shift.startMinute - SHIFT_MARGIN_MIN && sinceItsMidnight < shift.endMinute + SHIFT_MARGIN_MIN;
+  });
+}
+
+/** The day the current window began, so one night raises one alert: 1 AM in an 8 PM to 7 AM window is the evening before. */
+export function unusualHoursNight(at: Date, from: string, to: string): string {
+  const day = pkDate(at);
+  return from > to && pakistanClock(at) < to ? addDays(day, -1) : day;
 }
 
 export interface SignInPlace {

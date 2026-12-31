@@ -1,4 +1,5 @@
 "use client";
+import { AcevaLetterhead } from "@/components/layout/logo";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/dates";
@@ -8,6 +9,7 @@ import type { ReportTable, Statement, StatementLine } from "../types";
 
 /** The footer words for where the figures come from. */
 function statusText(s: Statement) {
+  if (s.edited) return `Edited copy, not the books · changed${s.edited.byEmpId ? ` by ${s.edited.byEmpId}` : ""} on ${formatDate(s.edited.at)}`;
   if (s.status === "snapshot") return `Closed-month snapshot${s.snapshotVersion ? ` (version ${s.snapshotVersion})` : ""}${s.superseded ? ", superseded by a later close" : ""}`;
   if (s.status === "final") return `Marked final${s.finalAt ? ` on ${formatDate(s.finalAt)}` : ""}`;
   return "Draft";
@@ -22,9 +24,12 @@ export function StatementPaper({ statement, onAccount }: { statement: Statement;
 
   return (
     <article className="relative mx-auto w-full max-w-4xl rounded-xl border border-border bg-card px-5 py-7 shadow-strata sm:px-10 print:border-0 print:shadow-none">
-      <header className="mb-6 border-b border-border pb-5 text-center">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Aceva (Private) Limited</p>
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+        <AcevaLetterhead />
+        <div className="text-right">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">ACEVA Technology (Private) Limited</p>
         <h2 className="mt-1 text-xl font-semibold tracking-tight">{s.title}</h2>
+        {s.edited && <p className="mt-1 text-[13px] font-semibold">Edited copy: {s.edited.title}</p>}
         <p className="mt-1 text-[13px] text-muted-foreground">{period}</p>
         <p className="text-[12px] text-muted-foreground">
           Amounts in {s.currency}
@@ -32,6 +37,7 @@ export function StatementPaper({ statement, onAccount }: { statement: Statement;
         </p>
         {/* On screen the screen shows the notice under the status line; on paper it is part of the page. */}
         {s.notice && <p className="mt-2 hidden text-[12.5px] font-medium text-foreground print:block">{s.notice}</p>}
+        </div>
       </header>
 
       {s.sections.length > 0 && (
@@ -62,7 +68,7 @@ export function StatementPaper({ statement, onAccount }: { statement: Statement;
       {s.table && <TableReport table={s.table} onAccount={onAccount} />}
 
       <footer className="mt-8 border-t border-dashed border-border pt-3 text-[11px] text-muted-foreground">
-        Prepared from posted ledger entries · generated {formatDate(s.generatedAt)} · {statusText(s)}
+        {s.edited ? statusText(s) : <>Prepared from posted ledger entries · generated {formatDate(s.generatedAt)} · {statusText(s)}</>}
         {s.currency === "USD" && s.sections.length > 0 ? " · A total is converted from the exact PKR total, so it can differ from the sum of its lines by a few cents." : ""}
       </footer>
     </article>

@@ -7,6 +7,8 @@ import {
   financeAttemptsAlert,
   flagFor,
   isOutsideWorkingHours,
+  nearWorkingShift,
+  unusualHoursNight,
   isOwnRecord,
   LARGE_EXPORT_WINDOW_MIN,
   largeExportAlert,
@@ -20,6 +22,38 @@ import {
 import { cityForIp, ipv4ToNumber, parseIpRanges, plainIp } from './ip-ranges';
 
 const pk = (time: string, day = '2026-11-10') => new Date(`${day}T${time}:00+05:00`);
+
+describe('the working shift is never "unusual hours"', () => {
+  const night = { startMinute: 19 * 60, endMinute: 26 * 60 }; // 7 PM to 2 AM
+  const at = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+  const workWeek = { yesterday: night, today: night, tomorrow: night };
+
+  it('covers the shift and an hour either side, including the part after midnight', () => {
+    for (const clock of ['18:00', '19:00', '20:31', '22:01', '23:59', '00:00', '01:59', '02:59']) expect(nearWorkingShift(at(clock), workWeek), clock).toBe(true);
+    for (const clock of ['03:00', '06:00', '12:00', '17:59']) expect(nearWorkingShift(at(clock), workWeek), clock).toBe(false);
+  });
+
+  it("goes by the day the shift started: Saturday 1 AM is Friday's shift, Saturday evening is a day off", () => {
+    const saturday = { yesterday: night, today: null, tomorrow: null };
+    expect(nearWorkingShift(at('01:00'), saturday)).toBe(true);
+    expect(nearWorkingShift(at('20:00'), saturday)).toBe(false);
+    // Monday 1 AM: Sunday was not a working day, so nothing is running
+    expect(nearWorkingShift(at('01:00'), { yesterday: null, today: night, tomorrow: night })).toBe(false);
+  });
+
+  it('knows a shift that starts just after midnight, and no working hours at all', () => {
+    const early = { startMinute: 30, endMinute: 8 * 60 };
+    expect(nearWorkingShift(at('23:45'), { yesterday: null, today: null, tomorrow: early })).toBe(true);
+    expect(nearWorkingShift(at('20:00'), { yesterday: null, today: null, tomorrow: null })).toBe(false);
+  });
+
+  it('counts one night once: after midnight still belongs to the evening the window began', () => {
+    const pk = (local: string) => new Date(`${local}:00+05:00`);
+    expect(unusualHoursNight(pk('2026-12-16T22:00'), '20:00', '07:00')).toBe('2026-12-16');
+    expect(unusualHoursNight(pk('2026-12-17T03:30'), '20:00', '07:00')).toBe('2026-12-16');
+    expect(unusualHoursNight(pk('2026-12-17T13:30'), '13:00', '14:00')).toBe('2026-12-17');
+  });
+});
 
 describe('login outside working hours', () => {
   it('reads the time in Pakistan', () => {

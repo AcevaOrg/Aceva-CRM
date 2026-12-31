@@ -5225,3 +5225,27 @@ model FinanceStatementLine {
   @@index([journalLineId], map: "finance_statement_lines_journal_line_idx")
   @@map("finance_statement_lines")
 }
+
+/// Module 10: an edited copy of a statement. A document a person changes by hand and can delete; the books are never touched.
+model StatementCopy {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  statementType String    @map("statement_type")
+  title         String
+  fromDate      DateTime  @map("from_date") @db.Date
+  toDate        DateTime  @map("to_date") @db.Date
+  compareFrom   DateTime? @map("compare_from") @db.Date
+  compareTo     DateTime? @map("compare_to") @db.Date
+  content       Json
+  autoTotals    Boolean   @default(true) @map("auto_totals")
+  version       Int       @default(1)
+  createdBy     String    @map("created_by") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy     String    @map("updated_by") @db.Uuid
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// A deleted copy is hidden, not erased.
+  deletedBy     String?   @map("deleted_by") @db.Uuid
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  @@index([statementType, updatedAt])
+  @@map("statement_copies")
+}

@@ -338,6 +338,9 @@ const TABLE: ReadonlyArray<readonly [string, AuditCategory, string]> = [
   ['statements.snapshot_created', 'create', 'Saved the statements of the closed month {id}'],
   ['statements.snapshot_backfilled', 'create', 'Saved the statements of the closed month {id} (repair)'],
   ['statements.exported', 'export', 'Exported a financial statement ({id})'],
+  ['statements.copy_created', 'create', 'Saved an edited copy of a financial statement ({id})'],
+  ['statements.copy_updated', 'edit', 'Changed an edited copy of a financial statement ({id})'],
+  ['statements.copy_deleted', 'delete', 'Deleted an edited copy of a financial statement ({id})'],
   // Settings (Module 7 and Module 12)
   ['settings.work_schedule.created', 'create', 'Saved a new working-hours rule'],
   ['settings.holiday.created', 'create', 'Added a holiday'],

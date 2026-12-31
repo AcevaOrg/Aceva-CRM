@@ -160,6 +160,6 @@ describe('ExportRecorder.fileHeaders', () => {
   it('gives the headers of the format', () => {
     const { recorder } = build();
     expect(recorder.fileHeaders('csv', 'ledger-2026-09-01-2026-09-30.csv')['Content-Type']).toBe('text/csv; charset=utf-8');
-    expect(recorder.fileHeaders('html', 'x.html')['Content-Security-Policy']).toBe("default-src 'none'; style-src 'unsafe-inline'");
+    expect(recorder.fileHeaders('html', 'x.html')['Content-Security-Policy']).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:");
   });
 });

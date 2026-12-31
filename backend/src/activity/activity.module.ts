@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { AttendanceModule } from '../attendance/attendance.module';
 import { ActionRecorderInterceptor } from './action-recorder.interceptor';
 import { ActivityAlertsService } from './activity-alerts.service';
 import { ActivityClockGate } from './activity-clock-gate.service';
@@ -20,6 +21,8 @@ import { BlockedAttemptFilter } from './blocked-attempt.filter';
  * and inject ActivityRecorder or ActivitySummaryHooks.
  */
 @Module({
+  // For the working hours and holidays, which the alert rules read (WorkCalendarService).
+  imports: [AttendanceModule],
   controllers: [ActivityController, ActivityControlsController],
   providers: [
     ActivityClockGate,
