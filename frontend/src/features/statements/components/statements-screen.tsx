@@ -3,7 +3,8 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { BadgeCheck, CircleAlert, FileDown, FileText, History, Lock, Printer, Table2, TriangleAlert } from "lucide-react";
+import { BadgeCheck, CircleAlert, FileDown, FileText, History, Lock, Pencil, Printer, Table2, TriangleAlert } from "lucide-react";
+import type { FinancialStatementType } from "@aceva/contracts";
 import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,9 +26,11 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { datePresets, lastFinanceYear, todayInPakistan } from "@/lib/finance-year";
 import { cn } from "@/lib/utils";
 import { statementsApi } from "../api";
-import { useFinanceYearStart, useMarkFinal, useSnapshotVersions, useStatement, useStatementAccounts } from "../hooks";
+import { cleanSections } from "../copy-logic";
+import { useDeleteStatementCopy, useFinanceYearStart, useMarkFinal, useSaveStatementCopy, useSnapshotVersions, useStatement, useStatementAccounts, useStatementCopy } from "../hooks";
 import { REPORT_ORDER, STATEMENT_META, STATEMENT_ORDER, type Statement, type StatementParams, type StatementType } from "../types";
 import { SelfCheck } from "./self-check";
+import { CopiesButton, CopyEditor, DeleteCopyButton, type CopyDraft, type CopyValues } from "./statement-copy";
 import { StatementPaper } from "./statement-paper";
 
 /** The one-click periods. They follow the finance year (`financeYearStartMonth`; the demo keeps July) and Pakistan's calendar day. */
@@ -68,6 +71,16 @@ function StatementsLoader() {
   return <Statements startMonth={fy.data ?? 7} />;
 }
 
+/** A copy being typed: a new one (no id) or a saved one, with the period and columns it was taken from. */
+interface Editing {
+  id?: string;
+  version?: number;
+  from: string;
+  to: string;
+  compare?: { from: string; to: string };
+  initial: CopyDraft;
+}
+
 function Statements({ startMonth }: { startMonth: number }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -80,6 +93,10 @@ function Statements({ startMonth }: { startMonth: number }) {
   const live = isLive("m10");
   const P = React.useMemo(() => presets(todayInPakistan(), startMonth), [startMonth]);
   const [finalError, setFinalError] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState<Editing | null>(null);
+  const [copyError, setCopyError] = React.useState<string | null>(null);
+  const saveCopy = useSaveStatementCopy();
+  const deleteCopy = useDeleteStatementCopy();
 
   // The general ledger opens on the first cash account of the picker (the demo chart's bank account, a real UUID in live mode).
   const defaultAccountId = React.useMemo(() => {
@@ -103,7 +120,12 @@ function Statements({ startMonth }: { startMonth: number }) {
   const set = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params.toString());
     // A saved version belongs to one statement and one month: any other choice goes back to the current figures.
-    if ("type" in patch || "from" in patch || "to" in patch) next.delete("version");
+    if ("type" in patch || "from" in patch || "to" in patch) {
+      next.delete("version");
+      next.delete("copy");
+    }
+    setEditing(null);
+    setCopyError(null);
     Object.entries(patch).forEach(([k, v]) => (v === null ? next.delete(k) : next.set(k, v)));
     setFinalError(null);
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
@@ -120,32 +142,105 @@ function Statements({ startMonth }: { startMonth: number }) {
   const canExport = !!viewer?.can("statements.export");
   const month = meta.isStatement && live ? wholeMonthOf(p.from, p.to) : null;
 
-  const exportNow = () => {
+  // An edited copy (`?copy=<id>`): the same paper, showing what a person typed instead of the books.
+  const copyId = meta.isStatement ? params.get("copy") : null;
+  const copyQ = useStatementCopy(copyId);
+  const copy = copyId && copyQ.data?.type === p.type ? copyQ.data : undefined;
+  const copyStatement: Statement | undefined = copy && {
+    type: copy.type,
+    title: meta.title,
+    description: meta.description,
+    from: copy.from,
+    to: copy.to,
+    currency: "PKR",
+    rate: "1.000000",
+    rateDate: null,
+    compare: copy.compare,
+    sections: copy.content.sections,
+    checks: [],
+    warnings: [],
+    status: "draft",
+    generatedAt: copy.updatedAt,
+    edited: { title: copy.title, byEmpId: copy.updatedByEmpId, at: copy.updatedAt },
+  };
+  // The same people as on the server: the finance person and the Director change copies; others read them.
+  const canEditCopies = !!viewer && (viewer.can("finance.entry_create") || viewer.can("finance.close_approve"));
+  const periodText = (from: string, to: string) => (asAt ? `As at ${formatDate(`${to}T12:00:00`)}` : `${formatDate(`${from}T12:00:00`)} to ${formatDate(`${to}T12:00:00`)}`);
+
+  const startCopy = () => {
     if (!s) return;
+    setCopyError(null);
+    setEditing({
+      from: s.from,
+      to: s.to,
+      compare: s.compare,
+      initial: { title: `${meta.title}, ${periodText(s.from, s.to)}`.slice(0, 160), sections: cleanSections(s.sections), autoTotals: true },
+    });
+  };
+  const editCopy = () => {
+    if (!copy) return;
+    setCopyError(null);
+    setEditing({ id: copy.id, version: copy.version, from: copy.from, to: copy.to, compare: copy.compare, initial: { title: copy.title, sections: copy.content.sections, autoTotals: copy.autoTotals } });
+  };
+  const storeCopy = async (values: CopyValues) => {
+    if (!editing) return;
+    setCopyError(null);
+    try {
+      const saved = await saveCopy.mutateAsync(
+        editing.id
+          ? { id: editing.id, change: { ...values, version: editing.version! } }
+          : { create: { type: p.type as FinancialStatementType, from: editing.from, to: editing.to, ...(editing.compare ? { compare: editing.compare } : {}), ...values } },
+      );
+      set({ copy: saved.id });
+      toast.success("Copy saved", { description: "Your books are unchanged." });
+    } catch (err) {
+      setCopyError(err instanceof Error ? err.message : "Couldn't save the copy.");
+    }
+  };
+  const removeCopy = async () => {
+    if (!copy) return;
+    try {
+      await deleteCopy.mutateAsync(copy.id);
+      set({ copy: null });
+      toast.success("Copy deleted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't delete the copy.");
+    }
+  };
+
+  // What is on the paper: the edited copy when one is open, otherwise the statement built from the books.
+  const onPaper = copyId ? copyStatement : s;
+  const serverFile = (format: string) => {
+    const kind = format === "pdf" ? "pdf" : "csv";
+    return copy ? statementsApi.exportCopy(copy, kind) : statementsApi.exportFile(p, kind);
+  };
+
+  const exportNow = () => {
+    if (!onPaper) return;
     exportData({
-      title: s.title,
+      title: copy ? copy.title : onPaper.title,
       seal: "highly",
       formats: ["csv", "pdf"],
       stepUp: true,
-      rowCount: rowCountOf(s),
+      rowCount: rowCountOf(onPaper),
       note: live ? "PDF opens a printable page to save from Print. In PKR unless USD is on." : undefined,
       // Live: the server builds the file (confirm again, level check, watermark, audit). The demo only pretends, as before.
-      fetchFile: live ? (format) => statementsApi.exportFile(p, format === "pdf" ? "pdf" : "csv") : undefined,
+      fetchFile: live ? serverFile : undefined,
     });
   };
 
   // Print never prints what is on the screen: it takes the same server route as Export (confirm again, level check, watermark,
   // audit row, row count) and offers only the printable page. The browser's own Ctrl+P is hidden by the print:hidden styles.
   const printNow = () => {
-    if (!s) return;
+    if (!onPaper) return;
     exportData({
-      title: s.title,
+      title: copy ? copy.title : onPaper.title,
       seal: "highly",
       formats: ["pdf"],
       stepUp: true,
-      rowCount: rowCountOf(s),
+      rowCount: rowCountOf(onPaper),
       note: live ? "Opens a printable page to save from Print. In PKR unless USD is on." : undefined,
-      fetchFile: live ? (format) => statementsApi.exportFile(p, format === "pdf" ? "pdf" : "csv") : undefined,
+      fetchFile: live ? serverFile : undefined,
     });
   };
 
@@ -154,6 +249,8 @@ function Statements({ startMonth }: { startMonth: number }) {
       <button
         type="button"
         onClick={() => set({ type: t, account: t === "general-ledger" ? (p.accountId ?? defaultAccountId ?? null) : null, by: null })}
+        disabled={!!editing}
+        title={editing ? "Save or cancel your copy first" : undefined}
         aria-current={p.type === t ? "page" : undefined}
         className={cn(
           "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition hover:bg-muted",
@@ -172,18 +269,28 @@ function Statements({ startMonth }: { startMonth: number }) {
         title="Financial statements"
         seal="highly"
         actions={
+          editing ? null : (
           <>
             {canExport && (
               <>
-                <Button variant="outline" disabled={!s} onClick={printNow}>
+                <Button variant="outline" disabled={!onPaper} onClick={printNow}>
                   <Printer /> Print
                 </Button>
-                <Button variant="outline" disabled={!s} onClick={exportNow}>
+                <Button variant="outline" disabled={!onPaper} onClick={exportNow}>
                   <FileDown /> Export
                 </Button>
               </>
             )}
-            {meta.isStatement && canFinal && (
+            {meta.isStatement && canEditCopies && !copyId && (
+              <Tip content={p.currency === "USD" ? "Switch off USD first: copies are in PKR" : undefined}>
+                <span>
+                  <Button variant="outline" disabled={!s || q.isFetching || s.currency !== "PKR"} onClick={startCopy}>
+                    <Pencil /> Edit a copy
+                  </Button>
+                </span>
+              </Tip>
+            )}
+            {meta.isStatement && canFinal && !copyId && (
               <Tip content={!checksOk ? "A built-in check failed" : s?.status !== "draft" ? "Already final or saved as a closed-month snapshot" : undefined}>
                 <span>
                   <Button
@@ -208,6 +315,7 @@ function Statements({ startMonth }: { startMonth: number }) {
               </Tip>
             )}
           </>
+          )
         }
       />
 
@@ -232,7 +340,7 @@ function Statements({ startMonth }: { startMonth: number }) {
         </nav>
 
         <div className="grid min-w-0 content-start gap-4">
-          <Card className="flex flex-wrap items-end gap-3 p-4 print:hidden">
+          <Card className={cn("flex flex-wrap items-end gap-3 p-4 print:hidden", (editing || copyId) && "hidden")}>
             <Field label="Period" className="w-52">
               <NativeSelect
                 value={preset}
@@ -287,7 +395,59 @@ function Statements({ startMonth }: { startMonth: number }) {
             )}
           </Card>
 
-          {isGL && !p.accountId && !accounts.isPending ? (
+          {editing ? (
+            <CopyEditor
+              key={editing.id ?? "new"}
+              type={p.type}
+              heading={meta.title}
+              period={periodText(editing.from, editing.to)}
+              compare={!!editing.compare}
+              initial={editing.initial}
+              saving={saveCopy.isPending}
+              error={copyError}
+              onSave={storeCopy}
+              onCancel={() => setEditing(null)}
+            />
+          ) : copyId ? (
+            copyQ.isPending ? (
+              <ListSkeleton rows={10} />
+            ) : copyQ.isError ? (
+              <div className="grid justify-items-start gap-3">
+                <ErrorState error={copyQ.error} onRetry={() => copyQ.refetch()} />
+                <Button variant="outline" onClick={() => set({ copy: null })}>
+                  Back to the statement
+                </Button>
+              </div>
+            ) : (
+              copyStatement && (
+                <>
+                  <div className="grid gap-2 rounded-xl border border-info/30 bg-info/12 px-4 py-3 text-[12.5px] print:hidden">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <Badge tone="info">
+                        <Pencil /> Edited copy
+                      </Badge>
+                      Changed by hand. It is not your books, and they are unchanged.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => set({ copy: null })}>
+                        Back to the statement
+                      </Button>
+                      <CopiesButton type={p.type as FinancialStatementType} currentId={copyId} onOpen={(id) => set({ copy: id })} />
+                      {canEditCopies && (
+                        <>
+                          <Button variant="outline" size="sm" disabled={copyQ.isFetching} onClick={editCopy}>
+                            <Pencil /> Edit
+                          </Button>
+                          <DeleteCopyButton title={copy!.title} deleting={deleteCopy.isPending} onDelete={removeCopy} />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <StatementPaper statement={copyStatement} onAccount={(id) => set({ type: "general-ledger", account: id, by: null })} />
+                </>
+              )
+            )
+          ) : isGL && !p.accountId && !accounts.isPending ? (
             <Card className="p-6 text-center text-[13px] text-muted-foreground">Choose an account to see its ledger.</Card>
           ) : q.isPending ? (
             <ListSkeleton rows={10} />
@@ -330,6 +490,7 @@ function Statements({ startMonth }: { startMonth: number }) {
                     </span>
                   )}
                   {month && <SnapshotHistory month={month} current={s.snapshotVersion} onOpen={(version) => set({ version: version === null ? null : String(version) })} />}
+                  {meta.isStatement && <CopiesButton type={p.type as FinancialStatementType} currentId={null} onOpen={(id) => set({ copy: id })} />}
                 </div>
                 {s.notice && (
                   <p role="status" className="rounded-lg border border-info/30 bg-info/12 px-3 py-2 text-[12.5px] print:hidden">

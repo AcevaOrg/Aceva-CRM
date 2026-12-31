@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Currency, FinancialReportType, FinancialStatementExportFormat, FinancialStatementType, FinancialStatementView } from '@aceva/contracts';
 import type { Actor } from '../access/access.types';
 import type { RequestInfo } from '../access/decorators';
+import { exportFileName } from '../common/export/watermark';
 import { ExportRecorder } from '../exports/export-recorder.service';
 import { badRequest } from '../finance/finance-errors';
 import { PrismaService } from '../prisma/prisma.service';
@@ -17,6 +18,7 @@ import {
   type StatementExportKind,
 } from './rules/statement-export-rules';
 import { rangeProblem } from './rules/statement-range';
+import { StatementCopyService } from './statement-copy.service';
 import { StatementsService, type ReportRequest, type StatementRequest } from './statements.service';
 
 /** A statement export request: the read's query plus the file format (CSV by default). */
@@ -62,6 +64,7 @@ export class StatementExportService {
     private readonly prisma: PrismaService,
     private readonly statements: StatementsService,
     private readonly recorder: ExportRecorder,
+    private readonly copies: StatementCopyService,
   ) {}
 
   /** `GET /statements/:type/export`. */
@@ -72,6 +75,42 @@ export class StatementExportService {
   /** `GET /reports/:type/export`. */
   exportReport(actor: Actor, type: FinancialReportType, request: ReportExportRequest, sessionId: string | null, client: RequestInfo): Promise<StatementExportFile> {
     return this.deliver(actor, 'report', type, request, () => this.statements.buildReport(this.prisma, type, request), sessionId, client);
+  }
+
+  /**
+   * `GET /statement-copies/:id/export`: the same safeguards as a statement export. The file says in its first lines that it is an
+   * edited copy and not the books, and its name says so too.
+   */
+  async exportCopy(actor: Actor, id: string, format: FinancialStatementExportFormat, sessionId: string | null, client: RequestInfo): Promise<StatementExportFile> {
+    const copy = await this.copies.get(id);
+    const target = { type: 'statement' as const, id: `${exportTargetId(copy.type, copy.from, copy.to)}:edited-copy` };
+    const { watermark } = await this.recorder.begin(
+      actor,
+      sessionId,
+      { action: STATEMENT_EXPORT_STEP_UP_ACTION, permissionChecked: true, target, cls: STATEMENT_EXPORT_CLASS, stepUp: true },
+      client,
+    );
+    const view = {
+      type: copy.type,
+      from: copy.from,
+      to: copy.to,
+      currency: 'PKR' as const,
+      rate: '1.000000',
+      rateDate: null,
+      ...(copy.compare ? { compare: copy.compare } : {}),
+      sections: copy.content.sections,
+      checks: [],
+      warnings: [],
+      status: 'draft' as const,
+      notice: 'Edited copy: changed by hand, so it can differ from the books.',
+      edited: { title: copy.title, byEmpId: copy.updatedByEmpId, at: copy.updatedAt },
+    };
+    const body = statementExportBody(format, view, watermark);
+    const fileName = exportFileName('statements', [copy.type, copy.from, copy.to, 'edited-copy'], STATEMENT_EXPORT_CLASS, format);
+    const headers = this.recorder.fileHeaders(format, fileName);
+    if (format === 'html') headers['Content-Disposition'] = `inline; filename="${fileName}"`;
+    await this.recorder.record(actor, { action: STATEMENT_EXPORT_ACTION, target, format, rows: exportRowCount(view), extra: statementExportFacts(view) }, client);
+    return { body, headers, fileName };
   }
 
   private async deliver(

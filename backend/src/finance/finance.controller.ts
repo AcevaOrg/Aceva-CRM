@@ -275,7 +275,7 @@ export class InvoicesController {
   @Get(':id/document')
   @RequirePermission(VIEW)
   @Header('Content-Type', 'text/html; charset=utf-8')
-  @Header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
+  @Header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
   @Header('Cache-Control', 'private, no-store')
   @Header('X-Content-Type-Options', 'nosniff')
   @ApiOperation({ summary: 'Printable invoice (HTML; no PDF library is approved yet)' })

@@ -61,8 +61,8 @@ const EXTRA_MAX_TEXT = 200;
 const CLASSES: readonly ExportClass[] = ['confidential', 'highly_confidential'];
 const FORMATS: readonly ExportFormat[] = ['csv', 'html'];
 
-/** The security headers of a printable page: no script, no network, only inline styles. */
-export const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'";
+/** The security headers of a printable page: no script, no network, only inline styles and pictures carried in the page. */
+export const HTML_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
 function assertTarget(target: ExportTarget): void {
   if (!target || typeof target.type !== 'string' || !TARGET_TYPE.test(target.type)) throw new Error('An export needs a target type like "ledger" (lower case letters, digits, hyphen)');

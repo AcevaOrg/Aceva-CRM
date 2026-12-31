@@ -192,7 +192,8 @@ describe('an export in PKR (the default) has no USD wording', () => {
     const html = statementToHtml(cleanView, WM);
     expect(html).toContain('all amounts in PKR');
     expect(html).toContain('Amount (PKR)');
-    expect(html).not.toMatch(/usd|dollar|converted|rate\b/i);
+    // The logo's own bytes are left out of the search: they are a picture, not words.
+    expect(html.replace(/data:image\/png;base64,[A-Za-z0-9+/=]+/, '')).not.toMatch(/usd|dollar|converted|rate\b/i);
     expect(html).not.toContain('$');
   });
 
@@ -373,9 +374,9 @@ describe('the status rows of a CSV', () => {
 
 /* ------------------------------------------------------------------------------------------------------------------ HTML */
 
-const TAGS_ALLOWED = new Set(['html', 'head', 'meta', 'title', 'style', 'body', 'header', 'main', 'h1', 'h2', 'p', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'section', 'span', 'ul', 'li', 'footer']);
+const TAGS_ALLOWED = new Set(['html', 'head', 'meta', 'title', 'style', 'body', 'header', 'main', 'h1', 'h2', 'p', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'section', 'span', 'ul', 'li', 'footer', 'div', 'img', 'strong']);
 const tagsIn = (html: string) => [...html.matchAll(/<\/?([a-zA-Z][a-zA-Z0-9]*)/g)].map((m) => m[1].toLowerCase());
-const ATTRIBUTES_ALLOWED = new Set(['lang', 'charset', 'name', 'content', 'http-equiv', 'class']);
+const ATTRIBUTES_ALLOWED = new Set(['lang', 'charset', 'name', 'content', 'http-equiv', 'class', 'style', 'src', 'alt', 'width']);
 /** The attribute names of every real tag (quoted values are blanked first, so a "=" inside a value is not an attribute). */
 const attributesIn = (html: string) =>
   [...html.matchAll(/<[a-zA-Z][^>]*>/g)].flatMap((m) => [...m[0].replace(/"[^"]*"/g, '""').matchAll(/\s([a-zA-Z-]+)=/g)].map((a) => a[1].toLowerCase()));
@@ -413,9 +414,11 @@ describe('printable HTML', () => {
     expect(html).not.toMatch(/<script/i);
     expect(html).not.toMatch(/javascript:/i);
     expect(html).not.toMatch(/<[^>]*\son[a-z]+\s*=/i);
-    expect(html).not.toMatch(/\b(src|href|action)\s*=/i);
+    // The one picture is the logo, carried inside the page: nothing is fetched.
+    expect(html).not.toMatch(/\b(href|action)\s*=/i);
+    expect(html.match(/\bsrc\s*=\s*"[^"]{0,22}/gi)).toEqual(['src="data:image/png;base64,']);
     expect(html).not.toMatch(/url\(|@import|https?:/i);
-    expect(html).toContain('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">');
+    expect(html).toContain('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">');
   });
 
   it('uses only tags from a fixed list', () => {
@@ -610,6 +613,8 @@ describe('hostile text in the printable HTML', () => {
     for (const tag of tagsIn(html)) expect(TAGS_ALLOWED.has(tag), tag).toBe(true);
     expect(html).not.toMatch(/<[^>]*\son[a-z]+\s*=/i);
     for (const attribute of attributesIn(html)) expect(ATTRIBUTES_ALLOWED.has(attribute), attribute).toBe(true);
+    expect(attributesIn(html).filter((a) => a === 'src')).toHaveLength(1);
+    expect(occurrences(html, '<img ')).toBe(1);
   });
 
   it('escapes the cells and column labels of a report table', () => {

@@ -3,6 +3,7 @@
  * Owner: Developer A (cycle 4), reviewed by Developer B and the CTO. Spec §9.10.
  * This file is the API contract for the module.
  */
+import type { FinancialStatementCopyCreateRequest, FinancialStatementCopySummaryView, FinancialStatementCopyUpdateRequest, FinancialStatementCopyView, FinancialStatementType } from "@aceva/contracts";
 import type { ExportedFile } from "@/components/shared/dialogs";
 import type { Account } from "@/features/ledger/types";
 import type { Currency } from "@/types";
@@ -108,7 +109,15 @@ export interface Statement {
   generatedAt: string;
   /** For the general ledger: which account is shown. */
   accountId?: string;
+  /** Set when this is an edited copy shown on the statement paper: it is not the books. */
+  edited?: { title: string; byEmpId: string | null; at: string };
 }
+
+/** An edited copy of one of the five statements (changed by hand, kept, deleted). The books are never touched. */
+export type StatementCopy = FinancialStatementCopyView;
+export type StatementCopySummary = FinancialStatementCopySummaryView;
+export type NewStatementCopy = FinancialStatementCopyCreateRequest;
+export type StatementCopyChange = FinancialStatementCopyUpdateRequest;
 
 export interface StatementParams {
   type: StatementType;
@@ -163,6 +172,14 @@ export interface StatementsApi {
   accounts: () => Promise<Account[]>;
   /** The file the server built, with the watermark line the SERVER wrote into it. Live only; the mock refuses. */
   exportFile: (p: StatementParams, format: StatementFileFormat) => Promise<ExportedFile>;
+  /** The edited copies of one statement, newest first. */
+  copies: (type: FinancialStatementType) => Promise<StatementCopySummary[]>;
+  copy: (id: string) => Promise<StatementCopy>;
+  createCopy: (input: NewStatementCopy) => Promise<StatementCopy>;
+  updateCopy: (id: string, change: StatementCopyChange) => Promise<StatementCopy>;
+  deleteCopy: (id: string) => Promise<void>;
+  /** Live only, like `exportFile`. */
+  exportCopy: (copy: StatementCopy, format: StatementFileFormat) => Promise<ExportedFile>;
   /** The saved versions of a closed month. */
   snapshots: (month: string) => Promise<StatementSnapshotList>;
   /** The first month of the finance year (1 to 12; the mock keeps July). Drives the date presets. */

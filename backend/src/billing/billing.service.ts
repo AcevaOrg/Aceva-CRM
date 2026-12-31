@@ -21,6 +21,7 @@ import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
 import { StepUpService } from '../auth/step-up.service';
+import { COMPANY_NAME, letterheadHtml } from '../common/letterhead';
 import { Clock } from '../common/clock';
 import { isUniqueViolation, withDbRules } from '../common/db-rules';
 import { dec, money, round2, sum, ZERO, type Decimal } from '../common/money';
@@ -592,7 +593,8 @@ export class BillingService {
     const { invoice: inv, customer } = await this.invoiceDetail(id);
     const s = await this.settingsValue();
     await this.audit.record({ actorId: actor.id, action: 'billing.invoice.document_viewed', targetType: 'invoice', targetId: inv.number, ...client });
-    return renderInvoiceHtml(inv, customer, s);
+    // The logo goes on the page only: mail programs block a picture carried inside the message.
+    return renderInvoiceHtml(inv, customer, s, true);
   }
 
   /** CSV of invoices (like Module 9's export: finance.export, "confirm again", watermarked and logged). */
@@ -1035,19 +1037,20 @@ export class BillingService {
  * also the body of the email to the client, so the private note of the invoice (internalNotes) is left out of the type:
  * it cannot be printed here.
  */
-export function renderInvoiceHtml(inv: Omit<BillingInvoiceView, 'internalNotes'>, customer: BillingCustomerView, s: BillingSettings): string {
+export function renderInvoiceHtml(inv: Omit<BillingInvoiceView, 'internalNotes'>, customer: BillingCustomerView, s: BillingSettings, official = false): string {
   const esc = (v: string | null | undefined) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
   const c = s.company;
   const companyLines = [c.address, c.email, c.phone, c.taxNumbers].filter((x): x is string => !!x).map(esc).join('<br>');
   const statusLabel: Record<BillingInvoiceStatus, string> = { draft: 'Draft', issued: 'Issued', part_paid: 'Part paid', paid: 'Paid', overdue: 'Overdue', cancelled: 'Cancelled' };
   const rows = inv.lines.map((l) => `<tr><td>${esc(l.description)}</td><td class="n">${esc(l.quantity)}</td><td class="n">${esc(l.unitPrice)}</td><td class="n">${esc(l.amount)}</td></tr>`).join('');
   const period = inv.periodStart ? ` &middot; Period: ${esc(inv.periodStart)} to ${esc(inv.periodEnd)}` : '';
+  const head = `<h1>${esc(c.legalName ?? COMPANY_NAME)}</h1>${companyLines ? `<div class="muted">${companyLines}</div>` : `<div class="muted">Company details are not set in the billing settings yet.</div>`}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Invoice ${esc(inv.number)}</title>
 <style>body{font-family:system-ui,sans-serif;margin:40px;color:#111}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:24px}
 th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left}.n{text-align:right}.muted{color:#666;font-size:12px}.tot td{font-weight:700}</style></head>
 <body>
-<header><h1>${esc(c.legalName ?? 'Aceva')}</h1>${companyLines ? `<div class="muted">${companyLines}</div>` : `<div class="muted">Company details are not set in the billing settings yet.</div>`}</header>
+<header>${official ? letterheadHtml(head) : head}</header>
 <h2>Invoice ${esc(inv.number)}</h2>
 <p><strong>Bill to:</strong> ${esc(customer.name)}${customer.contactName ? `<br>${esc(customer.contactName)}` : ''}${customer.address ? `<br>${esc(customer.address)}` : ''}${customer.email ? `<br>${esc(customer.email)}` : ''}${customer.taxId ? `<br>Tax ID: ${esc(customer.taxId)}` : ''}</p>
 <p>Issue date: ${esc(inv.issueDate)} &middot; Due date: ${esc(inv.dueDate)} &middot; Currency: ${esc(inv.currency)} &middot; Status: ${esc(statusLabel[inv.status])}${period}</p>

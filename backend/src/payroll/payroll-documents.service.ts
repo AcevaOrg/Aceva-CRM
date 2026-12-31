@@ -3,14 +3,16 @@ import type { PayrollLineView, PayrollMonthDetailView, PayrollReportFormat } fro
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
 import type { RequestInfo } from '../access/decorators';
+import { BRAND_LOGO } from '../common/brand-logo';
 import { Clock } from '../common/clock';
+import { COMPANY_NAME } from '../common/letterhead';
 import { A4_HEIGHT, A4_WIDTH, fitText, PdfDocument, type PdfColor, type PdfPage } from '../common/pdf-lite';
 import { pkDate } from '../common/pakistan-time';
 import { toCsv } from '../common/text-safety';
 import { notFound } from './payroll-common';
 import { PayrollMonthsService } from './payroll-months.service';
 
-export const COMPANY_NAME = 'ACEVA Technology (Private) Limited';
+export { COMPANY_NAME };
 
 const BLUE: PdfColor = [0.114, 0.306, 0.847];
 const BLUE_SOFT: PdfColor = [0.906, 0.933, 0.992];
@@ -292,12 +294,13 @@ export class PayrollDocumentsService {
   }
 }
 
-/** The blue band at the top of every document. */
+/** The head of every document: the logo at the left side on white, the company and the title at the right. */
 function header(page: PdfPage, title: string, subtitle: string): void {
-  page.rect(0, 0, A4_WIDTH, 92, { fill: BLUE });
-  page.text(MARGIN, 40, COMPANY_NAME, { size: 17, bold: true, color: WHITE });
-  page.text(MARGIN, 62, title, { size: 11, color: [0.8, 0.87, 1] });
-  page.text(RIGHT, 62, subtitle, { size: 13, bold: true, color: WHITE, align: 'right' });
+  page.image(MARGIN, 18, 100, BRAND_LOGO);
+  page.text(RIGHT, 36, COMPANY_NAME, { size: 14, bold: true, color: INK, align: 'right' });
+  page.text(RIGHT, 56, title, { size: 11, color: MUTED, align: 'right' });
+  page.text(RIGHT, 76, subtitle, { size: 13, bold: true, color: BLUE, align: 'right' });
+  page.line(MARGIN, 96, RIGHT, 96, { width: 1.5, color: BLUE });
 }
 
 function footer(page: PdfPage, pageNumber: number, clock: Clock): void {

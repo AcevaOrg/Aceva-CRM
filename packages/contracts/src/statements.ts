@@ -379,3 +379,78 @@ export function changePercent(now: string, before: string, minBase = '0'): strin
   const sign = diff < 0n && tenths !== 0n ? '-' : '+';
   return `${sign}${tenths / 10n}.${tenths % 10n}`;
 }
+
+// ------------------------------------------------------------------------------------------------------------- edited copies
+
+/**
+ * An edited copy of a statement: the figures copied out, changed by hand, kept and deleted. It is a document only. The books, the
+ * statements built from them, the final marks and the month snapshots are never touched. Copies are in PKR.
+ * `GET|POST /statement-copies`, `GET|PATCH|DELETE /statement-copies/:id`, `GET /statement-copies/:id/export`.
+ */
+const financialStatementCopyLineSchema = z.strictObject({
+  key: z.string().min(1).max(100),
+  code: z.string().max(40).optional(),
+  label: z.string().trim().min(1, 'Every line needs a name').max(200),
+  depth: z.number().int().min(0).max(6),
+  /** The empty string for a heading line. */
+  amount: lineAmountSchema,
+  compareAmount: lineAmountSchema.optional(),
+  isTotal: z.boolean().optional(),
+  isSubtotal: z.boolean().optional(),
+  note: z.string().max(200).optional(),
+});
+export const financialStatementCopyContentSchema = z.strictObject({
+  sections: z
+    .array(z.strictObject({ title: z.string().trim().min(1, 'Every section needs a name').max(120), lines: z.array(financialStatementCopyLineSchema).max(300) }))
+    .min(1)
+    .max(20),
+});
+export type FinancialStatementCopyContent = z.infer<typeof financialStatementCopyContentSchema>;
+
+const copyTitleSchema = z.string().trim().min(1, 'Give the copy a name').max(160);
+const copyRangeSchema = withValidRange(z.object({ from: daySchema, to: daySchema }));
+
+export const financialStatementCopyCreateSchema = z.strictObject({
+  type: financialStatementTypeSchema,
+  from: daySchema,
+  to: daySchema,
+  compare: copyRangeSchema.optional(),
+  title: copyTitleSchema,
+  content: financialStatementCopyContentSchema,
+  autoTotals: z.boolean().default(true),
+});
+export type FinancialStatementCopyCreateRequest = z.input<typeof financialStatementCopyCreateSchema>;
+
+/** `version` is the one that was opened: if someone else saved in between, the answer is 409 `version_conflict`. */
+export const financialStatementCopyUpdateSchema = z.strictObject({
+  title: copyTitleSchema,
+  content: financialStatementCopyContentSchema,
+  autoTotals: z.boolean(),
+  version: z.number().int().min(1),
+});
+export type FinancialStatementCopyUpdateRequest = z.infer<typeof financialStatementCopyUpdateSchema>;
+
+export const financialStatementCopyParamsSchema = z.object({ id: z.uuid() });
+export const financialStatementCopyListQuerySchema = z.object({ type: queryField(financialStatementTypeSchema.optional()) });
+export const financialStatementCopyExportQuerySchema = z.object({ format: queryField(financialStatementExportFormatSchema.default('csv')) });
+
+export const financialStatementCopySummaryViewSchema = z.object({
+  id: z.uuid(),
+  type: financialStatementTypeSchema,
+  from: daySchema,
+  to: daySchema,
+  title: z.string(),
+  updatedByEmpId: empIdSchema.nullable(),
+  updatedAt: z.iso.datetime(),
+});
+export type FinancialStatementCopySummaryView = z.infer<typeof financialStatementCopySummaryViewSchema>;
+
+export const financialStatementCopyViewSchema = financialStatementCopySummaryViewSchema.extend({
+  compare: z.object({ from: daySchema, to: daySchema }).optional(),
+  content: financialStatementCopyContentSchema,
+  autoTotals: z.boolean(),
+  version: z.number().int().min(1),
+  createdByEmpId: empIdSchema.nullable(),
+  createdAt: z.iso.datetime(),
+});
+export type FinancialStatementCopyView = z.infer<typeof financialStatementCopyViewSchema>;

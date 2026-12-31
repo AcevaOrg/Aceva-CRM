@@ -3,7 +3,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { isLive } from "@/lib/api/http";
 import { useSession } from "@/lib/auth/session";
 import { statementsApi } from "./api";
-import type { StatementParams } from "./types";
+import type { FinancialStatementType } from "@aceva/contracts";
+import type { NewStatementCopy, StatementCopyChange, StatementParams } from "./types";
 
 /** `enabled: false` holds the request back (the general ledger waits until an account is chosen). */
 export function useStatement(p: StatementParams, enabled = true) {
@@ -34,6 +35,34 @@ export function useFinanceYearStart() {
     retry: false,
     initialData: isLive("m10") ? undefined : 7,
   });
+}
+
+/** The edited copies of one statement (`type` null while the screen shows a report). */
+export function useStatementCopies(type: FinancialStatementType | null) {
+  const u = useSession((s) => s.empId);
+  return useQuery({ queryKey: ["statements", "copies", u, type], queryFn: () => statementsApi.copies(type!), enabled: !!u && !!type });
+}
+
+export function useStatementCopy(id: string | null) {
+  const u = useSession((s) => s.empId);
+  return useQuery({ queryKey: ["statements", "copy", u, id], queryFn: () => statementsApi.copy(id!), enabled: !!u && !!id });
+}
+
+/** Creates a new copy, or saves changes to an existing one. */
+export function useSaveStatementCopy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { create: NewStatementCopy } | { id: string; change: StatementCopyChange }) => ("create" in v ? statementsApi.createCopy(v.create) : statementsApi.updateCopy(v.id, v.change)),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["statements", "copies"] });
+      qc.invalidateQueries({ queryKey: ["statements", "copy"] });
+    },
+  });
+}
+
+export function useDeleteStatementCopy() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => statementsApi.deleteCopy(id), onSuccess: () => qc.invalidateQueries({ queryKey: ["statements", "copies"] }) });
 }
 
 /** The saved versions of a closed month (`enabled` only while the popover is open). */

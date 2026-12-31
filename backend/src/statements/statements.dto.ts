@@ -1,5 +1,10 @@
 import {
   financialReportExportQuerySchema,
+  financialStatementCopyCreateSchema,
+  financialStatementCopyExportQuerySchema,
+  financialStatementCopyListQuerySchema,
+  financialStatementCopyParamsSchema,
+  financialStatementCopyUpdateSchema,
   financialReportParamsSchema,
   financialReportQuerySchema,
   financialStatementExportQuerySchema,
@@ -38,3 +43,10 @@ export class ReportExportQueryDto extends createZodDto(z.object(financialReportE
  */
 export class MarkFinalParamsDto extends createZodDto(z.object({ type: z.string().trim().min(1).max(40) })) {}
 export class MarkFinalBodyDto extends createZodDto(z.object(financialStatementMarkFinalSchema.shape)) {}
+
+/* Edited copies (statement-copies.controller.ts). */
+export class StatementCopyParamsDto extends createZodDto(financialStatementCopyParamsSchema) {}
+export class StatementCopyListQueryDto extends createZodDto(financialStatementCopyListQuerySchema) {}
+export class StatementCopyCreateDto extends createZodDto(financialStatementCopyCreateSchema) {}
+export class StatementCopyUpdateDto extends createZodDto(financialStatementCopyUpdateSchema) {}
+export class StatementCopyExportQueryDto extends createZodDto(financialStatementCopyExportQuerySchema) {}

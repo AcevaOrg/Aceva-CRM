@@ -1,14 +1,16 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { OutboxEvent } from '@aceva/contracts';
+import { WorkCalendarService } from '../attendance/work-calendar.service';
 import { MAX_FAILED_PASSWORDS } from '../auth/auth.service';
 import { parseUserAgent } from '../auth/user-agent';
 import { CityLocator } from '../common/city-locator';
+import { addDays, pkDate, pkMinuteOfDay } from '../common/pakistan-time';
 import { OutboxDispatcher, type StoredOutboxEvent } from '../events/outbox-dispatcher.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ActivityAlertsService } from './activity-alerts.service';
 import { ActivityRecorder } from './activity-recorder.service';
 import { deviceFingerprint, deviceLabel, loginFailedDescription, logoutDescription, logoutHow, securityDescription } from './rules/activity-classify';
-import { accountLockedAlert, isOutsideWorkingHours, newSignIn, newSignInAlert, outsideHoursAlert } from './rules/alert-rules';
+import { accountLockedAlert, isOutsideWorkingHours, nearWorkingShift, newSignIn, newSignInAlert, outsideHoursAlert, unusualHoursNight } from './rules/alert-rules';
 
 type Of<T extends OutboxEvent['type']> = Extract<OutboxEvent, { type: T }>;
 
@@ -36,6 +38,7 @@ export class ActivityConsumers implements OnModuleInit {
     private readonly recorder: ActivityRecorder,
     private readonly alerts: ActivityAlertsService,
     private readonly cities: CityLocator,
+    private readonly calendar: WorkCalendarService,
   ) {}
 
   onModuleInit(): void {
@@ -110,6 +113,7 @@ export class ActivityConsumers implements OnModuleInit {
     const fresh = this.alerts.isFresh(at);
     const newDevice = place.newDevice && rules.newDevice;
     const newCity = place.newCity && rules.newCity;
+    const offHours = fresh && rules.outsideHours && isOutsideWorkingHours(at, rules.outsideFrom, rules.outsideTo) && !(await this.duringWorkingShift(at));
 
     await this.prisma.$transaction(async (tx) => {
       await this.recorder.write(tx, [
@@ -134,17 +138,28 @@ export class ActivityConsumers implements OnModuleInit {
       if (alert) {
         await this.alerts.raise(tx, { ...alert, employeeId: person.id, empId: person.empId, occurredAt: at, dedupeKey: `new_device:${session.id}`, data: { sessionId: session.id } });
       }
-      if (rules.outsideHours && isOutsideWorkingHours(at, rules.outsideFrom, rules.outsideTo)) {
+      if (offHours) {
         await this.alerts.raise(tx, {
           ...outsideHoursAlert(at, { city, device }),
           employeeId: person.id,
           empId: person.empId,
           occurredAt: at,
-          dedupeKey: `outside_hours:${session.id}`,
+          // One alert per person and night, however many times they sign in.
+          dedupeKey: `outside_hours:${person.id}:${unusualHoursNight(at, rules.outsideFrom, rules.outsideTo)}`,
           data: { sessionId: session.id, from: rules.outsideFrom, to: rules.outsideTo },
         });
       }
     });
+  }
+
+  /** Is this during (or just around) the company's working shift? With no working hours set, it never is. */
+  private async duringWorkingShift(at: Date): Promise<boolean> {
+    const today = pkDate(at);
+    const yesterday = addDays(today, -1);
+    const tomorrow = addDays(today, 1);
+    const calendar = await this.calendar.slice(yesterday, tomorrow);
+    const shiftOn = (day: string) => (calendar.isWorkingDay(day) ? calendar.scheduleOn(day) : null);
+    return nearWorkingShift(pkMinuteOfDay(at), { yesterday: shiftOn(yesterday), today: shiftOn(today), tomorrow: shiftOn(tomorrow) });
   }
 
   private async onLoginFailed(event: Of<'auth.login_failed'>, stored: StoredOutboxEvent): Promise<void> {

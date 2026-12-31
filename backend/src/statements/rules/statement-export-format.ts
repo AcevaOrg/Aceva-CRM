@@ -22,6 +22,7 @@
  * Currency: the view says which. A PKR view (the default) contains no USD wording at all. A USD view states the rate and its date,
  * and that totals are converted from the exact PKR total.
  */
+import { COMPANY_NAME, letterheadHtml } from '../../common/letterhead';
 import { changePercent, type FinancialStatementTableView, type FinancialStatementView, type FinancialStatementViewType } from '@aceva/contracts';
 import { pkDate } from '../../common/pakistan-time';
 import { escapeHtml, toCsv, type CsvCell } from '../../common/text-safety';
@@ -31,7 +32,10 @@ import { USD_ROUNDING_NOTE } from './statement-usd';
 
 /** What an export reads from an answer. `generatedAt` is not needed. */
 export type ExportView = Pick<FinancialStatementView, 'type' | 'from' | 'to' | 'currency' | 'rate' | 'rateDate' | 'sections' | 'checks' | 'warnings' | 'status'> &
-  Partial<Pick<FinancialStatementView, 'compare' | 'table' | 'snapshotAt' | 'snapshotVersion' | 'superseded' | 'finalBy' | 'finalAt' | 'notice' | 'integrity'>>;
+  Partial<Pick<FinancialStatementView, 'compare' | 'table' | 'snapshotAt' | 'snapshotVersion' | 'superseded' | 'finalBy' | 'finalAt' | 'notice' | 'integrity'>> & {
+    /** Set for an edited copy: its name, and who changed it last. The file then never claims to be the books. */
+    edited?: { title: string; byEmpId: string | null; at: string };
+  };
 
 /** The byte-order mark of the new CSV files (Excel then reads them as UTF-8). Added by the caller, in front of the CSV text. */
 export const CSV_BOM = '﻿';
@@ -70,6 +74,7 @@ function conversionText(view: ExportView, day: (d: string) => string, capital: b
 
 /** "Draft (live figures)", "Snapshot of 2026-12-01 (version 1)", "Final (marked by ACV-0003 on 2027-01-05)". */
 function statusText(view: ExportView, day: (instant: string) => string): string {
+  if (view.edited !== undefined) return `Edited copy, not the books (changed${view.edited.byEmpId === null ? '' : ` by ${view.edited.byEmpId}`} on ${day(view.edited.at)})`;
   if (view.status === 'draft') return 'Draft (live figures)';
   if (view.status === 'snapshot') {
     const parts = [view.snapshotVersion === undefined ? null : `version ${view.snapshotVersion}`, view.superseded ? 'superseded' : null].filter((p): p is string => p !== null);
@@ -113,6 +118,7 @@ export function statementToCsvRows(view: ExportView, includeCompare: boolean): C
   const title: CsvCell[] = [STATEMENT_EXPORT_TITLES[view.type], rangeText(view.type, view.from, view.to, (d) => d), view.currency];
   const converted = conversionText(view, (d) => d, false);
   if (converted !== null) title.push(converted);
+  if (view.edited !== undefined) title.push(`Edited copy: ${view.edited.title}`);
   if (compare && view.compare !== undefined) title.push(`Previous period: ${rangeText(view.type, view.compare.from, view.compare.to, (d) => d)}`);
   rows.push(title);
 
@@ -217,6 +223,7 @@ export function statementToHtml(view: ExportView, watermark: string, includeComp
 
   const body: string[] = [];
   body.push(`<h1>${esc(title)}</h1>`);
+  if (view.edited !== undefined) body.push(`<p class="meta"><strong>Edited copy: ${esc(view.edited.title)}</strong></p>`);
   body.push(`<p class="meta">${esc(range)} - all amounts in ${esc(view.currency)}</p>`);
   if (compare && view.compare !== undefined) body.push(`<p class="meta">Previous period: ${esc(rangeText(view.type, view.compare.from, view.compare.to, dayLabel))}</p>`);
   if (converted !== null) body.push(`<p class="meta">${esc(converted)}</p>`);
@@ -273,12 +280,13 @@ export function statementToHtml(view: ExportView, watermark: string, includeComp
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta name="robots" content="noindex, nofollow">',
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">',
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">',
     `<title>${esc(`${title} - ${range}`)}</title>`,
     `<style>${STYLE}</style>`,
     '</head>',
     '<body>',
     `<header class="watermark">${esc(watermark)}</header>`,
+    letterheadHtml(`<strong>${esc(COMPANY_NAME)}</strong>`),
     '<main>',
     ...body,
     '</main>',

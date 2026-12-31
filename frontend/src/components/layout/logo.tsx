@@ -23,6 +23,14 @@ export function AcevaLockup({ size = 120, className }: { size?: number; classNam
   );
 }
 
+/** The logo on white, for the head of a document (statement, invoice): it sits at the side of the page. */
+export function AcevaLetterhead({ className }: { className?: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/brand/aceva-logo-light.png" alt="Aceva Technology" draggable={false} className={cn("w-36 shrink-0 select-none rounded-md bg-white p-2 [print-color-adjust:exact]", className)} />
+  );
+}
+
 export function AcevaLogo({ collapsed, className, tone = "light" }: { collapsed?: boolean; className?: string; tone?: "light" | "dark" }) {
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>

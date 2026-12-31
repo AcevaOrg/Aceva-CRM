@@ -13,6 +13,7 @@ import {
   computeFinanceStatement, FINANCE_STATEMENT_SECTIONS, FINANCE_STATEMENT_TITLES, FINANCE_STATEMENT_TYPES, type FinanceStatementLineInput,
   type FinanceStatementReferenceView, type FinanceStatementSummaryView, type FinanceStatementType, type FinanceStatementView,
 } from "@aceva/contracts";
+import { AcevaLetterhead } from "@/components/layout/logo";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -373,6 +374,7 @@ function Statement({ saved, onBack }: { saved: FinanceStatementView; onBack: () 
           <FinanceStatementPaper type={type} title={title} from={from} to={to} status="draft" notes={notes} lines={lines.map((l) => ({ ...l, amount: cleanAmount(l.amount) || "0" }))} className="hidden print:block" />
           <div className="grid gap-4 print:hidden xl:grid-cols-[minmax(0,1fr)_400px]">
             <div className="grid content-start gap-4">
+              <AcevaLetterhead className="justify-self-start" />
               <Card className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_160px_160px]">
                 <Field label="Title" htmlFor="st-title">
                   <Input id="st-title" placeholder="For example: Income statement, July 2026" value={title} maxLength={200} onChange={(e) => (setTitle(e.target.value), setDirty(true))} />
