@@ -172,7 +172,7 @@ export class SalesMetricsService {
 
   /**
    * Contacts of one kind in a time range, never counted twice: every item a tool counted for the person (not a
-   * duplicate, not excluded after a flag; from a mailbox only mail with one of their leads), plus the entries they logged
+   * duplicate, not excluded after a flag; from a mailbox only mail with a lead of the CRM, whoever owns it), plus the entries they logged
    * by hand, except one for a lead a tool already counted that Pakistan day.
    */
   async countContacts(employeeId: string, kind: 'email_sent' | 'reply' | 'call', range: { gte: Date; lt: Date }, db: Db = this.prisma): Promise<number> {
@@ -183,7 +183,9 @@ export class SalesMetricsService {
             AND i.occurred_at >= ${range.gte} AND i.occurred_at < ${range.lt}
             -- Anyone with a mailbox can send mail to any address: from a mailbox, only mail with a lead counts
             -- (or mail that an Apollo account reported too: 'apollo' or 'apollo-<label>').
+            -- A colleague's lead counts too (i.lead_id is empty then: nothing is written on a lead the sender does not own).
             AND (i.tool <> 'mailboxes' OR i.lead_id IS NOT NULL
+                 OR EXISTS (SELECT 1 FROM sales_leads l WHERE l.email_normalized = i.contact_email AND l.archived_at IS NULL)
                  OR EXISTS (SELECT 1 FROM integration_items d WHERE d.duplicate_of_id = i.id AND (d.tool = 'apollo' OR d.tool LIKE 'apollo-%'))))
         +
         (SELECT count(*) FROM sales_activities a
