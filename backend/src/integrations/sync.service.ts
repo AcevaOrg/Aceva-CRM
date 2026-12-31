@@ -307,7 +307,7 @@ export class SyncService {
     for (let i = 0; i < linked.length; i += 100) {
       const ownerFilter = { propertyName: 'hubspot_owner_id', operator: 'IN', values: linked.slice(i, i + 100) };
       const rows = await optionalRead(() =>
-        this.hubspot.search(s, { object: 'contacts', timeProperty: 'createdate', since, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'createdate', 'hubspot_owner_id', 'hs_email_optout'], filters: [ownerFilter] }),
+        this.hubspot.search(s, { object: 'contacts', timeProperty: 'createdate', since, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'createdate', 'hubspot_owner_id', 'hs_email_optout', 'added_by'], filters: [ownerFilter] }),
       );
       if (rows === null) {
         notes.push('New contacts could not be read with this key');
@@ -519,11 +519,12 @@ export class SyncService {
    * sync window; nothing about them is stored. The same person saved in two Apollo accounts becomes one lead: the first
    * import wins and the other is skipped as a duplicate (ownership never moves).
    */
-  private async importContacts(tool: IntegrationTool, source: 'apollo' | 'hubspot', contacts: Array<ApolloContact & { optedOut?: boolean }>, since: Date): Promise<void> {
+  private async importContacts(tool: IntegrationTool, source: 'apollo' | 'hubspot', contacts: Array<ApolloContact & { optedOut?: boolean; addedBy?: string | null }>, since: Date): Promise<void> {
     for (const contact of contacts.filter((x) => x.createdAt >= since).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
       const externalId = `contact:${contact.id}`.slice(0, 300);
       if (await this.prisma.integrationItem.findUnique({ where: { tool_externalId: { tool, externalId } }, select: { id: true } })) continue;
-      const holder = holderAt(await this.ingest.links(this.prisma, tool, contact.ownerId), contact.createdAt);
+      // HubSpot's "added_by" names the person when several share one login; without it, the owner's link decides.
+      const holder = (await this.namedEmployee(contact.addedBy)) ?? holderAt(await this.ingest.links(this.prisma, tool, contact.ownerId), contact.createdAt);
       if (!holder) continue;
       const e = await this.prisma.employee.findUnique({ where: { id: holder }, include: { level: true, role: true } });
       if (!e || e.status !== 'active' || !(await this.permissions.can(e.id, SALES_OWN))) continue;
@@ -553,6 +554,21 @@ export class SyncService {
         skipDuplicates: true,
       });
     }
+  }
+
+  /**
+   * The active salesperson an "added_by" value names, or null: never a guess between two. An Emp-ID anywhere in the value
+   * decides ("Shahzaman ACV-0011"); without one the whole value must be an Emp-ID or a full name.
+   */
+  private async namedEmployee(value: string | null | undefined): Promise<string | null> {
+    if (!value) return null;
+    const named = /\bACV-\d{4}\b/i.exec(value)?.[0] ?? value;
+    const found = await this.prisma.employee.findMany({
+      where: { status: 'active', OR: [{ empId: { equals: named, mode: 'insensitive' } }, { fullName: { equals: named, mode: 'insensitive' } }] },
+      select: { id: true },
+      take: 2,
+    });
+    return found.length === 1 && (await this.permissions.can(found[0].id, SALES_OWN)) ? found[0].id : null;
   }
 
   // ------------------------------------------------------------------------------------------------- MillionVerifier

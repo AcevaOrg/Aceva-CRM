@@ -90,6 +90,8 @@ export interface HubspotContact {
   company: string | null;
   createdAt: Date;
   optedOut: boolean;
+  /** Who added it, from the "added_by" contact property: for a team that shares one HubSpot login. */
+  addedBy: string | null;
 }
 
 export function hubspotContact(r: Json): HubspotContact | null {
@@ -101,7 +103,7 @@ export function hubspotContact(r: Json): HubspotContact | null {
   if (!id || !owner || !address || !createdAt) return null;
   const name = [text(p.firstname), text(p.lastname)].filter(Boolean).join(' ');
   if (!name) return null;
-  return { id, ownerId: owner, name: name.slice(0, 200), email: address, title: text(p.jobtitle)?.slice(0, 200) ?? null, company: text(p.company)?.slice(0, 200) ?? null, createdAt, optedOut: yes(p.hs_email_optout) };
+  return { id, ownerId: owner, name: name.slice(0, 200), email: address, title: text(p.jobtitle)?.slice(0, 200) ?? null, company: text(p.company)?.slice(0, 200) ?? null, createdAt, optedOut: yes(p.hs_email_optout), addedBy: text(p.added_by) };
 }
 
 /** The email address of a contact from a batch read (to match a call to a lead). */
