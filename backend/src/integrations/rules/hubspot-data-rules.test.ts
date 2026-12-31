@@ -172,6 +172,7 @@ describe('hubspotContact', () => {
       company: 'Example Ltd',
       createdAt: new Date(TS),
       optedOut: false,
+      addedBy: null,
     });
   });
 

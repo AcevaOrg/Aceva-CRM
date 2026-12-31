@@ -257,7 +257,7 @@ const addMeeting = (o: { start?: string; at: Date; owner?: string; outcome?: str
   if (o.email) hubspot.assoc.meetings.set(id, [contactFor(o.email)]);
   return id;
 };
-const addContact = (o: { id?: string; email: string; first?: string; last?: string; owner: string; optout?: string; company?: string; created?: Date }): string => {
+const addContact = (o: { id?: string; email: string; first?: string; last?: string; owner: string; optout?: string; company?: string; created?: Date; addedBy?: string }): string => {
   const id = o.id ?? String(++seq);
   hubspot.contacts.push({
     id,
@@ -270,6 +270,7 @@ const addContact = (o: { id?: string; email: string; first?: string; last?: stri
       createdate: (o.created ?? ago(20)).toISOString(),
       hs_lastmodifieddate: ago(0).toISOString(),
       hubspot_owner_id: o.owner,
+      ...(o.addedBy ? { added_by: o.addedBy } : {}),
       hs_email_optout: o.optout,
     },
   });
@@ -919,6 +920,17 @@ describe('HubSpot contacts become leads (AC5)', () => {
     expect(await syncHubspot()).toMatchObject({ result: 'ok' });
     expect(await leadsByEmail('stray@un-hsd.test')).toMatchObject([{ source: 'hubspot', ownerId: ids[SAAD], createdBy: ids[SAAD] }]);
     expect(await leadsByEmail('unknown-owner@un-hsd.test')).toHaveLength(0);
+  });
+
+  it('"added_by" names who added a contact when a login is shared; an unknown or non-sales name falls back to the owner', async () => {
+    addContact({ email: 'by-id@ab-hsd.test', owner: '101', addedBy: KAMRAN });
+    addContact({ email: 'by-name@ab-hsd.test', owner: '101', addedBy: (await prisma.employee.findUniqueOrThrow({ where: { id: ids[KAMRAN] } })).fullName.toUpperCase() });
+    addContact({ email: 'name-and-id@ab-hsd.test', owner: '101', addedBy: `Some Other Spelling ${KAMRAN}` });
+    addContact({ email: 'unknown@ab-hsd.test', owner: '101', addedBy: 'Nobody Here' });
+    addContact({ email: 'not-sales@ab-hsd.test', owner: '101', addedBy: FINANCE });
+    expect(await syncHubspot()).toMatchObject({ result: 'ok' });
+    for (const email of ['by-id@ab-hsd.test', 'by-name@ab-hsd.test', 'name-and-id@ab-hsd.test']) expect(await leadsByEmail(email)).toMatchObject([{ ownerId: ids[KAMRAN], createdBy: ids[KAMRAN] }]);
+    for (const email of ['unknown@ab-hsd.test', 'not-sales@ab-hsd.test']) expect(await leadsByEmail(email)).toMatchObject([{ ownerId: ids[HIRA], createdBy: ids[HIRA] }]);
   });
 
   it('AC5.3: a person already imported from Apollo is not imported again from HubSpot (the first import wins)', async () => {
