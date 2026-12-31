@@ -438,7 +438,7 @@ function Comments({ taskId, comments, onOpenFile, canWrite = true }: { taskId: s
             </div>
           );
         })}
-        {!comments.length && <p className="text-[13px] text-muted-foreground">No comments yet. Ask a question or share progress.</p>}
+        {!comments.length && <p className="text-[13px] text-muted-foreground">No comments yet.</p>}
         {canWrite && (
           <form
             className="flex gap-3"

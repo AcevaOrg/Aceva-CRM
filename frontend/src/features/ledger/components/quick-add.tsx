@@ -52,10 +52,9 @@ export function QuickAddPartyDialog({ kind, onCreated, onClose }: { kind: Party[
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Add a {label}</DialogTitle>
-          <DialogDescription>It is saved as a real {label} and selected for this form.</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => void submit(e)}>
           <Field label="Name" htmlFor="qa-party-name" required>
@@ -112,16 +111,15 @@ export function QuickAddProjectDialog({ onCreated, onClose, selectsIt = true }: 
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Add a project</DialogTitle>
-          <DialogDescription>Entries and invoices can be tagged with it, and profit is shown by project.</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => void submit(e)}>
           <Field label="Project name" htmlFor="qa-project-name" required>
             <Input id="qa-project-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="For example: Acme website redesign" />
           </Field>
-          <Field label="Short code" htmlFor="qa-project-code" hint="Made from the name; change it if you like." error={name.trim() && codeError ? codeError : undefined}>
+          <Field label="Short code" htmlFor="qa-project-code" error={name.trim() && codeError ? codeError : undefined}>
             <Input
               id="qa-project-code"
               className="font-mono"
@@ -184,7 +182,7 @@ export function QuickAddAccountDialog({
     try {
       const account = await create.mutateAsync({ code: shownCode.trim(), name: name.trim(), group, currency });
       await qc.invalidateQueries({ queryKey: ["ledger", "accounts"] }); // the picker lists it before it is selected
-      toast.success(`${account.name} added`, { description: `Account ${account.code} is selected now. Add a note or more details under Accounts.` });
+      toast.success(`${account.name} added`, { description: `Account ${account.code} is selected now.` });
       onCreated(account);
       onClose();
     } catch (err) {
@@ -199,7 +197,7 @@ export function QuickAddAccountDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add an account</DialogTitle>
-          <DialogDescription>A new line in the chart of accounts. It is saved for everyone and selected for this form.</DialogDescription>
+          <DialogDescription>Saved for everyone in the chart of accounts.</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => void submit(e)}>
           <Field label="Account name" htmlFor="qa-account-name" required>
@@ -222,7 +220,7 @@ export function QuickAddAccountDialog({
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="Code" htmlFor="qa-account-code" hint="The next free number in the group; change it if you like." error={name.trim().length >= 2 && problem ? problem : undefined}>
+            <Field label="Code" htmlFor="qa-account-code" error={name.trim().length >= 2 && problem ? problem : undefined}>
               <Input
                 id="qa-account-code"
                 className="font-mono"

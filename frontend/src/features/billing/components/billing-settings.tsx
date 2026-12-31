@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SegmentedControl, Switch } from "@/components/ui/controls";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
@@ -22,7 +22,7 @@ import { reminderLabel } from "../logic";
 import type { Customer } from "../types";
 
 const COMPANY_FIELDS: Array<{ key: keyof BillingSettings["company"]; label: string; multiline?: boolean; hint?: string; placeholder?: string }> = [
-  { key: "legalName", label: "Legal name", hint: "Printed at the top of every invoice.", placeholder: "For example: Northwind Digital (Pvt) Ltd" },
+  { key: "legalName", label: "Legal name", placeholder: "For example: Northwind Digital (Pvt) Ltd" },
   { key: "address", label: "Address", multiline: true, placeholder: "For example: Office 12, Example Plaza, Main Boulevard, Lahore" },
   { key: "email", label: "Email on invoices", placeholder: "billing@example.com" },
   { key: "phone", label: "Phone", placeholder: "+92 300 1234567" },
@@ -72,7 +72,6 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
         <CardHeader>
           <div>
             <CardTitle>Company details on invoices</CardTitle>
-            <CardDescription>Only what is filled in here is printed. Nothing is made up.</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -93,7 +92,6 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
           <CardHeader>
             <div>
               <CardTitle>Customer emails</CardTitle>
-              <CardDescription>The invoice and the reminders to the client. Staff reminders go through notifications either way.</CardDescription>
             </div>
             <Badge tone={s.customerEmails.enabled ? "success" : "neutral"}>
               <Mail /> {s.customerEmails.enabled ? "On" : "Off"}
@@ -105,7 +103,7 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" /> Customer emails stay off until {missing.join(" and ")} {missing.length === 1 ? "is" : "are"} entered. Use a real Aceva mailbox.
               </p>
             )}
-            <Field label="Send from" htmlFor="bs-from" hint="For example a billing mailbox on the company domain.">
+            <Field label="Send from" htmlFor="bs-from">
               <Input id="bs-from" type="email" placeholder="billing@example.com" value={s.customerEmails.fromAddress ?? ""} onChange={(e) => setEmails({ fromAddress: e.target.value.trim() || null })} disabled={!canManage} />
             </Field>
             <Field label="Replies go to (optional)" htmlFor="bs-reply">
@@ -123,8 +121,7 @@ function SettingsForm({ meta }: { meta: { value: BillingSettings; version: numbe
             <div>
               <CardTitle>Defaults</CardTitle>
               <CardDescription>
-                Used for new invoices; each invoice can change its own reminders and terms. 14 days and account 4100 are development defaults, not confirmed
-                accounting policy.
+                14 days and account 4100 are development defaults, not confirmed accounting policy.
               </CardDescription>
             </div>
           </CardHeader>
@@ -180,10 +177,9 @@ export function NewCustomerDialog({ onClose, onCreated }: { onClose: () => void;
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="md">
+      <DialogContent size="md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>New client</DialogTitle>
-          <DialogDescription>The client is added to the finance ledger&apos;s client list with its billing details.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" htmlFor="nc-name" required>
@@ -192,7 +188,7 @@ export function NewCustomerDialog({ onClose, onCreated }: { onClose: () => void;
           <Field label="Contact person" htmlFor="nc-contact">
             <Input id="nc-contact" placeholder="For example: Accounts team" {...field("contactName")} />
           </Field>
-          <Field label="Billing email" htmlFor="nc-email" hint="Invoices and reminders go here.">
+          <Field label="Billing email" htmlFor="nc-email">
             <Input id="nc-email" type="email" placeholder="name@example.com" {...field("email")} />
           </Field>
           <Field label="Country" htmlFor="nc-country">

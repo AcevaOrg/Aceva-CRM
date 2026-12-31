@@ -262,7 +262,7 @@ test('retention keeps the plan minimums; the Owner only views; the CTO does not 
   const director = await openAs(browser, DIRECTOR, '/settings?section=retention');
   await expect(director.page.getByText('No automatic deletion yet', { exact: false })).toBeVisible();
   await director.page.getByRole('spinbutton', { name: 'Finance records (years)' }).fill('5');
-  await expect(director.page.getByText("The plan's minimum is 10 years.")).toBeVisible();
+  await expect(director.page.getByText('The minimum is 10 years.')).toBeVisible();
   await expect(director.page.getByRole('button', { name: 'Save changes' })).toBeDisabled();
   await director.page.getByRole('button', { name: 'Reset' }).click();
   await director.context.close();
@@ -344,7 +344,7 @@ const HOMES = [
     role: 'the CEO / Founder / Owner (view only)',
     who: OWNER,
     cards: ['Waiting for the Director', 'Revenue vs expenses', 'Security alerts', 'Backups'],
-    words: ['Cash in bank', 'View only. You see every approval; the Director makes the decision.'],
+    words: ['Cash in bank', 'View only. The Director decides.'],
     hidden: ['Waiting for you', 'My tasks'],
     finance: true,
   },
@@ -377,7 +377,7 @@ for (const home of HOMES) {
     for (const words of home.words) await expect(main.getByText(words, { exact: true }).first(), words).toBeVisible();
     for (const card of home.hidden) await expect(main.getByRole('heading', { name: card, exact: true }), card).toHaveCount(0);
     // a card of a module that is switched on is never the note that stands in for it
-    await expect(main.getByText(/Available when Module (13|14|15) is switched on/)).toHaveCount(0);
+    await expect(main.getByText('Not switched on yet.', { exact: true })).toHaveCount(0);
     if (!home.finance) await expect(main.getByText('Cash in bank', { exact: true })).toHaveCount(0);
     if (home.who === OWNER) {
       // the Owner decides nothing here and does not check in

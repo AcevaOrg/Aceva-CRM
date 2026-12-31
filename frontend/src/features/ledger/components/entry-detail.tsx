@@ -109,7 +109,7 @@ function EntryDetail({ id }: { id: string }) {
     if ((live ? e.needsStepUp : e.ceoNotified) && !(await stepUp({ action: `Approve and post ${e.number}`, detail: `${formatMoney(Number(e.baseTotal.amount), { exact: true })} · ${e.description}` }))) return;
     try {
       await approve.mutateAsync(e.id);
-      toast.success(`${e.number} posted`, { description: "The statements update on their own." });
+      toast.success(`${e.number} posted`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't approve.");
     }
@@ -123,7 +123,7 @@ function EntryDetail({ id }: { id: string }) {
   const doReverse = async () => {
     const reason = await askReason({
       title: `Reverse ${e.number}`,
-      description: "This keeps the entry and cancels it with a second one, so both stay in the ledger. A reversing draft is created; finalize it like any entry.",
+      description: "Creates a draft that cancels this entry once finalized; both stay in the ledger.",
       confirmLabel: "Create reversing draft",
       options: ["Entered twice", "Wrong account", "Wrong amount", "Wrong period", "Other"],
     });
@@ -164,8 +164,8 @@ function EntryDetail({ id }: { id: string }) {
     const reason = await askReason({
       title: `Edit ${e.number}`,
       description: isMaker
-        ? "It becomes a draft and is out of the books until you finalize it again. Your reason and what the entry said before are kept in its history."
-        : `It becomes a draft in your name and is out of the books until you finalize it again. ${lookup.employee(e.createdBy)?.name ?? "Its maker"} made it and stays in its history, with your reason and what the entry said before.`,
+        ? "It leaves the books as a draft until you finalize it again. Its history is kept."
+        : `It leaves the books as a draft in your name until finalized. ${lookup.employee(e.createdBy)?.name ?? "Its maker"} stays in its history.`,
       confirmLabel: "Open for editing",
       minLength: 5,
       placeholder: "For example: Wrong amount entered",
@@ -181,7 +181,7 @@ function EntryDetail({ id }: { id: string }) {
   const doRemove = async () => {
     const reason = await askReason({
       title: `Delete ${e.number}`,
-      description: `${e.description}. It leaves the books and the ledger list. The record and your reason are kept in the audit log.`,
+      description: `${e.description}. It leaves the books; the record is kept in the audit log.`,
       confirmLabel: "Delete entry",
       destructive: true,
       minLength: 5,
@@ -376,8 +376,8 @@ function EntryDetail({ id }: { id: string }) {
               title="Approval"
               description={
                 live
-                  ? "An ordinary entry is finalized by the person who prepared it. A large one (limit in Settings), share capital, a loan, or undoing an entry the Director approved goes to the Director."
-                  : "Prepared by Finance, approved by the Director. The person who enters an entry can never approve it (maker-checker)."
+                  ? "Large entries, capital, loans and undoing a Director-approved entry go to the Director."
+                  : "The person who enters an entry can never approve it."
               }
             />
             <ApprovalRelay steps={e.chain} />
@@ -390,13 +390,13 @@ function EntryDetail({ id }: { id: string }) {
                 <ViewOnlyNote>
                   {live
                     ? `View only. Waiting for ${approverText}.`
-                    : `View only. Waiting for ${approver?.name ?? "the Director"} (Director). The Director approves every journal entry, any amount.`}
+                    : `View only. Waiting for ${approver?.name ?? "the Director"} (Director).`}
                 </ViewOnlyNote>
               )}
               {!live && e.ceoNotified && e.status !== "draft" && (
                 <ViewOnlyNote>Above PKR 500,000, or a capital or loan entry: the CEO / Founder / Owner is notified and can view it. The Director approves.</ViewOnlyNote>
               )}
-              {e.status === "draft" && !canPrepare && <ViewOnlyNote>View only. The finance person prepares and finalizes entries; large ones go to the Director.</ViewOnlyNote>}
+              {e.status === "draft" && !canPrepare && <ViewOnlyNote>View only. The finance person prepares and finalizes entries.</ViewOnlyNote>}
             </div>
           </section>
         </div>

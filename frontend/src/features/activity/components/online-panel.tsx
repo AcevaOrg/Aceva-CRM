@@ -54,10 +54,10 @@ export function OnlinePanel() {
   return (
     <div className="grid gap-5">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Signed in now" value={rows.length} icon={<Wifi />} accent="var(--zone-control)" hint="in your reporting line" />
-        <StatCard label="Active" value={active} icon={<Activity />} accent="var(--signal)" hint="used mouse or keyboard in the last 5 min" />
-        <StatCard label="Idle" value={rows.length - active} icon={<Moon />} accent="var(--warning)" hint="no input for 5 min or more" />
-        <StatCard label="New devices today" value={rows.filter((r) => r.newDevice).length} icon={<Smartphone />} accent="var(--danger)" hint="also raised as alerts" />
+        <StatCard label="Signed in now" value={rows.length} icon={<Wifi />} accent="var(--zone-control)" />
+        <StatCard label="Active" value={active} icon={<Activity />} accent="var(--signal)" />
+        <StatCard label="Idle" value={rows.length - active} icon={<Moon />} accent="var(--warning)" />
+        <StatCard label="New devices today" value={rows.filter((r) => r.newDevice).length} icon={<Smartphone />} accent="var(--danger)" />
       </div>
       {viewer && !viewer.can("session.force_logout") && (
         <p className="text-[12.5px] text-muted-foreground">View only. The Director and the CTO sign people out or lock accounts, for people below them.</p>

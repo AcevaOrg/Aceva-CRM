@@ -155,6 +155,8 @@ export interface TeamMonthRow {
   /** Average minutes between check-in and first login (positive = login after check-in). */
   avgLoginGapMin: number | null;
   avgCheckIn: string | null;
+  /** Hours behind the month's regular hours (the current month up to today, a past month in full). Null: no work schedule set. */
+  behindMinutes: number | null;
 }
 
 export interface LeaveCalendarEntry {

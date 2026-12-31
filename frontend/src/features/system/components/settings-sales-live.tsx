@@ -67,7 +67,7 @@ function SalesSettingsForm({ view }: { view: ModuleSettingsView }) {
     setBusy(true);
     try {
       await http.put<ModuleSettingsView>("/settings/modules/sales", { value: check.data satisfies SalesSettings, version: view.version, reason });
-      toast.success("Saved", { description: "Logged in the audit trail." });
+      toast.success("Saved");
       await qc.invalidateQueries({ queryKey: KEY });
       await qc.invalidateQueries({ queryKey: ["sales"] });
     } catch (e) {
@@ -84,7 +84,7 @@ function SalesSettingsForm({ view }: { view: ModuleSettingsView }) {
           {lostReady ? <Badge tone="success">Lost deals can be recorded</Badge> : <Badge tone="warning">Lost deals are blocked until the reasons and the period are set</Badge>}
           <span>{view.updatedAt ? `Last changed ${formatDateTime(view.updatedAt)}${view.updatedByEmpId ? ` by ${view.updatedByEmpId}` : ""}` : "Never changed"}</span>
         </div>
-        <SettingRow label="Lost reasons" hint="A deal marked Lost needs one of these. Management decides the list.">
+        <SettingRow label="Lost reasons" hint="A deal marked Lost needs one of these.">
           <ChipsEditor value={lostReasons} onChange={setLostReasons} disabled={!can || busy} placeholder="Add a reason" />
         </SettingRow>
         <SettingRow label="Lost leads can be contacted again after" htmlFor="ss-months" hint="Months, 1 to 60. Empty = not set yet.">
@@ -99,7 +99,7 @@ function SalesSettingsForm({ view }: { view: ModuleSettingsView }) {
             <span className="text-[13px] text-muted-foreground">months</span>
           </div>
         </SettingRow>
-        <SettingRow label="Shared website domains" hint="Marketplaces or social sites where many companies have a page: never used to match a company.">
+        <SettingRow label="Shared website domains" hint="Never used to match a company, such as marketplaces or social sites.">
           <ChipsEditor value={shared} onChange={setShared} disabled={!can || busy} placeholder="Add a domain, for example fiverr.com" />
         </SettingRow>
         {problem && changed && <p className="text-[12.5px] text-danger" role="alert">{problem}</p>}

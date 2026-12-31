@@ -27,7 +27,7 @@ export function ResetTwoFactorDialog({ employee, onClose }: { employee: Employee
           </span>
           <DialogTitle>Reset authenticator for {employee.name}</DialogTitle>
           <DialogDescription>
-            Use this when their phone is lost. They are signed out everywhere, their old authenticator stops working, and they set up a new one at the next sign-in.
+            They are signed out everywhere, their old authenticator stops working, and they set up a new one at the next sign-in.
           </DialogDescription>
         </DialogHeader>
         <Field label="Reason" htmlFor="r2fa-reason" required hint="Saved in the audit log.">

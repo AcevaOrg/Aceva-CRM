@@ -335,7 +335,7 @@ test('the CEO / Founder / Owner views and exports, but cannot edit, import or co
   const { page, context, loaded } = await openSheet(browser, OWNER);
   await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
-  await expect(page.getByText('View only. The finance person edits and imports entries; the Director approves them.')).toBeVisible();
+  await expect(page.getByText('View only. The finance person edits and imports entries.')).toBeVisible();
   await page.locator('.ag-cell[col-id="debit"]').filter({ hasText: /\d/ }).first().dblclick();
   await expect(editor(page)).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);

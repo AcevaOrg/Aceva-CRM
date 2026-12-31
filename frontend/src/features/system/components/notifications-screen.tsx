@@ -76,7 +76,6 @@ export function NotificationsScreen() {
     <>
       <PageHeader
         title="Notifications"
-        description="Everything the system told you, and how you want to hear about it by email."
         zone="control"
         actions={
           <Button variant="outline" onClick={() => markRead.mutate(undefined, { onSuccess: () => toast.success("All marked as read") })} disabled={!unread}>
@@ -112,7 +111,7 @@ export function NotificationsScreen() {
           ) : q.isPending ? (
             <ListSkeleton rows={6} />
           ) : !list.length ? (
-            <EmptyState icon={<CircleCheck />} title="You're all caught up" description={tab === "all" && !type ? "New notifications appear here." : "Nothing matches this filter."} />
+            <EmptyState icon={<CircleCheck />} title="You're all caught up" description={tab === "all" && !type ? undefined : "Nothing matches this filter."} />
           ) : (
             Object.entries(groups).map(([label, items]) => (
               <div key={label} className="grid gap-2">
@@ -191,8 +190,8 @@ function PrefsForm({ saved }: { saved: NotificationPrefs }) {
           <CardTitle>Email preferences</CardTitle>
           <CardDescription>
             {isManager
-              ? "These switches control emails only: every notification still appears here and in the bell. Emails come from an @acevatech.com address. Approvals and security alerts can't be turned off."
-              : "You get emails only about new tasks, meetings, announcements and attendance approvals. Every notification still appears here and in the bell."}
+              ? "Approvals and security alerts can't be turned off."
+              : "You get emails only about new tasks, meetings, announcements and attendance approvals."}
           </CardDescription>
         </div>
       </CardHeader>
@@ -207,8 +206,8 @@ function PrefsForm({ saved }: { saved: NotificationPrefs }) {
                   <span className="text-[13px] font-medium">Daily summary email</span>
                   <span className="text-[12px] text-muted-foreground">
                     {live12("c")
-                      ? "On weekdays at 8:30 AM, one summary email instead of single emails about tasks, scorecards, payslips and leave or attendance correction answers. Approvals, security alerts and all other notices are still emailed at once."
-                      : "One email each morning for your team instead of many single emails."}
+                      ? "Tasks, scorecards, payslips, leave and corrections wait for one 8:30 AM weekday email."
+                      : "One email each morning for your team."}
                   </span>
                 </span>
                 <Switch checked={draft.dailySummary} onCheckedChange={(v) => setDraft({ ...draft, dailySummary: v })} aria-label="Daily summary email" />
@@ -225,7 +224,7 @@ function PrefsForm({ saved }: { saved: NotificationPrefs }) {
                         <Label htmlFor={`pref-${t}`} className="flex items-center gap-1.5 font-normal">
                           {NOTIFICATION_LABEL[t]}
                           {locked && (
-                            <Tip content="Approvals and security alerts are always emailed (plan §17).">
+                            <Tip content="Approvals and security alerts are always emailed.">
                               <Lock className="size-3 text-muted-foreground" aria-label="Always on" />
                             </Tip>
                           )}
@@ -247,7 +246,7 @@ function PrefsForm({ saved }: { saved: NotificationPrefs }) {
       </CardContent>
       <CardFooter className="justify-between">
         <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-          <BellOff className="size-3.5" /> In-app notifications always show.
+          <BellOff className="size-3.5" /> Switches change email only. Every notice still shows here and in the bell.
         </span>
         <Button
           size="sm"

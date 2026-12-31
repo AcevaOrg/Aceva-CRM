@@ -49,7 +49,6 @@ export function BillingScreen() {
     <RequireAccess permission="billing.view" mode="404">
       <PageHeader
         title="Invoices"
-        description="Customer invoices: what has been paid and what is still receivable, with payments and reminders."
         seal="confidential"
         actions={
           <>

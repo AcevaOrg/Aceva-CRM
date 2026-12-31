@@ -113,7 +113,7 @@ export function FinanceRoleNote({ prepares, className }: { prepares: string; cla
   if (canPrepare) return null;
   return (
     <ViewOnlyNote className={className}>
-      {canApprove ? `The finance person ${prepares}. You approve entries within your approval limit.` : `View only. The finance person ${prepares}; an approver at the level the amount needs approves.`}
+      {canApprove ? `The finance person ${prepares}. You approve entries within your approval limit.` : `View only. The finance person ${prepares}.`}
     </ViewOnlyNote>
   );
 }

@@ -347,6 +347,11 @@ export interface TeamMonthRowView {
   avgCheckIn: string | null;
   /** Average minutes from check-in to first login (positive = login after check-in). */
   avgLoginGapMin: number | null;
+  /**
+   * Hours behind the month's regular hours (attendance-hours.ts): the current month up to today, the same figure the person sees on
+   * My attendance; a past month against the whole month. Null when no work schedule is set.
+   */
+  behindMinutes: number | null;
 }
 
 export interface TeamMonthResponse {

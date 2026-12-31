@@ -67,7 +67,7 @@ function DailyRecords() {
     <>
       <PageHeader
         title="Daily records"
-        description="Money received, money paid and what is still open, written down as it happens. Nothing here goes into the ledger by itself."
+        description="Not posted to the ledger automatically."
         seal="confidential"
         actions={
           <Can permission="finance.entry_create">
@@ -271,9 +271,9 @@ function Records({
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <StatCard label="Total income" value={<Money value={toNumber(totals.income)} />} accent="var(--success)" hint={<>Still to receive <Money value={toNumber(totals.receivable)} /></>} />
           <StatCard label="Total expenses" value={<Money value={toNumber(totals.expense)} />} accent="var(--zone-finance)" hint={`${totals.count} record${totals.count === 1 ? "" : "s"} in this view`} />
-          <StatCard label="Payments made" value={<Money value={toNumber(totals.paymentsMade)} />} accent="var(--info)" hint="Expenses already paid" />
-          <StatCard label="Outstanding to pay" value={<Money value={toNumber(totals.payable)} />} accent="var(--warning)" hint="Expenses unpaid or pending" />
-          <StatCard label="Income minus expenses" value={<Money value={toNumber(totals.net)} tone="auto" />} hint="For the records in this view" />
+          <StatCard label="Payments made" value={<Money value={toNumber(totals.paymentsMade)} />} accent="var(--info)" />
+          <StatCard label="Outstanding to pay" value={<Money value={toNumber(totals.payable)} />} accent="var(--warning)" />
+          <StatCard label="Income minus expenses" value={<Money value={toNumber(totals.net)} tone="auto" />} />
         </div>
       )}
 
@@ -335,7 +335,7 @@ function Months({ onOpen }: { onOpen: (month: string) => void }) {
   const q = useRecordMonths();
   if (q.isPending) return <ListSkeleton rows={5} />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  if (!q.data.length) return <EmptyState icon={<CalendarRange />} title="No months yet" description="A month appears here as soon as it has a record." />;
+  if (!q.data.length) return <EmptyState icon={<CalendarRange />} title="No months yet" />;
   const cell = (v: string) => <Money value={toNumber(v)} exact />;
   return (
     <div className="grid gap-6">
@@ -343,7 +343,6 @@ function Months({ onOpen }: { onOpen: (month: string) => void }) {
         <CardHeader>
           <div>
             <CardTitle>Month by month</CardTitle>
-            <CardDescription>Newest first. Select a month to see its records.</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -482,7 +481,7 @@ function RecordDialog({ record, onSaved, onClose }: { record?: DailyExpenseView;
       <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{record ? `Edit ${record.number}` : "Add a record"}</DialogTitle>
-          <DialogDescription>In PKR. This writes no ledger entry: make one from the record when you want it in the books.</DialogDescription>
+          <DialogDescription>In PKR. Not posted to the ledger automatically.</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4" noValidate>
           <SegmentedControl
@@ -509,7 +508,7 @@ function RecordDialog({ record, onSaved, onClose }: { record?: DailyExpenseView;
             <Textarea id="dr-desc" rows={2} maxLength={2000} placeholder="Optional. What it was for." value={v.description} onChange={(e) => set("description", e.target.value)} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Category" htmlFor="dr-cat" hint="Pick one you used before, or type a new one">
+            <Field label="Category" htmlFor="dr-cat">
               <Input id="dr-cat" list="dr-categories" maxLength={80} placeholder="For example: Utilities" value={v.category} onChange={(e) => set("category", e.target.value)} />
               <datalist id="dr-categories">
                 {categories.map((c) => (

@@ -160,7 +160,7 @@ function Bills() {
     <>
       <PageHeader
         title="Bills"
-        description="What the company has to pay and what it has paid. Nothing here goes into the ledger by itself."
+        description="Not posted to the ledger automatically."
         seal="confidential"
         actions={
           <>
@@ -300,7 +300,7 @@ function BillDialog({ bill, categories, onClose }: { bill?: BillView; categories
             <Input id="bl-desc" value={description} maxLength={300} placeholder="For example: Internet for January" onChange={(e) => setDescription(e.target.value)} />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Expense category" htmlFor="bl-cat" hint="Optional. Your own words.">
+            <Field label="Expense category" htmlFor="bl-cat" hint="Optional">
               <Input id="bl-cat" list="bl-cats" value={category} maxLength={80} placeholder="For example: Utilities" onChange={(e) => setCategory(e.target.value)} />
               <datalist id="bl-cats">
                 {categories.map((c) => (
@@ -319,7 +319,7 @@ function BillDialog({ bill, categories, onClose }: { bill?: BillView; categories
             </Field>
           </div>
           {!bill && (
-            <Field label="Account" hint="Optional, for your own reference. The books change only by journal entry.">
+            <Field label="Account" hint="Optional. The books change only by journal entry.">
               <AccountPicker accounts={accounts.data ?? []} value={accountId} onChange={setAccountId} filter={(a) => a.group === "expense" || a.group === "asset"} />
             </Field>
           )}
@@ -430,7 +430,7 @@ function PayDialog({ bill, onClose }: { bill: BillView; onClose: () => void }) {
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Paid from" htmlFor="bp-bank" hint="Optional: the bank account">
+          <Field label="Paid from" htmlFor="bp-bank" hint="Optional">
             <NativeSelect id="bp-bank" value={bankAccountId} onChange={(e) => setBankAccountId(e.target.value)}>
               <option value="">Not stated</option>
               {(banks.data ?? [])

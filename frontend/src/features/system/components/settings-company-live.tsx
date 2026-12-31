@@ -74,7 +74,7 @@ function CompanyForm({ meta }: { meta: Meta }) {
         <SettingRow label="Address" htmlFor="co-address">
           <Textarea id="co-address" {...field("address")} maxLength={500} className="min-h-16" placeholder="For example: House 1, Street 2, Karachi, Pakistan" />
         </SettingRow>
-        <SettingRow label="Email" htmlFor="co-email" hint="Where clients can reach you.">
+        <SettingRow label="Email" htmlFor="co-email">
           <Input id="co-email" type="email" {...field("email")} maxLength={200} placeholder="accounts@example.com" />
         </SettingRow>
         <SettingRow label="Phone" htmlFor="co-phone">

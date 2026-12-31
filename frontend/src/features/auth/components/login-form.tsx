@@ -60,7 +60,7 @@ export function LoginForm() {
 
   return (
     <>
-      <AuthHeading title="Sign in" description="Use your Emp-ID and password." />
+      <AuthHeading title="Sign in" />
       <form
         className="grid gap-5"
         onSubmit={(e) => {
@@ -68,7 +68,7 @@ export function LoginForm() {
           submit();
         }}
       >
-        <Field label="Emp-ID" htmlFor="empId" hint="Printed on your welcome email, for example ACV-0007.">
+        <Field label="Emp-ID" htmlFor="empId">
           <div className="flex h-11 items-stretch overflow-hidden rounded-lg border border-input bg-card shadow-[0_1px_1px_oklch(0.2_0.03_265/0.04)] focus-within:border-ring focus-within:outline-2 focus-within:outline-ring/30">
             <span className="grid place-content-center border-r border-border bg-muted px-3 font-mono text-[14px] font-semibold text-muted-foreground">ACV-</span>
             <input

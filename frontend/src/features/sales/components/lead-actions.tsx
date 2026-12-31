@@ -50,14 +50,10 @@ export function LogActivityDialog({
   const today = companyToday();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="sm">
+      <DialogContent size="sm" {...(doNotContact ? {} : { "aria-describedby": undefined })}>
         <DialogHeader>
           <DialogTitle>Log activity</DialogTitle>
-          <DialogDescription>
-            {doNotContact
-              ? "This lead asked not to be contacted: only a reply or a note can be logged."
-              : "For contact outside the connected tools. It shows on the timeline as Manual."}
-          </DialogDescription>
+          {doNotContact && <DialogDescription>This lead asked not to be contacted: only a reply or a note can be logged.</DialogDescription>}
         </DialogHeader>
         <form
           className="grid gap-4"
@@ -164,7 +160,7 @@ export function CreateDealSheet({ open, onOpenChange, leadId, leadName }: { open
       <SheetContent size="md">
         <SheetHeader>
           <SheetTitle>Create a deal</SheetTitle>
-          <SheetDescription>One sales opportunity with {leadName}. It starts in New.</SheetDescription>
+          <SheetDescription>{leadName}</SheetDescription>
         </SheetHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"

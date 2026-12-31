@@ -31,7 +31,7 @@ export function LeaveCalendar() {
         <CardHeader className="flex-wrap">
           <div>
             <CardTitle>Who&apos;s away</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Approved leave is solid; waiting requests are faded. A warning marks task deadlines during leave.</p>
+            <p className="text-[13px] text-muted-foreground">Solid: approved. Faded: waiting. A warning marks task deadlines during leave.</p>
           </div>
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
             {(types.data ?? []).map((t) => (
@@ -97,12 +97,11 @@ export function LeaveCalendar() {
         <CardHeader>
           <div>
             <CardTitle>Deadline warnings</CardTitle>
-            <p className="text-[13px] text-muted-foreground">Task deadlines that fall while the person is away.</p>
           </div>
         </CardHeader>
         <CardContent>
           {!withClashes.length ? (
-            <EmptyState compact icon={<CalendarDays />} title="No clashes this month" description="No task deadline falls during anyone's leave." />
+            <EmptyState compact icon={<CalendarDays />} title="No clashes this month" />
           ) : (
             <ul className="grid gap-3">
               {withClashes.map((e) => (

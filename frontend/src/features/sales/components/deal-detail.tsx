@@ -227,7 +227,6 @@ function DealBody({ d }: { d: DealDetail }) {
           <CardHeader>
             <div>
               <CardTitle>Timeline</CardTitle>
-              <p className="text-[12.5px] text-muted-foreground">Contacts and stage changes, newest first.</p>
             </div>
           </CardHeader>
           <CardContent>
@@ -449,7 +448,7 @@ function WonExceptionActions({ dealId, number }: { dealId: string; number: strin
   const run = async (decision: "confirm" | "send_back") => {
     const reason = await askReason({
       title: decision === "confirm" ? "Confirm Won as an exception" : "Send back as an exception",
-      description: "The person who asked has left and no sales manager can decide this deal. Your reason is kept with the decision and in the audit log.",
+      description: "The requester has left and no sales manager can decide this deal. Saved in the audit log.",
       confirmLabel: decision === "confirm" ? "Confirm won" : "Send back",
     });
     if (!reason) return;

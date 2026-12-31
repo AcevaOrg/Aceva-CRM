@@ -47,7 +47,7 @@ function requirePermission(p: Permission, message: string) {
 }
 
 const notInLive = (what: string): never => {
-  throw new ApiError("not_available", `${what} isn't part of Module 1 yet, so it is switched off while the real server is connected.`, 501);
+  throw new ApiError("not_available", `${what} is switched off while the real server is connected.`, 501);
 };
 
 const KNOWN_PERMISSIONS = new Set<string>(PERMISSIONS);

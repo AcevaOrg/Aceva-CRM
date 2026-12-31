@@ -53,10 +53,7 @@ export function LiveTodayCards({ empId, canLog, onLog }: { empId: string; canLog
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
       <Card>
         <CardHeader>
-          <div>
-            <CardTitle>Today&apos;s targets</CardTitle>
-            <p className="text-[12.5px] text-muted-foreground">Counted from what is added and logged in Aceva. Emails checked is measured once the email-check tool is connected.</p>
-          </div>
+          <CardTitle>Today&apos;s targets</CardTitle>
           <Badge tone={r.tone} dot>
             {r.label}
           </Badge>
@@ -80,7 +77,7 @@ export function LiveTodayCards({ empId, canLog, onLog }: { empId: string; canLog
         <CardHeader>
           <div>
             <CardTitle>Self-reported today</CardTitle>
-            <p className="text-[12.5px] text-muted-foreground">Work outside the connected tools, marked self-reported.</p>
+            <p className="text-[12.5px] text-muted-foreground">Counts toward Activity only.</p>
           </div>
         </CardHeader>
         <CardContent className="flex flex-1 flex-col gap-2">
@@ -147,7 +144,7 @@ export function LiveDailyLogSheet({ open, onOpenChange }: { open: boolean; onOpe
       <SheetContent>
         <SheetHeader>
           <SheetTitle>My daily log</SheetTitle>
-          <SheetDescription>Work outside the connected tools today. Counts are marked self-reported; every save is kept as a new version until tonight&apos;s report.</SheetDescription>
+          <SheetDescription>Counts are marked self-reported. You can save again until tonight&apos;s report.</SheetDescription>
         </SheetHeader>
         {log.isPending ? (
           <SheetBody>
@@ -410,7 +407,7 @@ export function LiveDashboard() {
         <CardHeader>
           <div>
             <CardTitle>Each person</CardTitle>
-            <p className="text-[12.5px] text-muted-foreground">Today so far, the last report, and this month. Emails checked: {NOT_MEASURED.toLowerCase()}.</p>
+            <p className="text-[12.5px] text-muted-foreground">Emails checked: {NOT_MEASURED.toLowerCase()}.</p>
           </div>
         </CardHeader>
         <CardContent className="overflow-auto">
@@ -474,7 +471,7 @@ export function LiveTargetsTab() {
   if (!q.data.length) return <EmptyState title="No sales staff" description="Targets are set for the sales staff." />;
   return (
     <div className="grid gap-4">
-      <p className="text-[12.5px] text-muted-foreground">The sales manager sets daily targets from a day on and monthly targets for a month. A past day keeps the targets it had. Emails checked is {NOT_MEASURED.toLowerCase()} until the email-check tool is connected.</p>
+      <p className="text-[12.5px] text-muted-foreground">A past day keeps the targets it had. Emails checked: {NOT_MEASURED.toLowerCase()}.</p>
       <div className="overflow-auto rounded-xl border border-border">
         <Table>
           <THead>

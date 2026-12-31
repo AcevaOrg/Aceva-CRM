@@ -55,7 +55,6 @@ function TargetsInner() {
     <>
       <PageHeader
         title="Targets and commission"
-        description={canCommission ? "Daily and monthly targets, commission on first payments, and the do-not-contact list." : "Your daily and monthly targets, and the do-not-contact list."}
         seal="confidential"
       />
       <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
@@ -217,7 +216,7 @@ function TargetsEditor({ saved, editable }: { saved: { daily: DailyTargets[]; mo
           >
             Discard changes
           </Button>
-          <Button disabled={!dirty} loading={save.isPending} onClick={() => save.mutate({ daily, monthly }, { onSuccess: () => toast.success("Targets saved", { description: "They apply from tomorrow's report. The change is logged." }) })}>
+          <Button disabled={!dirty} loading={save.isPending} onClick={() => save.mutate({ daily, monthly }, { onSuccess: () => toast.success("Targets saved", { description: "They apply from tomorrow's report." }) })}>
             <Save /> Save targets
           </Button>
         </div>

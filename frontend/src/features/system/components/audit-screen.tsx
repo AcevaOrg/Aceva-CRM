@@ -102,7 +102,7 @@ function IntegrityCard() {
           {status === "ok" && `Every row's fingerprint matched the row before it. Checked ${when} across ${rows.toLocaleString("en-GB")} rows.`}
           {status === "broken" &&
             `${reason ? AUDIT_FAILURE_LABEL[reason] : "A row was changed directly in the database."} Found on ${when}. The CEO / Founder / Owner, the Director and the CTO are alerted.`}
-          {status === "never_checked" && "No integrity check has run yet. The server checks the whole chain every night."}
+          {status === "never_checked" && "No integrity check has run yet. It runs every night."}
         </p>
         {status === "broken" && brokenRows !== undefined && brokenRows > 1 && (
           <p className="font-medium text-danger">
@@ -227,7 +227,6 @@ function AuditInner() {
     <>
       <PageHeader
         title="Audit log"
-        description="The permanent record of every change, approval and export: who, what, old value, new value, when."
         seal="highly"
         actions={
           canExport && (
@@ -284,7 +283,7 @@ function AuditInner() {
               rowKey={(r) => r.id}
               // Every loaded row is shown; the server pages ("Load more" below).
               pageSize={Math.max(rows?.length ?? 0, 1)}
-              empty={<EmptyState icon={<ScrollText />} title="No matching records" description={active ? "Try fewer filters." : "Changes appear here as people use the system."} />}
+              empty={<EmptyState icon={<ScrollText />} title="No matching records" description={active ? "Try fewer filters." : undefined} />}
               columns={[
                 {
                   key: "at",

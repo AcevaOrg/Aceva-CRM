@@ -61,7 +61,7 @@ export function FollowUpDialog({
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{mode === "done" ? "Follow-up done" : "Next step"}</DialogTitle>
-          <DialogDescription>{company} · every open deal needs a next step with a date.</DialogDescription>
+          <DialogDescription>{company}</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"

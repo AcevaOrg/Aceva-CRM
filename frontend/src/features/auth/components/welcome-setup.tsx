@@ -55,7 +55,7 @@ export function WelcomeSetupForm() {
 
   return (
     <>
-      <AuthHeading title="What the system records" description="Step 2 of 2: read this once. You can see your own history any time under Activity." />
+      <AuthHeading title="What the system records" description="Step 2 of 2. You can see your own history any time under Activity." />
       <div className="grid gap-3">
         <PolicyList title="We record" items={TRACKING_RECORDED} good />
         <PolicyList title="We never record" items={TRACKING_NEVER} />

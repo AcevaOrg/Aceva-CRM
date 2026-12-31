@@ -11,7 +11,7 @@ import { NativeSelect } from "@/components/ui/controls";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { SelectOrType } from "@/components/ui/select-or-type";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { EmpChip } from "@/components/shared/emp-chip";
 import { domainOf, EMAIL_RE, PICKABLE_SOURCES, SOURCE_LABEL } from "../logic";
 import { useCreateLead, useDuplicateCheck } from "../hooks";
@@ -74,10 +74,9 @@ export function AddLeadSheet({ open, onOpenChange }: { open: boolean; onOpenChan
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent size="lg">
+      <SheetContent size="lg" aria-describedby={undefined}>
         <SheetHeader>
           <SheetTitle>Add a lead</SheetTitle>
-          <SheetDescription>One owner, no duplicates: the email and the company&apos;s website are checked against every lead as you type.</SheetDescription>
         </SheetHeader>
         <form onSubmit={handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
           <SheetBody className="grid content-start gap-4">

@@ -81,7 +81,7 @@ export function LaterModuleSlot({
   if (isLive(`m${moduleNumber}`) && (slice.status === "ok" || slice.status === "unavailable")) return <>{moduleWidget}</>;
   return (
     <LiveSlot widgetKey={widgetKey} frame={frame} emptyText={emptyText}>
-      {() => frame(<WidgetEmpty>{`Available when Module ${moduleNumber} is switched on`}</WidgetEmpty>, "unavailable")}
+      {() => frame(<WidgetEmpty>Not switched on yet.</WidgetEmpty>, "unavailable")}
     </LiveSlot>
   );
 }

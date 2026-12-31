@@ -479,12 +479,13 @@ test('commission (M15.7): the Commission tab comes from the server; the Director
   await screenLoadsFromServer(director.page, '/sales/targets?tab=commission', /\/api\/v1\/sales\/commission$/);
   await expect(director.page.getByText('Commission rule', { exact: true })).toBeVisible();
   await expect(director.page.getByRole('button', { name: /Set the rate|Change the rate/ })).toBeVisible();
-  await expect(director.page.getByText('Every commission line.', { exact: false })).toBeVisible();
+  await expect(director.page.getByText('Commission is paid in PKR through payroll', { exact: false })).toBeVisible();
   await director.context.close();
   const { page, context } = await openAs(browser, HIRA, '/');
   await screenLoadsFromServer(page, '/sales/targets?tab=commission', /\/api\/v1\/sales\/commission$/);
-  await expect(page.getByText('Your own commission lines.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Commission is paid in PKR through payroll', { exact: false })).toBeVisible();
   await expect(page.getByText('Commission rule', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Set the rate|Change the rate/ })).toHaveCount(0);
   await context.close();
   // the server decides: Finance sees every line but not the rules; a salesperson cannot read the rules
   const fin = await apiAs(playwright, FINANCE);
@@ -493,6 +494,8 @@ test('commission (M15.7): the Commission tab comes from the server; the Director
   expect((await all.json()).scope).toBe('all');
   expect((await fin.get('/sales/commission/rules')).status()).toBe(404);
   const hira = await apiAs(playwright, HIRA);
-  expect((await (await hira.get('/sales/commission')).json()).scope).toBe('own');
+  const own = await (await hira.get('/sales/commission')).json();
+  expect(own.scope).toBe('own');
+  expect(own.lines.every((l: { earner: { empId: string } }) => l.earner.empId === HIRA)).toBe(true);
   expect((await hira.get('/sales/commission/rules')).status()).toBe(404);
 });

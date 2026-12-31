@@ -61,7 +61,7 @@ function LeadDetailInner({ id }: { id: string }) {
           title="This lead belongs to someone else"
           description={
             <span className="grid justify-items-center gap-3">
-              You can see that it exists and who owns it, but not the notes, activity or deal values. Ask the owner or the Director (sales manager) if you need to work with it.
+              View only. Ask the owner or the Director for access.
               <EmpChip empId={data.ownerEmpId} />
             </span>
           }
@@ -162,10 +162,7 @@ function LeadBody({ d }: { d: Detail }) {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <CardHeader>
-            <div>
-              <CardTitle>Activity</CardTitle>
-              <p className="text-[12.5px] text-muted-foreground">Every contact in time order. Auto items come from the connected tools.</p>
-            </div>
+            <CardTitle>Activity</CardTitle>
             <SegmentedControl
               size="sm"
               value={filter}
@@ -232,7 +229,7 @@ function LeadBody({ d }: { d: Detail }) {
                   ))}
                 </ul>
               ) : (
-                <p className="text-[13px] text-muted-foreground">No deals yet.{canWork ? " Create one when the lead shows interest." : ""}</p>
+                <p className="text-[13px] text-muted-foreground">No deals yet.</p>
               )}
             </CardContent>
           </Card>
@@ -268,7 +265,7 @@ function LeadBody({ d }: { d: Detail }) {
                   <CardTitle className="flex items-center gap-2">
                     <UserCog className="size-4 text-muted-foreground" /> Owner
                   </CardTitle>
-                  <p className="text-[12.5px] text-muted-foreground">Leads belong to Aceva. Moving a lead moves its open deals too.</p>
+                  <p className="text-[12.5px] text-muted-foreground">Moving a lead moves its open deals too.</p>
                 </div>
               </CardHeader>
               <CardContent>

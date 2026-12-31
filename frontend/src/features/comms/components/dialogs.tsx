@@ -30,7 +30,7 @@ export function DeleteMessageDialog({ message, onClose }: { message: Message; on
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Delete this message?</DialogTitle>
-          <DialogDescription>Others will see “Message deleted”. A record stays in the audit log, as company policy requires.</DialogDescription>
+          <DialogDescription>Others will see “Message deleted”. A record stays in the audit log.</DialogDescription>
         </DialogHeader>
         <p className="line-clamp-3 rounded-lg bg-muted px-3 py-2 text-[13px]">{message.body || "File message"}</p>
         <DialogFooter>
@@ -79,7 +79,7 @@ export function LinkTaskDialog({ message, onClose }: { message: Message; onClose
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Link to a task</DialogTitle>
-          <DialogDescription>Only tasks you can see are listed. The link shows on the message and in the conversation details.</DialogDescription>
+          <DialogDescription>Only tasks you can see are listed.</DialogDescription>
         </DialogHeader>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -182,10 +182,10 @@ export function NewConversationDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="md">
+      <DialogContent size="md" {...(allowChannel ? { "aria-describedby": undefined } : {})}>
         <DialogHeader>
           <DialogTitle>New conversation</DialogTitle>
-          <DialogDescription>Message one person, start a small group, or {allowChannel ? "create a channel." : "ask the Director or the CTO to create a channel."}</DialogDescription>
+          {!allowChannel && <DialogDescription>Only the Director or the CTO can create a channel.</DialogDescription>}
         </DialogHeader>
         {allowChannel && (
           <SegmentedControl

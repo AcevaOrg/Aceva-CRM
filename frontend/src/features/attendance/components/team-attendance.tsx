@@ -16,9 +16,9 @@ import type { BadgeTone } from "@/components/ui/badge";
 import { companyMonthKey, companyTodayDate, formatClock, formatMonth, formatTime, monthKey } from "@/lib/dates";
 import { isWorkingDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { useRegularMinutes, useWorkHours } from "../check-in-state";
+import { useRegularMinutes } from "../check-in-state";
 import { useHolidayList, useTeamMonth, useTeamToday } from "../hooks";
-import { hoursMinutes, minutesBetween, onTimeUntilLabel } from "../logic";
+import { hoursMinutes, minutesBetween } from "../logic";
 import { useAttendanceToday } from "../today";
 import type { TeamTodayRow, TodayState } from "../types";
 
@@ -38,7 +38,7 @@ function LoginGap({ r }: { r: TeamTodayRow }) {
   if (gap === null) return <span className="text-[11.5px] text-muted-foreground">No login yet</span>;
   const flag = gap > 30;
   return (
-    <Tip content="Minutes between check-in and the first login to the system (from activity tracking).">
+    <Tip content="Minutes from check-in to the first login.">
       <span tabIndex={0} className={cn("inline-flex items-center gap-1 text-[11.5px] outline-none", flag ? "font-medium text-[oklch(0.58_0.14_65)]" : "text-muted-foreground")}>
         {flag && <TriangleAlert className="size-3" />}
         Login {formatTime(r.firstLogin!)} · {gap >= 0 ? "+" : ""}
@@ -53,7 +53,6 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
   const holidays = useHolidayList();
   const today = useAttendanceToday(); // the server's work day: at 1 AM, the evening's date
   const holiday = holidays.find((h) => h.date === today);
-  const hours = useWorkHours();
   return (
     <QueryState query={q} isEmpty={(d) => d.length === 0} empty={<EmptyState compact icon={<Users />} title="No team to show" description="People who report to you appear here." />}>
       {(rows) => {
@@ -62,15 +61,15 @@ export function TeamTodayBoard({ compact }: { compact?: boolean }) {
           <div className="grid gap-4">
             {!compact && (
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatCard label="At work now" value={count(["in", "late"])} icon={<LogIn />} accent="var(--success)" hint={`a session is open · ${count(["checked_out"])} checked out`} />
-                <StatCard label="Late" value={count(["late"])} icon={<Clock />} accent="var(--warning)" hint={hours ? `after ${onTimeUntilLabel(hours)}` : "after the grace period"} />
-                <StatCard label="Not in yet" value={count(["not_in"])} icon={<UserX />} accent="var(--muted-foreground)" hint={holiday ? `${holiday.name} today` : "no check-in"} />
-                <StatCard label="On leave" value={count(["leave"])} icon={<Palmtree />} accent="var(--zone-finance)" hint="approved leave" />
+                <StatCard label="At work now" value={count(["in", "late"])} icon={<LogIn />} accent="var(--success)" hint={`${count(["checked_out"])} checked out`} />
+                <StatCard label="Late" value={count(["late"])} icon={<Clock />} accent="var(--warning)" />
+                <StatCard label="Not in yet" value={count(["not_in"])} icon={<UserX />} accent="var(--muted-foreground)" hint={holiday ? `${holiday.name} today` : undefined} />
+                <StatCard label="On leave" value={count(["leave"])} icon={<Palmtree />} accent="var(--zone-finance)" />
               </div>
             )}
             {(holiday || !isWorkingDay(today, holidays.map((h) => h.date))) && (
               <p className="rounded-lg border border-signal/60 bg-signal/20 px-3 py-2 text-[12.5px]">
-                {holiday ? `Today is ${holiday.name}, a public holiday.` : "Today is a weekend."} Nobody is marked late or absent today; check-ins are still recorded with their hours.
+                {holiday ? `Today is ${holiday.name}, a public holiday.` : "Today is a weekend."} Nobody is marked late or absent.
               </p>
             )}
             <ul className={cn("grid gap-2", !compact && "sm:grid-cols-2 xl:grid-cols-3")}>
@@ -103,13 +102,12 @@ export function TeamAttendance() {
   return (
     <div className="grid gap-8">
       <section>
-        <SectionTitle title="Today" description="Who is at work now (a session is open), the first check-in next to the first login from activity tracking, and the hours worked so far." />
+        <SectionTitle title="Today" />
         <TeamTodayBoard />
       </section>
       <section>
         <SectionTitle
           title={`Month summary · ${formatMonth(month)}`}
-          description={`${isCurrent ? "Working days so far this month. " : ""}Hours are the sum of each day's closed sessions; the regular hours of each day (now ${regular}) count as regular, the rest as additional (information only).`}
           actions={
             <div className="flex gap-1">
               <Button size="icon-sm" variant="outline" onClick={() => setMonth((m) => addMonths(m, -1))} aria-label="Previous month">
@@ -134,6 +132,19 @@ export function TeamAttendance() {
             { key: "absent", header: "Absent", align: "right", cell: (r) => <span className={cn("tabular", r.absent > 0 && "font-semibold text-danger")}>{r.absent}</span>, sortValue: (r) => r.absent },
             { key: "missed", header: "Missed check-out", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular">{r.missedCheckout}</span>, sortValue: (r) => r.missedCheckout },
             { key: "worked", header: "Worked (closed sessions)", align: "right", cell: (r) => <span className="tabular">{hoursMinutes(r.workedMinutes)}</span>, sortValue: (r) => r.workedMinutes },
+            {
+              key: "behind",
+              header: (
+                <Tip content="Includes a running session. This month counts up to today; past months count in full.">
+                  <span tabIndex={0} className="outline-none">
+                    Behind (month)
+                  </span>
+                </Tip>
+              ),
+              align: "right",
+              cell: (r) => <span className={cn("tabular", !!r.behindMinutes && "font-semibold text-[oklch(0.58_0.14_65)]")}>{r.behindMinutes === null ? "—" : hoursMinutes(r.behindMinutes)}</span>,
+              sortValue: (r) => r.behindMinutes ?? -1,
+            },
             { key: "regular", header: "Regular", align: "right", hideOnMobile: true, cell: (r) => <span className="tabular">{hoursMinutes(r.regularMinutes)}</span>, sortValue: (r) => r.regularMinutes },
             {
               key: "additional",

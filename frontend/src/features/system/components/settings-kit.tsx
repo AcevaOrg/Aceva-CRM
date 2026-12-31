@@ -34,7 +34,7 @@ import type { SettingsRecord, SettingsSectionKey, SettingsValues } from "../type
 export function useSectionAccess(section: SettingsSectionKey) {
   const viewer = useViewer();
   const meta = sectionMeta(section);
-  if (live12("e") && section === "security") return { canEdit: false, reason: "Read only: these rules are fixed in the system and cannot be changed here.", protected: false };
+  if (live12("e") && section === "security") return { canEdit: false, reason: "Read only: these rules are fixed in the system.", protected: false };
   if (live12("e") && !isLive("m15") && section === "sales") return { canEdit: false, reason: undefined, protected: false };
   const canManage = !!viewer?.can("settings.manage");
   const roleOk = !meta.protected || viewer?.employee.role === "director";
@@ -83,7 +83,7 @@ export function useSectionSaver(section: SettingsSectionKey) {
         if (!(await confirmAgain())) return false;
         await attempt();
       }
-      toast.success(`${meta.label} saved`, { description: "Logged in the audit trail." });
+      toast.success(`${meta.label} saved`);
       return true;
     } catch (e) {
       if (hasCode(e, "version_conflict") || hasCode(e, "nothing_changed")) {

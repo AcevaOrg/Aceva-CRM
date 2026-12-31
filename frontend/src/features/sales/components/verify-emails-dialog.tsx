@@ -35,7 +35,7 @@ export function VerifyEmailsDialog({ open, onOpenChange }: { open: boolean; onOp
             <MailCheck className="size-5" />
           </span>
           <DialogTitle>{result ? "Emails checked" : "Verify emails"}</DialogTitle>
-          <DialogDescription>Only valid emails can go into an outreach sequence. Checks go through Aceva so we know who asked for them.</DialogDescription>
+          <DialogDescription>Only valid emails can go into a sequence. Each check is recorded with who asked.</DialogDescription>
         </DialogHeader>
         {result ? (
           <div className="grid gap-3">

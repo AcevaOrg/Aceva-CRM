@@ -237,7 +237,7 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
       const posted = send && entry.status === "posted";
       toast.success(posted ? `${entry.number} finalized` : send ? `${entry.number} sent for approval` : `${entry.number} saved as a draft`, {
         description: posted
-          ? "It is in the books. Open it if you need to edit or delete it."
+          ? "It is in the books."
           : send
             ? live
               ? `It needs ${entry.requiredApproverLabel ?? "the Director's"} approval before it is in the books.`
@@ -259,7 +259,7 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
     <>
       <PageHeader
         title={editing ? `Edit draft ${editing.number}` : "New journal entry"}
-        description={live ? "Debits must equal credits before the entry can be finalized; a draft may be unbalanced. Press Enter in any line to add another." : "Debits must equal credits before the entry can be submitted. Press Enter in any line to add another."}
+        description={live ? "Debits must equal credits to finalize." : "Debits must equal credits to submit."}
         back={{ href: editing ? `/finance/ledger/${editing.id}` : "/finance/ledger", label: editing ? editing.number : "Ledger" }}
         seal="highly"
       />
@@ -272,8 +272,7 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
 
       {source && (
         <div className="mb-4 rounded-lg border border-border bg-muted/50 px-3 py-2 text-[13px]">
-          Entry for <span className="font-medium">{source.reference}</span> · {source.title} · {formatMoney(Number(source.amount), { exact: true })}. It is linked when you save. Choose the accounts and check
-          the amounts.
+          Entry for <span className="font-medium">{source.reference}</span> · {source.title} · {formatMoney(Number(source.amount), { exact: true })}. It is linked when you save.
           {source.postedIn.length > 0 && (
             <span className="block text-warning">Already in {source.postedIn.map((p) => p.number).join(", ")}. Saving again asks you to confirm.</span>
           )}
@@ -304,7 +303,7 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
           <Field label="Rate (PKR per USD)" htmlFor="je-rate" hint={currency === "USD" ? "Saved on the entry" : "Only for USD"}>
             <Input id="je-rate" inputMode="decimal" value={currency === "PKR" ? "1.00" : rate} disabled={currency === "PKR"} onChange={(e) => setRate(e.target.value)} placeholder="281.50" className="font-mono" />
           </Field>
-          <Field label="Notes" htmlFor="je-notes" hint={`Optional. Anything the approver or a later reader should know. ${notes.length} of 2000 characters.`} className="md:col-span-2 xl:col-span-5">
+          <Field label="Notes" htmlFor="je-notes" hint={`${notes.length} of 2000 characters.`} className="md:col-span-2 xl:col-span-5">
             <Textarea id="je-notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} rows={3} placeholder="For example: Hosting is prepaid for 12 months. The invoice is attached and the Director agreed by phone." />
           </Field>
         </Card>
@@ -313,7 +312,7 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
           <div role="alert" className="flex items-start gap-3 rounded-xl border border-danger/30 bg-danger/8 px-4 py-3 text-[13px]">
             <Lock className="mt-0.5 size-4 shrink-0 text-danger" />
             <p>
-              <span className="font-semibold">{formatMonthKey(month)} is closed.</span> Entries can&apos;t be dated in a closed month. Only the Director can reopen it (the reopening is logged and the CEO / Founder / Owner is notified), or date the entry in an open month.
+              <span className="font-semibold">{formatMonthKey(month)} is closed.</span> Date the entry in an open month, or ask the Director to reopen it.
             </p>
           </div>
         )}
@@ -447,7 +446,7 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
             {live ? (
               <span className="text-muted-foreground">
                 {check.debit > 0 ? `${formatMoney(baseTotal, { exact: true })}${capital ? " · share capital or loan" : ""} · ` : ""}
-                Finalizing puts an ordinary entry in the books at once. A large one (limit in Settings), share capital or a loan goes to the Director first.
+                Finalizing books it at once. Large entries, share capital and loans go to the Director.
               </span>
             ) : route.blocked ? (
               <span className="text-danger">{DIRECTOR_MADE_IT}</span>
@@ -524,10 +523,9 @@ function ComposerForm({ draft, notEditable, source }: { draft?: JournalEntry; no
 function PartyKindDialog({ onChoose, onClose }: { onChoose: (kind: Party["kind"]) => void; onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent size="sm">
+      <DialogContent size="sm" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Add a client or a vendor</DialogTitle>
-          <DialogDescription>Which one do you want to add to this line?</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <Button type="button" variant="outline" onClick={() => onChoose("client")}>

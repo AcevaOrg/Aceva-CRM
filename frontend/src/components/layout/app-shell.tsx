@@ -58,10 +58,9 @@ function ShortcutsDialog() {
   const setOpen = useUi((s) => s.setShortcuts);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent size="sm">
+      <DialogContent size="sm" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Every action is also a visible button.</DialogDescription>
         </DialogHeader>
         <ul className="grid gap-2">
           {SHORTCUTS.map(([keys, label]) => (
@@ -89,7 +88,7 @@ function IdleDialog({ secondsLeft, onStay }: { secondsLeft: number; onStay: () =
           <DialogTitle>Still there?</DialogTitle>
           <DialogDescription>
             You&apos;ll be signed out in <span className="font-mono font-semibold text-foreground tabular">0:{String(secondsLeft).padStart(2, "0")}</span> because there
-            was no activity. This keeps company data safe on shared or unattended computers.
+            was no activity.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

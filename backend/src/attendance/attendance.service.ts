@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { AttendanceMonthResponse, CheckInWindow, TeamMonthResponse, TeamTodayResponse, TeamTodayState, TodayResponse } from '@aceva/contracts';
+import {
+  hoursBehind, hoursPeriod, monthRangeOf, scheduleInForceOn, weekRangeOf,
+  type AttendanceMonthResponse, type CheckInWindow, type HoursBehindInput, type MyHoursResponse, type TeamMonthResponse, type TeamTodayResponse,
+  type TeamTodayState, type TodayResponse,
+} from '@aceva/contracts';
 import { SessionService } from '../auth/session/session.service';
 import type { Actor } from '../access/access.types';
 import { AuditService } from '../access/audit.service';
@@ -13,9 +17,9 @@ import type { AttendanceSession } from '../generated/prisma/client';
 import { JobRunner } from '../jobs/job-runner.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { averageClock, checkInAllowedFrom, clockOf, DEFAULT_REGULAR_MINUTES, shiftNow } from './attendance-rules';
-import { AttendanceDaysService, type EmployeeSpan, type LoadedPeriod } from './attendance-days.service';
+import { AttendanceDaysService, type DayEval, type EmployeeSpan, type LoadedPeriod } from './attendance-days.service';
 import { lockAttendanceMonth } from './attendance-month-lock';
-import { checkInRefusal, effectiveIn, effectiveOut } from './attendance-sessions';
+import { checkInRefusal, effectiveIn, effectiveOut, isOpen } from './attendance-sessions';
 import { AttendanceSessionsService, sessionView } from './attendance-sessions.service';
 import { badRequest, conflict, forbidden, isOverlapError, notFound, periodLocked, tooManySessions, tooSoonAfterCheckOut } from './errors';
 import { type CalendarSlice, scheduleView, WorkCalendarService } from './work-calendar.service';
@@ -144,6 +148,27 @@ export class AttendanceService {
       checkInWindow: official.window,
       nextCheckIn: await this.nextCheckIn(official.date, official.window, slice.scheduleOn(official.date)?.startMinute),
     };
+  }
+
+  /**
+   * The caller's hours behind for the CURRENT week (Monday to Sunday) and month, up to and including today (attendance-hours.ts in
+   * the contracts). Only the caller's own figures: the route takes no employee. Read only, so a locked month works too.
+   * Today is the day GET /attendance/today reports (the open session's work day while one runs).
+   */
+  async myHours(actor: Actor): Promise<MyHoursResponse> {
+    const now = this.clock.now();
+    const calendarDay = pkDate(now);
+    const [slice, open] = await Promise.all([this.calendar.slice(addDays(calendarDay, -1), calendarDay), this.sessions.openOf(actor.id)]);
+    const date = open ? dayOf(open.workDate) : slice.workDayOf(now);
+    const week = weekRangeOf(date);
+    const month = monthRangeOf(date);
+    const from = week.from < month.from ? week.from : month.from;
+    // Stored day totals and approved leave are enough; the running session comes from `open`.
+    const period = await this.days.load([actor.id], from, date, calendarDay, this.prisma, false);
+    const employee = period.employees[0];
+    if (!employee) throw notFound('Employee not found');
+    const evals = daysBetween(from, date).map((d) => this.days.evaluate(period, employee, d));
+    return { ...hoursBehind(hoursInputOf(period, employee, evals, date, now, open)), serverTime: now.toISOString() };
   }
 
   // ------------------------------------------------------------------ check-in / check-out
@@ -329,14 +354,16 @@ export class AttendanceService {
     const today = this.today();
     const ids = await this.peopleBelow(actor.id, from, to);
     const period = await this.days.load(ids, from, to, today);
+    const now = this.clock.now();
+    const workDay = period.slice.workDayOf(now);
     return {
       month,
       monthWorkingDays: period.slice.workingDayList(from, to).length,
-      rows: period.employees.map((e) => this.teamRow(period, e)),
+      rows: period.employees.map((e) => this.teamRow(period, e, now, workDay)),
     };
   }
 
-  private teamRow(period: LoadedPeriod, e: EmployeeSpan) {
+  private teamRow(period: LoadedPeriod, e: EmployeeSpan, now: Date, workDay: string) {
     const row = {
       empId: e.empId,
       name: e.fullName,
@@ -352,12 +379,15 @@ export class AttendanceService {
       workingDays: 0,
       avgCheckIn: null as string | null,
       avgLoginGapMin: null as number | null,
+      behindMinutes: null as number | null,
     };
     const checkIns: number[] = [];
     const gaps: number[] = [];
     const lastCounted = period.to < period.today ? period.to : period.today;
+    const evals: DayEval[] = [];
     for (let d = period.from; d <= period.to; d = addDays(d, 1)) {
       const day = this.days.evaluate(period, e, d);
+      evals.push(day);
       if (!day.employed) continue;
       if (day.missedCheckout) row.missedCheckouts++;
       row.autoCheckouts += day.autoCheckouts;
@@ -378,8 +408,53 @@ export class AttendanceService {
     }
     row.avgCheckIn = averageClock(checkIns);
     row.avgLoginGapMin = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null;
+    row.behindMinutes = this.teamBehind(period, e, evals, now, workDay);
     return row;
   }
+
+  /**
+   * "Behind (month)" for one person in the team summary: the same calculation as their own Monthly hours behind card. The current
+   * month counts up to today (the open session's work day while one runs, as on their own screen); a past month the whole month.
+   * A month that has not started yet by the work day (the 1st of a month from 2 AM to noon) owes nothing yet: 0.
+   * Null when no work schedule is in force.
+   */
+  private teamBehind(period: LoadedPeriod, e: EmployeeSpan, evals: DayEval[], now: Date, workDay: string): number | null {
+    const openDay = evals.find((d) => d.open && d.date <= workDay);
+    const open = openDay?.sessions.find(isOpen) ?? null;
+    const today = openDay ? openDay.date : workDay;
+    const input = hoursInputOf(period, e, evals, today, now, open);
+    const lastCounted = period.to < today ? period.to : today;
+    if (lastCounted < period.from) return scheduleInForceOn(input.schedules, period.from) ? 0 : null;
+    if (!scheduleInForceOn(input.schedules, lastCounted)) return null;
+    return hoursPeriod(input, period.from, period.to).behindMinutes;
+  }
+}
+
+/**
+ * The input of the hours-behind calculation (attendance-hours.ts) for one person: every schedule, the loaded holidays, approved leave
+ * and the stored worked minutes of the evaluated days, plus the running session (`open`) up to `now`, on its own work day.
+ */
+function hoursInputOf(period: LoadedPeriod, employee: EmployeeSpan, evals: readonly DayEval[], today: string, now: Date, open: AttendanceSession | null): HoursBehindInput {
+  const leave: Record<string, number> = {};
+  const workedMinutes: Record<string, number> = {};
+  for (const d of evals) {
+    if (d.leave) leave[d.date] = d.leave.fraction;
+    if (d.hours?.workedMinutes) workedMinutes[d.date] = d.hours.workedMinutes;
+  }
+  const since = open ? effectiveIn(open) : null;
+  if (open && since && isOpen(open)) {
+    const day = dayOf(open.workDate);
+    workedMinutes[day] = (workedMinutes[day] ?? 0) + Math.max(0, Math.floor((now.getTime() - since.getTime()) / 60_000));
+  }
+  return {
+    today,
+    schedules: period.slice.schedules.map((s) => ({ effectiveFrom: dayOf(s.effectiveFrom), workingWeekdays: s.workingWeekdays, regularMinutesPerDay: s.regularMinutesPerDay })),
+    holidays: [...period.slice.holidays.keys()],
+    leave,
+    joiningDate: employee.joiningDate,
+    lastWorkingDay: employee.lastWorkingDay,
+    workedMinutes,
+  };
 }
 
 /**

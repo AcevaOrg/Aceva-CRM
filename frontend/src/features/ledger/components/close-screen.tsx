@@ -48,7 +48,7 @@ function Close() {
     <>
       <PageHeader
         title="Month close"
-        description="When the checklist is complete the finance person runs the close and the Director approves it. The month is then locked and its statements saved as a snapshot."
+        description="Closing locks the month. The Director approves."
         seal="highly"
       />
       <div className="grid gap-6">
@@ -56,7 +56,7 @@ function Close() {
           <OpenPeriod key={p.month} period={p} />
         ))}
         <section>
-          <SectionTitle title="Closed months" description="Only the Director or the Owner can reopen a closed month, with a step-up check and a written reason. Reopening is logged and alerted." />
+          <SectionTitle title="Closed months" description="Only the Director or the Owner can reopen a month, with a reason and the password. It is logged and alerted." />
           <ClosedTable periods={closed} />
         </section>
       </div>
@@ -160,11 +160,11 @@ function OpenPeriod({ period }: { period: FinancePeriod }) {
                   </span>
                 </Tip>
               ) : canApprove ? (
-                <MakerCheckerNote reason="The finance person runs the close when every item is done. Then it comes to you for approval." />
+                <MakerCheckerNote reason="Finance runs the close; then it comes to you for approval." />
               ) : (
                 <ViewOnlyNote>View only. The finance person runs the close and the Director approves it.</ViewOnlyNote>
               )}
-              {!allDone && <p className="text-[12.5px] text-muted-foreground">Finish the checklist first. Every item updates live from the ledger.</p>}
+              {!allDone && <p className="text-[12.5px] text-muted-foreground">Finish the checklist first.</p>}
             </>
           )}
           {period.status === "closing" && canApprove && !isMaker && (
@@ -245,7 +245,7 @@ function RevaluationDialog({ month, onClose }: { month: string; onClose: () => v
       <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>Revalue USD balances for {formatMonthKey(month)}</DialogTitle>
-          <DialogDescription>USD balances are restated at the month-end rate. The gain or loss is posted to profit and loss (plan §13).</DialogDescription>
+          <DialogDescription>USD balances are restated at the month-end rate; the gain or loss goes to profit and loss.</DialogDescription>
         </DialogHeader>
         <Field label="Month-end rate (PKR per USD)" htmlFor="rv-rate" className="max-w-56">
           <Input id="rv-rate" inputMode="decimal" placeholder="283" value={rateText} onChange={(e) => setRateText(e.target.value)} className="font-mono" />
@@ -368,14 +368,14 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
                       onClick={async () => {
                         const reason = await askReason({
                           title: `Reopen ${formatMonthKey(p.month)}`,
-                          description: "Reopening lets entries be dated in this month again. It is logged in the audit trail and the CEO / Founder / Owner is notified.",
+                          description: "Entries can be dated in this month again. It is logged and the CEO / Founder / Owner is notified.",
                           confirmLabel: "Continue",
                           destructive: true,
                         });
                         if (!reason) return;
                         if (!(await stepUp({ action: `Reopen ${formatMonthKey(p.month)}`, detail: reason }))) return;
                         await reopen.mutateAsync({ month: p.month, reason });
-                        toast.warning(`${formatMonthKey(p.month)} reopened`, { description: "The CEO / Founder / Owner is notified. Close it again when the fix is posted." });
+                        toast.warning(`${formatMonthKey(p.month)} reopened`, { description: "Close it again when the fix is posted." });
                       }}
                     >
                       <LockOpen /> Reopen
@@ -388,7 +388,7 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
         </TBody>
       </Table>
       <p className="flex items-center gap-2 border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
-        <RotateCcw className="size-3.5" /> Statements of closed months never change; they are saved as fixed snapshots.
+        <RotateCcw className="size-3.5" /> Statements of closed months never change.
       </p>
       {noted && <PeriodNotesSheet month={noted} onClose={() => setNoted(null)} />}
     </Card>

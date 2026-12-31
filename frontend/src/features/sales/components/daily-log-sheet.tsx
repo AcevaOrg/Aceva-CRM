@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useSubmitDailyLog } from "../hooks";
 import type { ManualDailyLog, SelfReported } from "../types";
 import { SELF_REPORTED_FIELDS } from "./sales-ui";
@@ -18,7 +18,7 @@ export function DailyLogSheet({ open, onOpenChange, existing }: { open: boolean;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {/* Content unmounts when closed, so the form starts fresh on every open. */}
-      <SheetContent size="md">
+      <SheetContent size="md" aria-describedby={undefined}>
         <LogForm existing={existing} onDone={() => onOpenChange(false)} />
       </SheetContent>
     </Sheet>
@@ -40,7 +40,6 @@ function LogForm({ existing, onDone }: { existing?: ManualDailyLog; onDone: () =
     <>
         <SheetHeader>
           <SheetTitle>Log my sales day</SheetTitle>
-          <SheetDescription>Work done outside Apollo and the outreach mailboxes. Takes about 2 minutes, before you check out.</SheetDescription>
         </SheetHeader>
         <SheetBody className="grid content-start gap-5">
           <div className="flex gap-2.5 rounded-lg border border-info/30 bg-info/10 px-3 py-2.5 text-[12.5px]">
@@ -76,7 +75,7 @@ function LogForm({ existing, onDone }: { existing?: ManualDailyLog; onDone: () =
               </li>
             ))}
           </ul>
-          <Field label="Note (optional)" htmlFor="log-note" hint="For example: two walk-in inquiries at the expo stand.">
+          <Field label="Note (optional)" htmlFor="log-note">
             <Textarea id="log-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: met three shop owners during a field visit" />
           </Field>
         </SheetBody>

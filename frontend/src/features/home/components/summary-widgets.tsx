@@ -49,7 +49,7 @@ function TeamKpiCards({ f }: { f: TeamFigures }) {
       <StatCard
         label="Overdue tasks"
         value={f.tasksPending ? <SkeletonText className="h-6 w-12" /> : f.overdue}
-        hint={f.overdue ? "Needs attention" : "All on track"}
+       
         icon={<AlarmClock />}
         accent={f.overdue ? "var(--danger)" : "var(--success)"}
         onClick={() => router.push("/tasks?view=list")}

@@ -22,6 +22,24 @@ for (const s of SCREENS) {
   });
 }
 
+test('My attendance shows the three hours cards from the server, and the month total next to "Hours by day"', async ({ browser, playwright }) => {
+  const { page, context } = await openAs(browser, DEV, '/');
+  await screenLoadsFromServer(page, '/attendance', /\/api\/v1\/attendance\/me\/hours$/);
+  for (const name of ['Weekly hours behind', 'Monthly hours behind', 'Total hours this month']) await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(page.getByTestId('month-worked')).toBeVisible();
+  const api = await apiAs(playwright, DEV);
+  const hours = await api.get('/attendance/me/hours');
+  expect(hours.status()).toBe(200);
+  const body = await hours.json();
+  expect(body.date).toBe((await (await api.get('/attendance/today')).json()).date);
+  for (const p of [body.week, body.month]) {
+    // When not ahead, Required - Worked = Behind + Left today; when ahead, nothing is behind or left.
+    if (p.aheadMinutes > 0) expect([p.behindMinutes, p.leftTodayMinutes]).toEqual([0, 0]);
+    else expect(p.requiredMinutes - p.workedMinutes).toBe(p.behindMinutes + p.leftTodayMinutes);
+  }
+  await context.close();
+});
+
 test('checking in on the attendance screen is recorded by the server, with the server time, at any time of day', async ({ browser, playwright }) => {
   const { page, context } = await openAs(browser, DEV, '/');
   await screenLoadsFromServer(page, '/attendance', /\/api\/v1\/attendance\/today$/);

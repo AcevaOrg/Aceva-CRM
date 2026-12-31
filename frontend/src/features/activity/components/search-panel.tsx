@@ -92,7 +92,7 @@ export function SearchPanel() {
 
       {records.length > rows.length && (
         <p className="text-[12.5px] text-muted-foreground">
-          {records.length} records, shown as {rows.length} rows: the same thing done again on a day is one row with how many times and every time. The export has every record.
+          {records.length} records, shown as {rows.length} rows; repeats on a day are grouped. The export has every record.
         </p>
       )}
       <DataTable<EventGroup>

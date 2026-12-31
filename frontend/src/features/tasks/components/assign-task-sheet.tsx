@@ -200,7 +200,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
     <>
         <SheetHeader>
           <SheetTitle>Assign a task</SheetTitle>
-          <SheetDescription>One owner, a size and a deadline. You can assign only to people below you.</SheetDescription>
+          <SheetDescription>You can assign only to people below you.</SheetDescription>
         </SheetHeader>
         <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
           <SheetBody className="grid content-start gap-5">
@@ -217,7 +217,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
             <Field label="Title" htmlFor="t-title" required error={formState.errors.title?.message}>
               <Input id="t-title" autoFocus placeholder="What must be done" {...register("title")} aria-invalid={!!formState.errors.title} />
             </Field>
-            <Field label="Task work" htmlFor="t-desc" hint="What has to be done, with any links, and what “done” looks like.">
+            <Field label="Task work" htmlFor="t-desc">
               <Textarea id="t-desc" rows={3} placeholder="Describe the work: the steps, the links, what 'done' looks like" {...register("description")} />
             </Field>
 
@@ -231,7 +231,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
                   )}
                 />
               </Field>
-              <Field label="Project or client" htmlFor="t-project" hint="Optional. Lets finance show profit by project.">
+              <Field label="Project or client" htmlFor="t-project" hint="Optional.">
                 <NativeSelect id="t-project" {...register("projectId")}>
                   <option value="">No project</option>
                   {projects.data?.map((p) => (
@@ -282,7 +282,7 @@ function AssignTaskForm({ presetAssignee, onClose }: { presetAssignee?: string; 
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field label="Estimated hours" htmlFor="t-hours" hint="Filled in from the size." error={formState.errors.estimatedHours?.message}>
+              <Field label="Estimated hours" htmlFor="t-hours" error={formState.errors.estimatedHours?.message}>
                 <Input id="t-hours" type="number" step="0.5" min="0.5" placeholder="4" {...register("estimatedHours", { valueAsNumber: true })} />
               </Field>
               <Field label="Start date" htmlFor="t-start">
@@ -421,7 +421,7 @@ export function AssignTaskSheet({ open, onOpenChange, presetAssignee }: { open: 
             <>
               <SheetHeader>
                 <SheetTitle>Assign a task</SheetTitle>
-                <SheetDescription>One owner, a size and a deadline. You can assign only to people below you.</SheetDescription>
+                <SheetDescription>You can assign only to people below you.</SheetDescription>
               </SheetHeader>
               <SheetBody>
                 <ListSkeleton rows={6} />

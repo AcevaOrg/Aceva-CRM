@@ -67,7 +67,7 @@ function Statements({ books }: { books?: React.ReactNode }) {
       <div className="print:hidden">
         <PageHeader
           title="Financial statements"
-          description="Prepared by the Finance Manager. The general ledger is shown for reference; you choose what goes into each statement, and the totals are worked out for you."
+          description="The general ledger is for reference only."
           seal="highly"
         />
       </div>
@@ -170,7 +170,7 @@ function NewStatementDialog({ type, onClose, onCreated }: { type: FinanceStateme
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>New {SHORT[type].toLowerCase()}</DialogTitle>
-          <DialogDescription>It starts empty, as a draft. You add the lines.</DialogDescription>
+          <DialogDescription>It starts as an empty draft.</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-3"
@@ -555,7 +555,7 @@ function ReferencePanel({ type, from, to, lines, onAdd }: { type: FinanceStateme
       <CardHeader className="pb-2">
         <div>
           <CardTitle>General ledger, for reference</CardTitle>
-          <CardDescription>Finalized entries of this period. Nothing is added unless you add it.</CardDescription>
+          <CardDescription>Finalized entries of this period.</CardDescription>
         </div>
       </CardHeader>
       <div className="grid gap-2 px-4 pb-3">

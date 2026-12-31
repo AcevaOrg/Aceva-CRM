@@ -53,7 +53,7 @@ function HandoverRow({ h, canManage }: { h: DealHandover; canManage: boolean }) 
         <p className="text-[13px] font-medium">
           {h.dealNumber} · {h.clientName} · <Money value={h.value} />
         </p>
-        <p className="text-[12px] text-muted-foreground">{h.candidates.length} clients have exactly this name. Choose the right one; nothing is picked for you.</p>
+        <p className="text-[12px] text-muted-foreground">{h.candidates.length} clients have exactly this name.</p>
       </div>
       {canManage && (
         <div className="flex items-center gap-2">
@@ -105,7 +105,7 @@ export function BillingOverviewPanel() {
               <CardTitle className="flex items-center gap-2">
                 <Users className="size-4" /> Won deals waiting for their client
               </CardTitle>
-              <CardDescription>Several clients have the same name as the deal&apos;s client. The draft invoice is made once the right client is chosen.</CardDescription>
+              <CardDescription>The draft invoice is made once the right client is chosen.</CardDescription>
             </div>
           </CardHeader>
           <CardContent>
@@ -126,7 +126,6 @@ export function BillingOverviewPanel() {
             <p className="text-[13.5px] font-semibold">
               From sales: {o.draftsFromSales.length} draft invoice{o.draftsFromSales.length === 1 ? "" : "s"} to check
             </p>
-            <p className="text-[12.5px] text-muted-foreground">Created automatically when a deal was marked Won. Check the scope and amount, then issue it.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {o.draftsFromSales.map((d) => (
@@ -141,9 +140,9 @@ export function BillingOverviewPanel() {
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Billed this month" value={<Money value={o.billedThisMonth} compact />} icon={<Receipt />} accent="var(--zone-finance)" hint="All currencies, in PKR" />
-        <StatCard label="Collected this month" value={<Money value={o.collectedThisMonth} compact />} icon={<HandCoins />} accent="var(--success)" hint={o.usdRate ? `USD at ${o.usdRate} PKR` : "USD at each invoice's own rate"} />
-        <StatCard label="Outstanding" value={<Money value={o.outstanding} compact />} icon={<Banknote />} accent="var(--info)" hint="Sent, part paid and overdue" onClick={() => router.push("/billing?tab=invoices")} />
+        <StatCard label="Billed this month" value={<Money value={o.billedThisMonth} compact />} icon={<Receipt />} accent="var(--zone-finance)" />
+        <StatCard label="Collected this month" value={<Money value={o.collectedThisMonth} compact />} icon={<HandCoins />} accent="var(--success)" hint={o.usdRate ? `USD at ${o.usdRate} PKR` : undefined} />
+        <StatCard label="Outstanding" value={<Money value={o.outstanding} compact />} icon={<Banknote />} accent="var(--info)" onClick={() => router.push("/billing?tab=invoices")} />
         <StatCard
           label="Overdue"
           value={<span className={o.overdueCount ? "text-danger" : undefined}>{o.overdueCount}</span>}
@@ -176,7 +175,7 @@ export function BillingOverviewPanel() {
           </CardHeader>
           <CardContent className="grid gap-1">
             {o.overdue.length === 0 && o.upcomingDue.length === 0 ? (
-              <EmptyState compact icon={<CalendarClock />} title="Nothing due soon" description="No invoices are overdue or due in the next 14 days." />
+              <EmptyState compact icon={<CalendarClock />} title="Nothing due soon" />
             ) : (
               <>
                 {o.overdue.map((inv) => (
@@ -195,7 +194,6 @@ export function BillingOverviewPanel() {
         <CardHeader>
           <div>
             <CardTitle>Renewals in the next 14 days</CardTitle>
-            <CardDescription>Aceva&apos;s own tools and services. The owner is reminded before each one renews.</CardDescription>
           </div>
           <Button variant="ghost" size="sm" asChild>
             <Link href="/billing/subscriptions?tab=renewals">

@@ -341,7 +341,7 @@ function LedgerSheet() {
     <>
       <PageHeader
         title="Spreadsheet"
-        description="The ledger as rows and columns. Amounts are in PKR. Posted rows are read-only; editing one creates a correcting draft that goes through normal approval."
+        description="Amounts in PKR. Editing a posted row creates a correcting draft."
         seal="highly"
         actions={
           <>
@@ -445,7 +445,7 @@ function LedgerSheet() {
           <Input value={quick} onChange={(e) => setQuick(e.target.value)} placeholder="Search every column" className="pl-8" aria-label="Search every column" />
         </div>
         <div className="flex gap-1">
-          <Tip content="Save the toolbar, column filters, sort and column layout as a view">
+          <Tip content="Save as a view">
             <Button variant="outline" size="icon" onClick={() => setNaming(true)} aria-label="Save view">
               <Save />
             </Button>
@@ -552,8 +552,8 @@ function LedgerSheet() {
       <p className="mt-2 flex items-center gap-1.5 text-[12px] text-muted-foreground">
         <Bookmark className="size-3.5" />{" "}
         {canEdit
-          ? "Double-click a cell to edit. A draft changes in place; a posted row makes correcting drafts. Every edit, import and export is logged."
-          : "View only. The finance person edits and imports entries; the Director approves them."}
+          ? "Double-click a cell to edit. Every edit, import and export is logged."
+          : "View only. The finance person edits and imports entries."}
       </p>
 
       {edit && (
@@ -652,7 +652,7 @@ function CorrectionDialog({ edit, busy, onClose, onConfirm }: { edit: PendingEdi
             {field !== "description" && row.currency === "USD" ? ` The amount is in USD, the currency of ${row.entryNumber}.` : ""}
           </li>
         </ol>
-        <Field label="Reason (optional)" htmlFor="correction-reason" hint="Saved with both drafts and in the audit log. Left empty, the server writes one from the change." error={reasonOk ? undefined : "A reason is 5 to 500 characters."}>
+        <Field label="Reason (optional)" htmlFor="correction-reason" hint="Saved in the audit log. Left empty, one is written from the change." error={reasonOk ? undefined : "A reason is 5 to 500 characters."}>
           <Textarea id="correction-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: the invoice was for 125,000, not 152,000" maxLength={500} />
         </Field>
         <div className="flex items-center gap-2">
@@ -697,7 +697,7 @@ function ViewDialog({
           <DialogTitle>{mode === "new" ? "Save this view" : "Rename or share this view"}</DialogTitle>
           <DialogDescription>
             {mode === "new"
-              ? "Keeps the period and filters, the column filters, the sort, the column layout and the totals formula, for example “November expenses by project”."
+              ? "Keeps the filters, sort, column layout and totals formula."
               : "Change the name, or who can use the view."}
           </DialogDescription>
         </DialogHeader>
@@ -715,7 +715,7 @@ function ViewDialog({
             <Switch id="view-shared" checked={shared} onCheckedChange={setShared} className="mt-0.5" />
             <div className="grid gap-0.5">
               <Label htmlFor="view-shared">Share with finance and management</Label>
-              <p className="text-xs text-muted-foreground">Everyone who can open the spreadsheet can use the view. Only you can change or delete it. It stores settings, not figures.</p>
+              <p className="text-xs text-muted-foreground">Anyone who can open the spreadsheet can use it; only you can change or delete it.</p>
             </div>
           </div>
           {mode === "edit" && (

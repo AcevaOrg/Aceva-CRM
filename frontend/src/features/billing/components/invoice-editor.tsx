@@ -206,7 +206,6 @@ function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
     <>
       <PageHeader
         title={existing ? `Edit ${existing.number}` : "New invoice"}
-        description="Fill in the details on the left. The right side shows exactly what the customer will receive."
         seal="confidential"
         back={existing ? { href: `/billing/invoices/${existing.id}`, label: existing.number } : { href: "/billing?tab=invoices", label: "Invoices" }}
         actions={
@@ -268,7 +267,7 @@ function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
                     <Input id="periodEnd" type="date" {...register("periodEnd")} disabled={!!existing} />
                   </Field>
                   <p className="text-[12px] text-muted-foreground sm:col-span-3">
-                    A new invoice is created at the start of each period from this one. The customer gets the same reminder schedule each time.
+                    A new invoice is created at the start of each period.
                   </p>
                 </div>
               )}
@@ -299,7 +298,7 @@ function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
             <CardHeader>
               <div>
                 <CardTitle>Lines</CardTitle>
-                <CardDescription>{LIVE ? "No sales tax is added to invoices (decision D13)." : "Tax: 15% Sindh sales tax on services for local customers; exports are zero-rated."}</CardDescription>
+                <CardDescription>{LIVE ? "No sales tax is added to invoices." : "Tax: 15% Sindh sales tax on services for local customers; exports are zero-rated."}</CardDescription>
               </div>
             </CardHeader>
             <CardContent className="grid gap-3">
@@ -347,8 +346,7 @@ function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
               <div>
                 <CardTitle>Reminders</CardTitle>
                 <CardDescription>
-                  The client gets them by email once customer emails are set up in the billing settings; the assigned staff member is reminded in the app. Paid and cancelled
-                  invoices never get a reminder.
+                  Sent by email once customer emails are on.
                 </CardDescription>
               </div>
             </CardHeader>
@@ -378,7 +376,7 @@ function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
 
           <Card>
             <CardContent className="grid gap-4 pt-5">
-              <Field label="Description (optional)" htmlFor="description" hint="What the invoice is for, in a sentence or two.">
+              <Field label="Description (optional)" htmlFor="description">
                 <Textarea id="description" rows={2} maxLength={2000} placeholder="For example: Website maintenance for January" {...register("description")} />
               </Field>
               <Field label="Note on the invoice (optional)" htmlFor="notes" hint="Shown to the customer under the payment details.">
@@ -387,7 +385,7 @@ function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
               <NotesField
                 id="internalNotes"
                 label="Internal note (optional)"
-                hint="Only your team sees this. It is never printed on the invoice or sent to the customer."
+                hint="Only your team sees this; never printed or sent to the customer."
                 value={v.internalNotes ?? ""}
                 onChange={(text) => setValue("internalNotes", text)}
                 placeholder="For example: We agreed a 5% discount by phone. Follow up on the 20th if unpaid."
@@ -436,7 +434,7 @@ function InvoiceEditorForm({ existing }: { existing?: Invoice }) {
 function ReminderTimeline({ due, schedule }: { due?: Date; schedule: { offsetDays: number; date: Date; label: string }[] }) {
   if (!due) return null;
   if (!schedule.length)
-    return <p className="rounded-lg bg-muted p-3 text-[12.5px] text-muted-foreground">No reminders. The customer only receives the invoice itself.</p>;
+    return <p className="rounded-lg bg-muted p-3 text-[12.5px] text-muted-foreground">No reminders.</p>;
   const first = schedule[0].offsetDays;
   const last = schedule[schedule.length - 1].offsetDays;
   const span = Math.max(1, last - first);

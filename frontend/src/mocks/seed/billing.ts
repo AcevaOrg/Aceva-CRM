@@ -179,7 +179,7 @@ export function seedSubscriptions(): Subscription[] {
       id: "sub-apollo", vendor: "Apollo.io", product: "Sales prospecting and sequences", category: "sales_tools", ownerEmpId: "ACV-0003",
       plan: "Professional · 3 seats", seats: 3, cost: pkr(83160), period: "monthly", renewalDate: daysFromNow(6, "00:00"), status: "active", alertDaysBefore: 7,
       usage: { metric: "Export credits", used: 3820, limit: 6000, unit: "credits", source: "api", updatedAt: minutesAgo(14), trend: [1900, 2300, 2650, 2980, 3260, 3510, 3820] },
-      notes: "Master API key used by Module 16 is changed every 3 months.",
+      notes: "Master API key used by the sales tools is changed every 3 months.",
     },
     {
       id: "sub-mv", vendor: "MillionVerifier", product: "Email verification credits", category: "sales_tools", ownerEmpId: "ACV-0003",
@@ -217,7 +217,7 @@ export function seedSubscriptions(): Subscription[] {
     {
       id: "sub-salesforce", vendor: "Salesforce", product: "Sales Cloud", category: "crm", ownerEmpId: "ACV-0003",
       plan: "Not in use", cost: pkr(0), period: "monthly", renewalDate: daysFromNow(-40, "00:00"), status: "cancelled", alertDaysBefore: 7,
-      notes: "Not connected. Module 15 already does this job; connect only if a client requires it (plan §21).",
+      notes: "Not connected. The built-in sales tools already do this job; connect only if a client requires it.",
     },
     {
       id: "sub-vps", vendor: "Hetzner Cloud", product: "VPS for app.acevatech.com", category: "hosting", ownerEmpId: "ACV-0004",
@@ -250,7 +250,7 @@ export function seedSubscriptions(): Subscription[] {
 export function seedRenewalDecisions(): RenewalDecision[] {
   return [
     { id: "rd1", subscriptionId: "sub-apollo", decision: "changed", at: daysFromNow(-24, "12:00"), by: "ACV-0003", note: "Upgraded from Basic to Professional for sequences and the dialer.", newCost: pkr(83160) },
-    { id: "rd2", subscriptionId: "sub-salesforce", decision: "cancelled", at: daysFromNow(-40, "10:30"), by: "ACV-0003", note: "Module 15 replaces it. Avoids the Enterprise API add-on." },
+    { id: "rd2", subscriptionId: "sub-salesforce", decision: "cancelled", at: daysFromNow(-40, "10:30"), by: "ACV-0003", note: "The built-in sales tools replace it. Avoids the Enterprise API add-on." },
     { id: "rd3", subscriptionId: "sub-github", decision: "renewed", at: daysFromNow(-3, "09:10"), by: "ACV-0003", note: "Same plan, 4 seats." },
     { id: "rd4", subscriptionId: "sub-claude", decision: "renewed", at: daysFromNow(-11, "15:20"), by: "ACV-0003" },
     { id: "rd5", subscriptionId: "sub-mv", decision: "renewed", at: daysFromNow(-30, "11:00"), by: "ACV-0003", note: "Bought a 50,000 credit pack." },

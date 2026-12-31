@@ -66,7 +66,7 @@ function AlertsForm({ view }: { view: SettingsRecord }) {
       // Only what changed is sent; the server keeps the rest.
       const changes = Object.fromEntries(Object.entries(rules).filter(([key, value]) => saved[key as keyof Rules] !== value));
       await settingsApi.save("alert-rules", changes, reason, view.version);
-      toast.success("Alert rules saved", { description: "Logged. The CEO / Founder / Owner and the CTO are told." });
+      toast.success("Alert rules saved", { description: "The CEO / Founder / Owner and the CTO are told." });
       await qc.invalidateQueries({ queryKey: systemKeys.all });
     } catch (e) {
       if (e instanceof ApiError && e.code === "version_conflict") {
@@ -82,7 +82,7 @@ function AlertsForm({ view }: { view: SettingsRecord }) {
   return (
     <Card>
       <CardContent className="grid gap-5 pt-5">
-        <p className="text-[12.5px] text-muted-foreground">When one of these happens, the Director and the CTO get an alert and an email.</p>
+        <p className="text-[12.5px] text-muted-foreground">The Director and the CTO get an alert and an email.</p>
         <SettingRow label="Sign-in from a new device">
           <Switch checked={rules.newDevice} disabled={!can} onCheckedChange={(v) => set({ newDevice: v })} aria-label="New device" />
         </SettingRow>
@@ -97,7 +97,7 @@ function AlertsForm({ view }: { view: SettingsRecord }) {
             <TimeField aria-label="To" value={rules.outsideTo} disabled={!can || !rules.outsideHours} onChange={(outsideTo) => set({ outsideTo })} />
           </div>
         </SettingRow>
-        <SettingRow label="Large download" htmlFor="al-export" hint="Finance or employee data downloaded in one go.">
+        <SettingRow label="Large download" htmlFor="al-export" hint="Finance or employee data.">
           <NumberInput id="al-export" value={rules.largeExportRows} onChange={(n) => set({ largeExportRows: n })} min={1} suffix="rows or more" disabled={!can} />
         </SettingRow>
         <SettingRow label="Many salary records opened" htmlFor="al-salary">

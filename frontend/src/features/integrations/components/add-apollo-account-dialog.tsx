@@ -60,7 +60,7 @@ export function AddApolloAccountDialog({ open, onOpenChange }: { open: boolean; 
         <form onSubmit={submit} noValidate className="grid gap-4">
           <DialogHeader>
             <DialogTitle>Add Apollo account</DialogTitle>
-            <DialogDescription>For a sales team with its own Apollo account. It starts turned off with no key; nothing is read until it is tested and turned on.</DialogDescription>
+            <DialogDescription>It starts off with no key; nothing is read until it is tested and turned on.</DialogDescription>
           </DialogHeader>
           <Field
             label="Account name"
@@ -87,7 +87,7 @@ export function AddApolloAccountDialog({ open, onOpenChange }: { open: boolean; 
               />
             </div>
           </Field>
-          <Field label="Team name" htmlFor="apollo-team" required error={touched || team ? teamError : undefined} hint="Shown on the card and in alerts, for example Team Sara.">
+          <Field label="Team name" htmlFor="apollo-team" required error={touched || team ? teamError : undefined} hint="Shown on the card and in alerts.">
             <Input
               id="apollo-team"
               value={team}

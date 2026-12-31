@@ -40,7 +40,7 @@ export function PayrollStageWidget() {
   if (HOME_LIVE) return <PayrollStageLive />;
   return (
     <Widget {...payrollCard()}>
-      <WidgetEmpty>Payroll is not connected to the server yet, so no sample figures are shown.</WidgetEmpty>
+      <WidgetEmpty>Payroll is not connected yet.</WidgetEmpty>
     </Widget>
   );
 }
@@ -135,7 +135,7 @@ export function BackupWidget() {
   if (!DEMO_ONLY_PARTS && !live12("b")) {
     return (
       <Widget title="Backups" icon={<DatabaseBackup />}>
-        <WidgetEmpty>Backup status is not connected to the server yet, so no sample figures are shown.</WidgetEmpty>
+        <WidgetEmpty>Backup status is not connected yet.</WidgetEmpty>
       </Widget>
     );
   }

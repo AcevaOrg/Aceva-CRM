@@ -105,10 +105,10 @@ export function ScorecardView({ id }: { id: string }) {
         title={`${formatMonthKey(sc.month)} scorecard`}
         description={
           mine
-            ? `Your monthly results. You can acknowledge${canDispute ? " and dispute a task rating" : ""}.`
+            ? undefined
             : isReviewer
-              ? "Monthly results. As the reviewer you can add a remark and release it, but you can't change the numbers."
-              : "Monthly results. View only: the reviewer releases it."
+              ? "You can add a remark and release it, but not change the numbers."
+              : "View only: the reviewer releases it."
         }
         seal={mine ? "own" : "confidential"}
         meta={
@@ -142,7 +142,7 @@ export function ScorecardView({ id }: { id: string }) {
               <UnmeasuredNotice kind={sc.kind} unmeasured={sc.unmeasured} />
               {!!sc.recomputeCount && (
                 <p className="flex items-start gap-2 text-[12.5px] text-muted-foreground">
-                  <Info className="mt-0.5 size-3.5 shrink-0" /> Recalculated {sc.recomputeCount === 1 ? "once" : `${sc.recomputeCount} times`} after a rating dispute was decided. Only a decided dispute can change the numbers.
+                  <Info className="mt-0.5 size-3.5 shrink-0" /> Recalculated {sc.recomputeCount === 1 ? "once" : `${sc.recomputeCount} times`} after a rating dispute was decided.
                 </p>
               )}
               {sc.smallSample && (
@@ -178,7 +178,7 @@ export function ScorecardView({ id }: { id: string }) {
               <CardHeader>
                 <div>
                   <CardTitle>Sales numbers for the month</CardTitle>
-                  <p className="text-[13px] text-muted-foreground">From the daily sales reports. Self-reported counts count toward Activity only.</p>
+                  <p className="text-[13px] text-muted-foreground">Self-reported counts count toward Activity only.</p>
                 </div>
               </CardHeader>
               <CardContent>{sc.salesDetail ? <SalesNumbers d={sc.salesDetail} /> : <NoSalesFigures />}</CardContent>
@@ -273,7 +273,7 @@ export function ScorecardView({ id }: { id: string }) {
                   {sc.reviewerEmpId ? (
                     <p className="text-[13px] text-muted-foreground">Reviewer: <EmpChip empId={sc.reviewerEmpId} size="sm" showId={false} /></p>
                   ) : (
-                    <p className="text-[13px] text-muted-foreground">No reviewer: nobody above reviews work (the Director&apos;s case), so the scorecard is released automatically and the CEO / Founder / Owner views it.</p>
+                    <p className="text-[13px] text-muted-foreground">No reviewer: released automatically; the CEO / Founder / Owner views it.</p>
                   )}
                 </div>
               </CardHeader>

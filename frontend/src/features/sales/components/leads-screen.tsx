@@ -107,7 +107,6 @@ function LeadsInner() {
     <>
       <PageHeader
         title="Leads"
-        description={team ? "Every lead in the sales team. Each lead has one owner and belongs to Aceva." : "Your leads. Each lead has one owner; the system blocks duplicates."}
         seal="confidential"
         actions={
           <>
@@ -144,10 +143,10 @@ function LeadsInner() {
       <WaitingForOwner enabled={!!viewer?.can(["sales.team", "sales.all"])} />
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Leads" value={all.length} hint={team ? "in the team" : "owned by you"} icon={<Users />} accent="var(--zone-sales)" />
-        <StatCard label="Not checked yet" value={unchecked} hint="need MillionVerifier" icon={<MailQuestion />} onClick={() => setCheck("unchecked")} />
-        <StatCard label="Invalid emails" value={all.filter((l) => cantGoInSequence(l.emailCheck)).length} hint="can't go in a sequence" icon={<MailCheck />} onClick={() => setCheck("cant_send")} />
-        <StatCard label="Do not contact" value={all.filter((l) => l.doNotContact).length} hint="blocked from sequences" icon={<Ban />} />
+        <StatCard label="Leads" value={all.length} icon={<Users />} accent="var(--zone-sales)" />
+        <StatCard label="Not checked yet" value={unchecked} icon={<MailQuestion />} onClick={() => setCheck("unchecked")} />
+        <StatCard label="Invalid emails" value={all.filter((l) => cantGoInSequence(l.emailCheck)).length} icon={<MailCheck />} onClick={() => setCheck("cant_send")} />
+        <StatCard label="Do not contact" value={all.filter((l) => l.doNotContact).length} icon={<Ban />} />
       </div>
 
       {leads.isError ? (

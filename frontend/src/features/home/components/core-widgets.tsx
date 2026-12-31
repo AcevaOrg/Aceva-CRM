@@ -25,7 +25,7 @@ import { Widget, WidgetEmpty, WidgetSkeleton } from "./widget";
 /* ------------------------------------------------------------------ my tasks */
 
 const MY_TASKS_CARD = { title: "My tasks", icon: <ListTodo />, href: "/tasks" };
-const NO_MY_TASKS = "No open tasks. Nice.";
+const NO_MY_TASKS = "No open tasks.";
 
 type MyTaskLine = Pick<Task, "id" | "title" | "size" | "status" | "deadline" | "isOverdue">;
 
@@ -161,7 +161,7 @@ function OversightList({ items }: { items: OversightLine[] }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-[12px] text-muted-foreground">View only. You see every approval; the Director makes the decision.</p>
+      <p className="mt-2 text-[12px] text-muted-foreground">View only. The Director decides.</p>
     </>
   );
 }

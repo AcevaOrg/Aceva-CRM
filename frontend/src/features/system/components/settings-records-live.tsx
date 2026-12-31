@@ -41,7 +41,7 @@ export function LiveSecuritySection() {
             ["Two-step login", !twoStep ? "…" : twoStep.available === false ? "Off. Your password is enough" : "On: a code from an authenticator app is also asked"],
           ]}
         />
-        <p className="text-[12px] text-muted-foreground">These rules are built into the app, so they can&apos;t be changed on this page.</p>
+        <p className="text-[12px] text-muted-foreground">These rules are fixed in the app.</p>
       </CardContent>
     </Card>
   );

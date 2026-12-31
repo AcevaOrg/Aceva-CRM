@@ -232,7 +232,7 @@ function FlagsInner() {
       <CardHeader>
         <div>
           <CardTitle>Synced counts flagged as wrong</CardTitle>
-          <p className="text-[12.5px] text-muted-foreground">Keep each count, or leave the item out of it. The synced record itself is never changed.</p>
+          <p className="text-[12.5px] text-muted-foreground">The synced record itself is never changed.</p>
         </div>
         <Badge tone="warning">{waiting.length}</Badge>
       </CardHeader>

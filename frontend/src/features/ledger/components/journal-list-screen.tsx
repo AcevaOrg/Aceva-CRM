@@ -78,7 +78,7 @@ function JournalList() {
     <>
       <PageHeader
         title="Ledger"
-        description="Every money entry, saved once in one double-entry ledger. Posted entries are never edited; mistakes are fixed with a reversing entry."
+        description="Posted entries are never edited."
         seal="highly"
         actions={
           <>
@@ -111,9 +111,9 @@ function JournalList() {
           accent="var(--zone-finance)"
           onClick={() => router.replace(`/finance/ledger?status=posted&month=${thisMonth}`, { scroll: false })}
         />
-        <StatCard label="Waiting for approval" value={count("pending_approval")} hint="The Director approves" icon={<Clock />} accent="var(--warning)" onClick={() => setStatus("pending_approval")} />
-        <StatCard label="Drafts" value={count("draft")} hint="Not yet submitted" icon={<FilePen />} onClick={() => setStatus("draft")} />
-        <StatCard label="Reversed" value={count("reversed")} hint="Kept for the record" icon={<Undo2 />} onClick={() => setStatus("reversed")} />
+        <StatCard label="Waiting for approval" value={count("pending_approval")} icon={<Clock />} accent="var(--warning)" onClick={() => setStatus("pending_approval")} />
+        <StatCard label="Drafts" value={count("draft")} icon={<FilePen />} onClick={() => setStatus("draft")} />
+        <StatCard label="Reversed" value={count("reversed")} icon={<Undo2 />} onClick={() => setStatus("reversed")} />
       </div>
 
       {all.isError ? (

@@ -60,15 +60,15 @@ export function ApprovalLimitsSection() {
               </div>
             ))}
           </div>
-          <SettingRow label="Notify the CEO / Founder / Owner above" hint="Entries above this amount (PKR) are flagged “CEO / Founder / Owner notified”. The Director still approves them.">
+          <SettingRow label="Notify the CEO / Founder / Owner above" hint="Flagged “CEO / Founder / Owner notified”; the Director still approves them.">
             <NumberInput value={d.ceoNotifiedAbove} onChange={(n) => set({ ceoNotifiedAbove: n })} suffix="PKR" step={10000} disabled={!can} />
           </SettingRow>
-          <SettingRow label="Notify the CEO / Founder / Owner of capital and loan entries" hint="Regardless of amount (plan §13). View only; the Director approves.">
+          <SettingRow label="Notify the CEO / Founder / Owner of capital and loan entries" hint="Regardless of amount.">
             <Switch checked={d.capitalAndLoansNotifyCeo} disabled={!can} onCheckedChange={(v) => set({ capitalAndLoansNotifyCeo: v })} aria-label="Notify the CEO / Founder / Owner of capital and loan entries" />
           </SettingRow>
           <SettingRow
             label="Block entries the Director made"
-            hint="Maker-checker: nobody approves their own entry. Finance makes entries and the Director approves them. The Director doesn't make entries; if one is made, nobody else can approve it, so it is blocked. This rule can't be turned off."
+            hint="Nobody approves their own entry, so the Director's entries are blocked. Always on."
           >
             <Switch checked disabled aria-label="Block entries the Director made" />
           </SettingRow>
@@ -94,7 +94,7 @@ function MockCurrenciesSection() {
     <SettingsSection<Currencies> section="currencies">
       {(d, set, can) => (
         <>
-          <SettingRow label="Main currency" hint="All statements are kept in PKR.">
+          <SettingRow label="Main currency">
             <Badge tone="finance" className="text-[13px]">PKR · Pakistani rupee</Badge>
           </SettingRow>
           <SettingRow label="Second currency" hint="Each USD entry saves the rate used.">
@@ -151,7 +151,7 @@ function MockFinanceYearSection() {
     <SettingsSection<FinanceYear> section="finance-year">
       {(d, set, can) => (
         <>
-          <SettingRow label="Finance year starts" hint="Pakistan's normal tax year runs from 1 July to 30 June. The accountant confirms.">
+          <SettingRow label="Finance year starts" hint="Pakistan's tax year runs from 1 July to 30 June.">
             <NativeSelect value={d.startMonth} disabled={!can} onChange={(e) => set({ startMonth: e.target.value })} aria-label="Start month">
               {MONTHS.map((m, i) => (
                 <option key={m} value={String(i + 1).padStart(2, "0")}>
@@ -163,7 +163,7 @@ function MockFinanceYearSection() {
           <SettingRow label="Current finance year">
             <p className="text-[13px] font-medium">{d.currentLabel}</p>
           </SettingRow>
-          <SettingRow label="Statement layout" hint="So the PDFs match what the auditor expects.">
+          <SettingRow label="Statement layout">
             <Input value={d.reportingFramework} disabled={!can} onChange={(e) => set({ reportingFramework: e.target.value })} placeholder="For example: IFRS for SMEs" aria-label="Reporting framework" />
           </SettingRow>
         </>
@@ -200,20 +200,20 @@ function MockSecuritySection() {
               <NumberInput value={d.financeIdleMinutes} onChange={(n) => set({ financeIdleMinutes: n })} suffix="min finance" disabled={!can} />
             </div>
           </SettingRow>
-          <SettingRow label="Maximum session" hint="Signed out after this time in any case.">
+          <SettingRow label="Maximum session">
             <NumberInput value={d.maxSessionHours} onChange={(n) => set({ maxSessionHours: n })} suffix="hours" disabled={!can} />
           </SettingRow>
           <SettingRow label="Password reset link valid for">
             <NumberInput value={d.resetLinkMinutes} onChange={(n) => set({ resetLinkMinutes: n })} suffix="min" disabled={!can} />
           </SettingRow>
-          <SettingRow label="Two-step login required for" hint="Finance access always requires it (plan §16), so Finance is always included.">
+          <SettingRow label="Two-step login required for" hint="Finance access always requires it, so Finance is always included.">
             <NativeSelect value={d.twoFactorFor} disabled={!can} onChange={(e) => set({ twoFactorFor: e.target.value })} aria-label="Two-step login required for">
               <option value="levels_1_3_and_finance">CEO / Founder / Owner, Director, CTO and Finance</option>
               <option value="levels_1_4_and_finance">CEO / Founder / Owner, Director, CTO, Finance and Sales</option>
               <option value="everyone">Everyone (adds Development)</option>
             </NativeSelect>
           </SettingRow>
-          <SettingRow label="“Remember me” for finance users" hint="Off by plan §6.">
+          <SettingRow label="“Remember me” for finance users" hint="Always off.">
             <Switch checked={d.rememberMeForFinance} disabled aria-label="Remember me for finance users" />
           </SettingRow>
           <SettingRow label="Finance screens from office network only" hint="The Director decides. Remote finance work needs an approved device.">
@@ -290,13 +290,13 @@ function PlanRetentionSection() {
         <>
           <p className="flex items-start gap-2 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[12.5px]">
             <Info className="mt-0.5 size-4 shrink-0 text-info" />
-            No automatic deletion yet: these are the times the company keeps records. Nothing deletes them today, and the audit log is never deleted.
-            Backups keep 30 daily and 12 monthly copies; keeping an archive for longer is a deployment decision.
+            No automatic deletion yet: nothing deletes these records today, and the audit log is never deleted. Backups keep 30 daily and
+            12 monthly copies.
           </p>
-          <SettingRow label="Session and screen records" hint={`At least ${RETENTION_FLOORS.sessionsYears} year (the plan's minimum).`}>
+          <SettingRow label="Session and screen records" hint={`At least ${RETENTION_FLOORS.sessionsYears} year.`}>
             <NumberInput value={d.sessionsYears} onChange={(n) => set({ sessionsYears: n })} min={RETENTION_FLOORS.sessionsYears} max={RETENTION_MAX_YEARS} suffix="years" disabled={!can} label="Session and screen records (years)" />
           </SettingRow>
-          <SettingRow label="Action records" hint={`At least ${RETENTION_FLOORS.actionsYears} years (the plan's minimum).`}>
+          <SettingRow label="Action records" hint={`At least ${RETENTION_FLOORS.actionsYears} years.`}>
             <NumberInput value={d.actionsYears} onChange={(n) => set({ actionsYears: n })} min={RETENTION_FLOORS.actionsYears} max={RETENTION_MAX_YEARS} suffix="years" disabled={!can} label="Action records (years)" />
           </SettingRow>
           <SettingRow label="Finance records and anything linked to them" hint="Companies Act 2017 s.220: at least ten financial years. Can't go lower.">
@@ -319,7 +319,7 @@ function PlanRetentionSection() {
               <SettingRow label="Archive leads with no activity after" hint="Contact details are removed when archived.">
                 <NumberInput value={d.inactiveLeadsMonths} onChange={(n) => set({ inactiveLeadsMonths: n })} suffix="months" disabled={!can} />
               </SettingRow>
-              <SettingRow label="Messages and shared files" hint="The Director confirms before launch (spec §14).">
+              <SettingRow label="Messages and shared files">
                 <div className="grid grid-cols-2 gap-2">
                   <NumberInput value={d.messagesMonths} onChange={(n) => set({ messagesMonths: n })} suffix="months msgs" disabled={!can} />
                   <NumberInput value={d.filesMonths} onChange={(n) => set({ filesMonths: n })} suffix="months files" disabled={!can} />
@@ -422,7 +422,7 @@ export const SalesToolsLink = () => (
   <LinkSection
     icon={<Plug />}
     title="Sales tool connections"
-    body="Apollo, MillionVerifier, outreach mailboxes and Salesforce. Only the CTO or the Director add or change a connection, after typing their password again. The CEO / Founder / Owner can view them."
+    body="Apollo, MillionVerifier, mailboxes and Salesforce. Only the CTO or the Director changes them, after typing the password again. The CEO / Founder / Owner can view them."
     href="/integrations"
     cta="Open integrations"
   />

@@ -68,7 +68,6 @@ function SubscriptionsBody() {
     <>
       <PageHeader
         title="Subscriptions"
-        description="Tools, domains and services Aceva pays for, who owns each one, and when it renews."
         seal="confidential"
         actions={
           <Can permission="subscriptions.manage">
@@ -82,8 +81,8 @@ function SubscriptionsBody() {
       <Can
         permission="subscriptions.manage"
         fallback={
-          <Can permission="subscriptions.cost" fallback={<ViewOnlyNote className="mb-4">View only. The Director and the finance person add subscriptions, record usage and decide renewals.</ViewOnlyNote>}>
-            <ViewOnlyNote className="mb-4">The Director and the finance person add subscriptions, record usage and decide renewals. You can record what a service cost each month.</ViewOnlyNote>
+          <Can permission="subscriptions.cost" fallback={<ViewOnlyNote className="mb-4">View only. The Director and the finance person manage subscriptions.</ViewOnlyNote>}>
+            <ViewOnlyNote className="mb-4">You can record what a service cost each month. The rest is for the Director and Finance.</ViewOnlyNote>
           </Can>
         }
       >
@@ -95,13 +94,13 @@ function SubscriptionsBody() {
         <ErrorState error={q.error} onRetry={() => q.refetch()} className="mb-6" />
       ) : (
         <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Monthly cost" value={<Money value={monthly} compact />} icon={<Wallet />} accent="var(--zone-finance)" hint={!live.some((x) => x.cost.currency === "USD") ? "Yearly plans spread per month, in PKR" : USD_TO_PKR ? `Yearly plans spread per month · an older USD entry at ${USD_TO_PKR}` : "An older USD entry is not counted: no USD rate saved yet"} />
-          <StatCard label="Annual cost" value={<Money value={monthly * 12} compact />} icon={<Wallet />} accent="var(--zone-finance)" hint="Twelve months at the current plans" />
+          <StatCard label="Monthly cost" value={<Money value={monthly} compact />} icon={<Wallet />} accent="var(--zone-finance)" hint={!live.some((x) => x.cost.currency === "USD") ? undefined : USD_TO_PKR ? `An older USD entry at ${USD_TO_PKR}` : "An older USD entry is not counted: no USD rate saved yet"} />
+          <StatCard label="Annual cost" value={<Money value={monthly * 12} compact />} icon={<Wallet />} accent="var(--zone-finance)" />
           <StatCard label="Active services" value={live.length} icon={<Repeat />} accent="var(--info)" hint={`${subs.length - live.length} inactive`} />
           <StatCard label="Renewing in 14 days" value={soon} icon={<CalendarClock />} accent="var(--warning)" onClick={() => setTab("renewals")} />
-          <StatCard label="Paid payments" value={<Money value={costTotal("paid")} compact />} icon={<Receipt />} accent="var(--success)" hint="Recorded months marked paid" onClick={() => setTab("costs")} />
-          <StatCard label="Outstanding payments" value={<Money value={costTotal("unpaid")} compact />} icon={<Receipt />} accent="var(--warning)" hint={`Recorded months not paid · ${owing} service${owing === 1 ? "" : "s"} unpaid or pending`} onClick={() => setTab("costs")} />
-          <StatCard label="Usage flags" value={<span className={flagged ? "text-danger" : undefined}>{flagged}</span>} icon={<Gauge />} accent="var(--danger)" hint="Near limit or unusual" onClick={() => setTab("usage")} />
+          <StatCard label="Paid payments" value={<Money value={costTotal("paid")} compact />} icon={<Receipt />} accent="var(--success)" onClick={() => setTab("costs")} />
+          <StatCard label="Outstanding payments" value={<Money value={costTotal("unpaid")} compact />} icon={<Receipt />} accent="var(--warning)" hint={`${owing} service${owing === 1 ? "" : "s"}`} onClick={() => setTab("costs")} />
+          <StatCard label="Usage flags" value={<span className={flagged ? "text-danger" : undefined}>{flagged}</span>} icon={<Gauge />} accent="var(--danger)" onClick={() => setTab("usage")} />
         </div>
       )}
 
@@ -297,7 +296,7 @@ function RenewalsTab({ subs, loading, onDecide }: { subs: Subscription[]; loadin
         <CardHeader>
           <div>
             <CardTitle>Upcoming renewals</CardTitle>
-            <CardDescription>Next 90 days. The owner is reminded the set number of days before.</CardDescription>
+            <CardDescription>Next 90 days.</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="grid gap-5">
@@ -350,7 +349,6 @@ function RenewalsTab({ subs, loading, onDecide }: { subs: Subscription[]; loadin
         <CardHeader>
           <div>
             <CardTitle>Decision log</CardTitle>
-            <CardDescription>Every renewal, change and cancellation, with who decided.</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
@@ -396,7 +394,7 @@ function UsageTab({ subs, loading, onReading }: { subs: Subscription[]; loading:
   return (
     <div className="grid gap-4">
       <p className="text-[12.5px] text-muted-foreground">
-        Usage comes from the provider&apos;s API where one exists, otherwise someone types it in. Costs are marked “Estimated” when the provider doesn&apos;t give exact figures.
+        “Estimated” means the provider gives no exact figure.
       </p>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {withUsage.map((s) => {
@@ -493,7 +491,7 @@ function CostsTab({ subs, loading, onCost }: { subs: Subscription[]; loading: bo
   return (
     <div className="grid gap-4">
       <p className="text-[12.5px] text-muted-foreground">
-        Costs are typed in: no provider is connected. Mark a cost “Estimated” when the provider gives no exact figure; the invoice reference is optional. Paying a provider is a bill in the finance ledger; nothing here goes into the ledger by itself.
+        Not posted to the ledger automatically. Paying a provider is a bill.
       </p>
       {canCost && subs.some((s) => s.status !== "cancelled") && (
         <div className="flex flex-wrap gap-2">

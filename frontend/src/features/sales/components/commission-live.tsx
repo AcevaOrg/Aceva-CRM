@@ -36,12 +36,6 @@ import {
 } from "../hooks";
 import { money } from "../performance-live";
 
-const SCOPE_TEXT = {
-  own: "Your own commission lines.",
-  team: "The commission lines of your sales team.",
-  all: "Every commission line.",
-} as const;
-
 const failed = (e: unknown) => toast.error(e instanceof Error ? e.message : "That didn't work. Reload and try again.");
 
 export function LiveCommissionTab() {
@@ -69,7 +63,7 @@ export function LiveCommissionTab() {
       reason = r;
       if (!(await stepUp({ action: `Approve the commission on ${l.dealNumber}`, detail: "The Director's own commission" }))) return;
     }
-    approve.mutate({ id: l.id, version: l.version, reason }, { onSuccess: () => toast.success("Commission approved", { description: "Module 8 takes it into the next editable payroll run." }), onError: failed });
+    approve.mutate({ id: l.id, version: l.version, reason }, { onSuccess: () => toast.success("Commission approved", { description: "It goes into the next editable payroll run." }), onError: failed });
   };
   const onReject = async (l: SalesCommissionLineView) => {
     const reason = await askReason({ title: `Reject the commission on ${l.dealNumber}`, description: "The earner is told, and the reason is kept with the line and in the audit log.", confirmLabel: "Reject", destructive: true });
@@ -219,7 +213,7 @@ export function LiveCommissionTab() {
       )}
       {q.data && (
         <>
-          <p className="text-[12.5px] text-muted-foreground">{SCOPE_TEXT[q.data.scope]} Commission is paid in PKR through payroll; the collected value stays in the invoice&apos;s currency.</p>
+          <p className="text-[12.5px] text-muted-foreground">Commission is paid in PKR through payroll; the collected value stays in the invoice&apos;s currency.</p>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {SALES_COMMISSION_STATUSES.map((s) => {
               const t = q.data.totals.find((x) => x.status === s);

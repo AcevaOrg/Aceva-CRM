@@ -55,12 +55,12 @@ function useSaveFinanceSettings() {
   const askReason = useReason();
   const stepUp = useStepUp();
   return async (title: string, values: FinanceSettingsView) => {
-    const reason = await askReason({ title, description: "These settings protect the ledger. Your reason is kept in the audit log.", confirmLabel: "Continue", minLength: 5 });
+    const reason = await askReason({ title, description: "Your reason is kept in the audit log.", confirmLabel: "Continue", minLength: 5 });
     if (!reason) return;
     if (!(await stepUp({ action: title, detail: "Finance settings need your password (and code) again." }))) return;
     try {
       await http.put("/settings/finance", { reason, ...values });
-      toast.success("Saved", { description: "Logged in the audit trail." });
+      toast.success("Saved");
       await qc.invalidateQueries({ queryKey: KEY });
       await qc.invalidateQueries({ queryKey: ["ledger"] });
     } catch (e) {
@@ -113,13 +113,13 @@ function ApprovalForm({ saved, values }: Loaded) {
             <p className="text-[12.5px] text-muted-foreground">Only views. Approves just the entries the Director made, and is told about large and capital or loan entries.</p>
           </div>
         </div>
-        <SettingRow label="Director approves above" hint={`A journal entry above this amount goes to the Director; up to it the Finance Manager finalizes it. Approving one above it also asks for the password (and code) again. ${now(values.stepUpAbove)}`}>
+        <SettingRow label="Director approves above" hint={`Entries above this go to the Director, who confirms with the password again. ${now(values.stepUpAbove)}`}>
           <NumberInput value={stepUpAbove} onChange={setStepUpAbove} suffix="PKR" step={10000} disabled={!can} />
         </SettingRow>
-        <SettingRow label="Tell the Owner above" hint={`An entry above this amount is reported to the Owner (view only; it does not wait for the Owner). ${now(values.ownerNotifyAbove)}`}>
+        <SettingRow label="Tell the Owner above" hint={now(values.ownerNotifyAbove)}>
           <NumberInput value={ownerNotifyAbove} onChange={setOwnerNotifyAbove} suffix="PKR" step={50000} disabled={!can} />
         </SettingRow>
-        <p className="text-[12.5px] text-muted-foreground">Nobody approves their own entry. An entry the Director made goes one level up, to the Owner.</p>
+        <p className="text-[12.5px] text-muted-foreground">Nobody approves their own entry.</p>
         {!valid && <p className="text-[12.5px] text-danger">Each amount must be zero or more.</p>}
       </CardContent>
       {can && (
@@ -151,7 +151,7 @@ function YearForm({ saved, values }: Loaded) {
     <Card>
       <CardContent className="space-y-4 pt-6">
         {!saved && <NotSavedYet />}
-        <SettingRow label="Finance year starts" htmlFor="fy-month" hint="Pakistan's normal tax year runs from 1 July to 30 June. The accountant confirms.">
+        <SettingRow label="Finance year starts" htmlFor="fy-month" hint="Pakistan's tax year runs from 1 July to 30 June.">
           <NativeSelect id="fy-month" value={String(month)} disabled={!can} onChange={(e) => setMonth(Number(e.target.value))}>
             {MONTHS.map((m, i) => (
               <option key={m} value={i + 1}>

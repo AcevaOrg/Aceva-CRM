@@ -3,13 +3,14 @@
  * Today's own check-in comes from the session store (the topbar pill and the check-in card share it).
  */
 import { endOfMonth, startOfMonth } from "date-fns";
+import { hoursBehind, hoursPeriod, monthRangeOf, weekRangeOf, type HoursBehindInput, type MyHoursResponse } from "@aceva/contracts";
 import { ApiError, mock, notFound } from "@/lib/api/mock";
 import { isLive } from "@/lib/api/http";
 import { descendantsOf, isInScope } from "@/lib/auth/scope";
 import { mockSessionsOf, useSession } from "@/lib/auth/session";
 import { getViewer } from "@/lib/auth/viewer";
 import { employeesTable } from "@/lib/directory";
-import { isoDay, isWorkingDay } from "@/lib/dates";
+import { companyToday, isoDay, isWorkingDay } from "@/lib/dates";
 import { uid } from "@/lib/utils";
 import { nextNumber, table } from "@/mocks/db";
 import { HOLIDAYS, HOLIDAY_DATES } from "@/mocks/seed/calendar";
@@ -20,7 +21,8 @@ import { tasksTable } from "@/features/tasks/api";
 import { isOpen } from "@/features/tasks/logic";
 import { liveAttendanceApi } from "./live-api";
 import {
-  averageClock, buildLeaveChain, correctionApprover, dayHoursOf, DEFAULT_SCHEDULE, hoursTotals, isPendingLeave, lateMinutes, leaveDays, minutesBetween, sessionViewsOf,
+  averageClock, buildLeaveChain, correctionApprover, dayHoursOf, DEFAULT_REGULAR_MINUTES, DEFAULT_SCHEDULE, hoursTotals, isPendingLeave, lateMinutes, leaveDays, liveWorkedMinutes,
+  minutesBetween, sessionViewsOf,
 } from "./logic";
 import type {
   AttendanceCorrection, AttendanceDay, LeaveBalanceView, LeaveCalendarEntry, LeaveRequest, LeaveType, NewCorrectionInput,
@@ -141,6 +143,40 @@ export function attendanceRate(empId: string, month: string) {
   const counted = days.filter((d) => ["on_time", "late", "missed_checkout", "absent"].includes(d.status));
   const onTime = counted.filter((d) => d.status === "on_time" || d.status === "missed_checkout").length;
   return { onTime, counted: counted.length, rate: counted.length ? (onTime / counted.length) * 100 : null };
+}
+
+const localDate = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/**
+ * Demo mode: the input of the shared hours-behind calculation (contracts attendance-hours.ts) for one person from `from` to today
+ * (or to `to` when that is earlier, as for a past month): the demo schedule, holidays and approved leave, and each day's stored
+ * hours with today's running session added.
+ */
+function demoHoursInput(empId: string, from: string, to?: string): HoursBehindInput {
+  const today = companyToday();
+  const last = to && to < today ? to : today;
+  const emp = employeesTable().find((e) => e.empId === empId);
+  const leave: Record<string, number> = {};
+  const workedMinutes: Record<string, number> = {};
+  for (let d = localDate(from); isoDay(d) <= last; d.setDate(d.getDate() + 1)) {
+    const iso = isoDay(d);
+    const lv = approvedLeaveOn(empId, iso);
+    if (lv) leave[iso] = lv.halfDay ? 0.5 : 1;
+    const day = dayFor(empId, new Date(d));
+    workedMinutes[iso] = iso === today ? liveWorkedMinutes(day.sessions ?? [], Date.now()) : (day.hours?.workedMinutes ?? 0);
+  }
+  return {
+    today,
+    schedules: [{ effectiveFrom: "2000-01-01", workingWeekdays: DEFAULT_SCHEDULE.workingDays.map((w) => w || 7), regularMinutesPerDay: DEFAULT_SCHEDULE.regularMinutesPerDay ?? DEFAULT_REGULAR_MINUTES }],
+    holidays: HOLIDAY_DATES,
+    leave,
+    joiningDate: emp ? isoDay(emp.joiningDate) : "2000-01-01",
+    lastWorkingDay: emp?.lastWorkingDay ? isoDay(emp.lastWorkingDay) : null,
+    workedMinutes,
+  };
 }
 
 function assertScope(empId: string) {
@@ -269,6 +305,16 @@ export const mockAttendanceApi = {
       return monthDays(month).map((d) => dayFor(empId, d));
     }),
 
+  /** GET /attendance/me/hours: the viewer's hours behind this week and month, up to today */
+  myHours: () =>
+    mock<MyHoursResponse>(() => {
+      const me = getViewer().employee.empId;
+      const today = companyToday();
+      const week = weekRangeOf(today);
+      const month = monthRangeOf(today);
+      return { ...hoursBehind(demoHoursInput(me, week.from < month.from ? week.from : month.from)), serverTime: new Date().toISOString() };
+    }),
+
   /** GET /attendance/team?date=today */
   teamToday: () =>
     mock<TeamTodayRow[]>(() => {
@@ -311,6 +357,7 @@ export const mockAttendanceApi = {
         const gaps = withIn.map((d) => minutesBetween(d.checkIn, d.firstLogin)).filter((g): g is number => g !== null);
         // Hours count on every day (weekends and holidays included), as the sum of the stored day totals.
         const totals = hoursTotals(days);
+        const monthEnd = monthRangeOf(`${month}-01`).to;
         return {
           empId,
           present: counted.filter((d) => ["on_time", "late", "missed_checkout"].includes(d.status)).length,
@@ -325,6 +372,7 @@ export const mockAttendanceApi = {
           workingDays: counted.length,
           avgLoginGapMin: gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null,
           avgCheckIn: averageClock(withIn.map((d) => d.checkIn!)),
+          behindMinutes: hoursPeriod(demoHoursInput(empId, `${month}-01`, monthEnd), `${month}-01`, monthEnd).behindMinutes,
         };
       });
     }),

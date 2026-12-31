@@ -68,11 +68,7 @@ function Accounts() {
     <>
       <PageHeader
         title="Employee accounts"
-        description={
-          canCreate
-            ? "Every employee has one login account. You create an account by adding the employee: the system makes the Emp-ID and emails a link with which the person sets their own password."
-            : "Every employee's login account and where it stands. View only: the Director creates and manages the accounts."
-        }
+        description={canCreate ? undefined : "View only: the Director creates and manages the accounts."}
         seal="confidential"
         actions={
           canCreate && (
@@ -86,10 +82,10 @@ function Accounts() {
       />
 
       <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Accounts" value={all.length - count("disabled")} icon={<Users />} accent="var(--zone-control)" hint="people still with the company" />
-        <StatCard label="Active" value={count("active")} icon={<UserCheck />} accent="var(--signal)" hint="have signed in" />
-        <StatCard label="Waiting for first sign-in" value={count("new")} icon={<Hourglass />} accent="var(--info)" hint="created, nobody has signed in yet" />
-        <StatCard label="Locked" value={count("locked")} icon={<Lock />} accent="var(--danger)" hint="cannot sign in until unlocked" />
+        <StatCard label="Accounts" value={all.length - count("disabled")} icon={<Users />} accent="var(--zone-control)" />
+        <StatCard label="Active" value={count("active")} icon={<UserCheck />} accent="var(--signal)" />
+        <StatCard label="Waiting for first sign-in" value={count("new")} icon={<Hourglass />} accent="var(--info)" />
+        <StatCard label="Locked" value={count("locked")} icon={<Lock />} accent="var(--danger)" />
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -117,7 +113,7 @@ function Accounts() {
           searchText={(a) => `${a.name} ${a.empId} ${a.designation} ${a.officialEmail ?? ""}`}
           searchPlaceholder="Find a person or Emp-ID"
           pageSize={20}
-          empty={<EmptyState icon={<ShieldCheck />} title="No accounts here" description="Nothing matches this view. Choose another status above." />}
+          empty={<EmptyState icon={<ShieldCheck />} title="No accounts here" />}
           columns={[
             { key: "person", header: "Person", cell: (a) => <EmpChip empId={a.empId} link={false} />, sortValue: (a) => a.name },
             {

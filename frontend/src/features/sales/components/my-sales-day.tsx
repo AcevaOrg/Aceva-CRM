@@ -49,7 +49,7 @@ function MySalesDayInner() {
     <>
       <PageHeader
         title={isMe || !day.data ? "My sales day" : `${lookup.employee(day.data.empId)?.name.split(" ")[0] ?? ""}'s sales day`}
-        description={`${formatWeekdayLong(new Date())}. Targets, follow-ups and replies in one place. Tool numbers update every 15 to 30 minutes.`}
+        description={`${formatWeekdayLong(new Date())}. Tool numbers update every 15 to 30 minutes.`}
         meta={isLive("m16") ? <ApolloFreshness /> : day.data && <FreshnessStamp source="Apollo" at={day.data.apolloLastSyncAt} />}
         actions={
           <>
@@ -134,10 +134,7 @@ function DayBody({ day, canLog, canWork, onLog }: { day: Day; canLog: boolean; c
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Card>
           <CardHeader>
-            <div>
-              <CardTitle>Today&apos;s targets</CardTitle>
-              <p className="text-[12.5px] text-muted-foreground">Counted automatically from Apollo, MillionVerifier and the outreach mailboxes.</p>
-            </div>
+            <CardTitle>Today&apos;s targets</CardTitle>
             <Badge tone={met.all ? "success" : metCount >= 2 ? "info" : "warning"} dot>
               {metCount} of 4 met
             </Badge>
@@ -158,7 +155,7 @@ function DayBody({ day, canLog, canWork, onLog }: { day: Day; canLog: boolean; c
           <CardHeader>
             <div>
               <CardTitle>Self-reported today</CardTitle>
-              <p className="text-[12.5px] text-muted-foreground">Work outside the connected tools. Counts toward Activity only.</p>
+              <p className="text-[12.5px] text-muted-foreground">Counts toward Activity only.</p>
             </div>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col">
@@ -185,7 +182,7 @@ function DayBody({ day, canLog, canWork, onLog }: { day: Day; canLog: boolean; c
               </>
             ) : (
               <div className="flex flex-1 flex-col items-start justify-between gap-3 rounded-lg border border-dashed border-border p-3">
-                <p className="text-[13px] text-muted-foreground">Before you check out, log LinkedIn messages, WhatsApp chats, Fiverr inquiries, calls and field visits. About 2 minutes.</p>
+                <p className="text-[13px] text-muted-foreground">Before you check out, log LinkedIn, WhatsApp, Fiverr, calls and field visits.</p>
                 {canLog && (
                   <Button size="sm" onClick={onLog}>
                     <NotebookPen /> Log my day
@@ -204,13 +201,13 @@ function DayBody({ day, canLog, canWork, onLog }: { day: Day; canLog: boolean; c
           <CardHeader>
             <div>
               <CardTitle>New replies</CardTitle>
-              <p className="text-[12.5px] text-muted-foreground">Pulled from Apollo in the last 24 hours.</p>
+              <p className="text-[12.5px] text-muted-foreground">Last 24 hours.</p>
             </div>
             {DEMO_ONLY_PARTS && <Badge tone="success">{day.newReplies.length}</Badge>}
           </CardHeader>
           <CardContent>
             {!DEMO_ONLY_PARTS ? (
-              <EmptyState compact icon={<Reply />} title="Replies are in the synced activity" description="Replies received in Apollo are listed with the other activity synced from your tools on this page." />
+              <EmptyState compact icon={<Reply />} title="Replies are in the synced activity" />
             ) : day.newReplies.length ? (
               <ul className="grid gap-2">
                 {day.newReplies.map((r) => (
@@ -277,7 +274,7 @@ function FollowUps({ items, canWork }: { items: FollowUp[]; canWork: boolean }) 
             ))}
           </ul>
         ) : (
-          <EmptyState compact icon={<CircleCheck />} title="Nothing due today" description="Every open deal has its next step on a later date." />
+          <EmptyState compact icon={<CircleCheck />} title="Nothing due today" />
         )}
       </CardContent>
       {canWork && active && (

@@ -227,7 +227,7 @@ function ReasonDialog({ req, close }: { req: ReasonReq; close: () => void }) {
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{req.title}</DialogTitle>
-          <DialogDescription>{req.description ?? "A reason is required. It is saved with the change and in the audit log."}</DialogDescription>
+          <DialogDescription>{req.description ?? "Saved in the audit log."}</DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"
@@ -374,7 +374,7 @@ function ExportDialog({ req, close }: { req: ExportReq; close: () => void }) {
               <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Watermark on every page</p>
               {req.fetchFile ? (
                 // Live: the line is written by the server (who exported, when, in Pakistan time); it is shown after you confirm, never guessed here.
-                <p className="text-[12.5px] text-muted-foreground">The server writes your Emp-ID and the time into the file. You will see the exact line as soon as the file is ready.</p>
+                <p className="text-[12.5px] text-muted-foreground">The server writes your Emp-ID and the time into the file.</p>
               ) : (
                 <p className="font-mono text-[12px]">{watermark}</p>
               )}

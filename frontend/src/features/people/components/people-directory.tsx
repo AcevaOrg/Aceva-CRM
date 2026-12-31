@@ -73,7 +73,7 @@ export function PeopleDirectory() {
       <UnresolvedReportsPanel />
       <PageHeader
         title="People"
-        description={`Everyone at Aceva. Basic details are visible to all staff; personal and pay details follow the hierarchy.${canAdd ? "" : " The Director (HR duty) adds and offboards employees."}`}
+        description={`Personal and pay details are limited by reporting line.${canAdd ? "" : " Only the Director adds or offboards people."}`}
         seal="internal"
         actions={
           canAdd && (
@@ -148,7 +148,7 @@ export function PeopleDirectory() {
       ) : query.isPending ? (
         <CardsSkeleton count={8} />
       ) : rows.length === 0 ? (
-        <EmptyState icon={<Users />} title="No one matches" description="Try a different search or clear the filters." action={<Button variant="outline" onClick={clear}>Clear filters</Button>} />
+        <EmptyState icon={<Users />} title="No one matches" action={<Button variant="outline" onClick={clear}>Clear filters</Button>} />
       ) : view === "grid" ? (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {rows.map((e) => (
