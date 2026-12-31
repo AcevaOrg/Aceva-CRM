@@ -365,6 +365,11 @@ describe('M16 forged, foreign and stray mail', () => {
     expect(items.map((i) => [i.employeeId, i.leadId])).toEqual([[ids[HIRA], null], [ids[HIRA], null]]);
     await flush();
     expect(await prisma.activityEvent.count({ where: { employeeId: ids[HIRA], target: 'Lena Park', source: 'apollo' } })).toBe(0);
+    // the same from their own mailbox: a colleague's lead is still a lead, so the email counts and the lead is untouched
+    mail.sent.push(stray(31, MAILBOX, 'lena@k-m16.test', 'Hello Lena', at(0.9)));
+    expect(await syncNow('mailboxes')).toMatchObject({ items: 1 });
+    expect(await metrics(HIRA)).toMatchObject({ emailsSent: 7 });
+    expect(await prisma.salesActivity.count({ where: { leadId: lead.k, source: 'mailbox' } })).toBe(0);
   });
 });
 
