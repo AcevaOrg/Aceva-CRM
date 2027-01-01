@@ -257,7 +257,7 @@ const addMeeting = (o: { start?: string; at: Date; owner?: string; outcome?: str
   if (o.email) hubspot.assoc.meetings.set(id, [contactFor(o.email)]);
   return id;
 };
-const addContact = (o: { id?: string; email: string; first?: string; last?: string; owner: string; optout?: string; company?: string; created?: Date; addedBy?: string }): string => {
+const addContact = (o: { id?: string; email: string; first?: string; last?: string; owner: string; optout?: string; company?: string; created?: Date; addedBy?: string; file?: string }): string => {
   const id = o.id ?? String(++seq);
   hubspot.contacts.push({
     id,
@@ -271,6 +271,7 @@ const addContact = (o: { id?: string; email: string; first?: string; last?: stri
       hs_lastmodifieddate: ago(0).toISOString(),
       hubspot_owner_id: o.owner,
       ...(o.addedBy ? { added_by: o.addedBy } : {}),
+      ...(o.file ? { hs_object_source_label: 'IMPORT', hs_object_source_detail_1: o.file } : {}),
       hs_email_optout: o.optout,
     },
   });
@@ -920,6 +921,16 @@ describe('HubSpot contacts become leads (AC5)', () => {
     expect(await syncHubspot()).toMatchObject({ result: 'ok' });
     expect(await leadsByEmail('stray@un-hsd.test')).toMatchObject([{ source: 'hubspot', ownerId: ids[SAAD], createdBy: ids[SAAD] }]);
     expect(await leadsByEmail('unknown-owner@un-hsd.test')).toHaveLength(0);
+  });
+
+  it('an imported contact goes to the person the file is named for; "added_by" still wins', async () => {
+    // HIRA is ACV-0009, whom "shahzad" in a file name stands for; owner 102 is another salesperson's link.
+    addContact({ email: 'by-file@if-hsd.test', owner: '102', file: 'Shahzad_leads_2027-01-01.xlsx' });
+    addContact({ email: 'no-name@if-hsd.test', owner: '102', file: 'leads.xlsx' });
+    addContact({ email: 'both@if-hsd.test', owner: '102', file: 'Shahzad_leads.xlsx', addedBy: KAMRAN });
+    expect(await syncHubspot()).toMatchObject({ result: 'ok' });
+    expect(await leadsByEmail('by-file@if-hsd.test')).toMatchObject([{ ownerId: ids[HIRA] }]);
+    for (const email of ['no-name@if-hsd.test', 'both@if-hsd.test']) expect(await leadsByEmail(email)).toMatchObject([{ ownerId: ids[KAMRAN] }]);
   });
 
   it('"added_by" names who added a contact when a login is shared; an unknown or non-sales name falls back to the owner', async () => {
