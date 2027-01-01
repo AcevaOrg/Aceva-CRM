@@ -26,7 +26,7 @@ import { safeMessage, ToolError } from './connectors/tool-error';
 import { type IncomingItem, type IngestCounts, IngestService } from './ingest.service';
 import { IntegrationAlertsService } from './integration-alerts.service';
 import { type ApolloContact, apolloCall, apolloContact, apolloMessage, apolloUser, type ToolItem } from './rules/apollo-rules';
-import { type HubspotActivity, hubspotCall, hubspotContact, hubspotContactEmail, hubspotDeal, hubspotMeeting, hubspotOwner, hubspotPipelineLabels } from './rules/hubspot-rules';
+import { type HubspotActivity, hubspotCall, hubspotContact, hubspotContactEmail, hubspotDeal, hubspotMeeting, hubspotOwner, hubspotPipelineLabels, importFileOwner } from './rules/hubspot-rules';
 import { holderAt } from './rules/item-rules';
 import { type MailHeader, readMailHeader } from './rules/mail-rules';
 import { HUBSPOT_KEPT, redactRaw } from './rules/redact';
@@ -307,7 +307,7 @@ export class SyncService {
     for (let i = 0; i < linked.length; i += 100) {
       const ownerFilter = { propertyName: 'hubspot_owner_id', operator: 'IN', values: linked.slice(i, i + 100) };
       const rows = await optionalRead(() =>
-        this.hubspot.search(s, { object: 'contacts', timeProperty: 'createdate', since, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'createdate', 'hubspot_owner_id', 'hs_email_optout', 'added_by'], filters: [ownerFilter] }),
+        this.hubspot.search(s, { object: 'contacts', timeProperty: 'createdate', since, properties: ['email', 'firstname', 'lastname', 'jobtitle', 'company', 'createdate', 'hubspot_owner_id', 'hs_email_optout', 'added_by', 'hs_object_source_label', 'hs_object_source_detail_1'], filters: [ownerFilter] }),
       );
       if (rows === null) {
         notes.push('New contacts could not be read with this key');
@@ -519,12 +519,12 @@ export class SyncService {
    * sync window; nothing about them is stored. The same person saved in two Apollo accounts becomes one lead: the first
    * import wins and the other is skipped as a duplicate (ownership never moves).
    */
-  private async importContacts(tool: IntegrationTool, source: 'apollo' | 'hubspot', contacts: Array<ApolloContact & { optedOut?: boolean; addedBy?: string | null }>, since: Date): Promise<void> {
+  private async importContacts(tool: IntegrationTool, source: 'apollo' | 'hubspot', contacts: Array<ApolloContact & { optedOut?: boolean; addedBy?: string | null; importFile?: string | null }>, since: Date): Promise<void> {
     for (const contact of contacts.filter((x) => x.createdAt >= since).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
       const externalId = `contact:${contact.id}`.slice(0, 300);
       if (await this.prisma.integrationItem.findUnique({ where: { tool_externalId: { tool, externalId } }, select: { id: true } })) continue;
-      // HubSpot's "added_by" names the person when several share one login; without it, the owner's link decides.
-      const holder = (await this.namedEmployee(contact.addedBy)) ?? holderAt(await this.ingest.links(this.prisma, tool, contact.ownerId), contact.createdAt);
+      // HubSpot, when several share one login: "added_by" names the person, else the import's file name; else the owner's link.
+      const holder = (await this.namedEmployee(contact.addedBy)) ?? (await this.namedEmployee(importFileOwner(contact.importFile))) ?? holderAt(await this.ingest.links(this.prisma, tool, contact.ownerId), contact.createdAt);
       if (!holder) continue;
       const e = await this.prisma.employee.findUnique({ where: { id: holder }, include: { level: true, role: true } });
       if (!e || e.status !== 'active' || !(await this.permissions.can(e.id, SALES_OWN))) continue;

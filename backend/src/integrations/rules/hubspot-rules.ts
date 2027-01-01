@@ -92,6 +92,8 @@ export interface HubspotContact {
   optedOut: boolean;
   /** Who added it, from the "added_by" contact property: for a team that shares one HubSpot login. */
   addedBy: string | null;
+  /** The name of the file it was imported from, or null when it did not come from an import. */
+  importFile: string | null;
 }
 
 export function hubspotContact(r: Json): HubspotContact | null {
@@ -103,7 +105,7 @@ export function hubspotContact(r: Json): HubspotContact | null {
   if (!id || !owner || !address || !createdAt) return null;
   const name = [text(p.firstname), text(p.lastname)].filter(Boolean).join(' ');
   if (!name) return null;
-  return { id, ownerId: owner, name: name.slice(0, 200), email: address, title: text(p.jobtitle)?.slice(0, 200) ?? null, company: text(p.company)?.slice(0, 200) ?? null, createdAt, optedOut: yes(p.hs_email_optout), addedBy: text(p.added_by) };
+  return { id, ownerId: owner, name: name.slice(0, 200), email: address, title: text(p.jobtitle)?.slice(0, 200) ?? null, company: text(p.company)?.slice(0, 200) ?? null, createdAt, optedOut: yes(p.hs_email_optout), addedBy: text(p.added_by), importFile: p.hs_object_source_label === 'IMPORT' ? text(p.hs_object_source_detail_1) : null };
 }
 
 /** The email address of a contact from a batch read (to match a call to a lead). */
@@ -187,4 +189,18 @@ export function hubspotPipelineLabels(pipelines: Json[]): { pipelines: Map<strin
     }
   }
   return out;
+}
+
+/** A word in an import's file name, and the salesperson whose leads that file holds (the team shares one HubSpot login). */
+const IMPORT_FILE_OWNERS: ReadonlyArray<[word: string, empId: string]> = [
+  ['shahzaman', 'ACV-0011'],
+  ['acevatech', 'ACV-0011'],
+  ['shahzad', 'ACV-0009'],
+];
+
+/** The Emp-ID an import file name stands for, or null: no word, or words of two different people. */
+export function importFileOwner(fileName: string | null | undefined): string | null {
+  const name = (fileName ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  const owners = new Set(IMPORT_FILE_OWNERS.filter(([word]) => name.includes(word)).map(([, empId]) => empId));
+  return owners.size === 1 ? [...owners][0]! : null;
 }

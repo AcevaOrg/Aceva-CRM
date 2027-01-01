@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IntegrationItemKind, IntegrationTool } from '@aceva/contracts';
-import { BACKDATED_AFTER_MS, COUNTED_CALL_STATUSES, hubspotAmount, hubspotCall, hubspotContact, hubspotContactEmail, hubspotDeal, hubspotMeeting, hubspotPipelineLabels } from './hubspot-rules';
+import { BACKDATED_AFTER_MS, COUNTED_CALL_STATUSES, hubspotAmount, hubspotCall, hubspotContact, hubspotContactEmail, hubspotDeal, hubspotMeeting, hubspotPipelineLabels, importFileOwner } from './hubspot-rules';
 import { callPartners, pickSameCall, SAME_CALL_WINDOW_MS, type DuplicateCandidate, type SameEmailFacts } from './item-rules';
 
 /**
@@ -173,6 +173,7 @@ describe('hubspotContact', () => {
       createdAt: new Date(TS),
       optedOut: false,
       addedBy: null,
+      importFile: null,
     });
   });
 
@@ -507,5 +508,17 @@ describe('hubspotDeal: dates a database cannot hold are left empty (security aud
     expect(deal('-010000-01-01T00:00:00Z')?.updatedAt).toBeNull();
     expect(deal('2200-01-01T00:00:00Z')?.closeDate).toBeNull();
     expect(deal('2027-03-31T00:00:00Z')?.closeDate?.toISOString()).toBe('2027-03-31T00:00:00.000Z');
+  });
+});
+
+describe('importFileOwner', () => {
+  it('reads whose leads a file holds from its name, and never guesses between two', () => {
+    expect(importFileOwner('Shahzad_leads_2027-01-01.xlsx')).toBe('ACV-0009');
+    expect(importFileOwner('shahzadleads.csv')).toBe('ACV-0009');
+    expect(importFileOwner('Shahzamans leads.xlsx')).toBe('ACV-0011');
+    expect(importFileOwner('AcevaTech_leads.xlsx')).toBe('ACV-0011');
+    expect(importFileOwner('shahzad_and_shahzaman.xlsx')).toBeNull();
+    expect(importFileOwner('leads.xlsx')).toBeNull();
+    expect(importFileOwner(null)).toBeNull();
   });
 });
