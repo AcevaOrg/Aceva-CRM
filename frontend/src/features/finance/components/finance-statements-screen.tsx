@@ -39,29 +39,28 @@ import { cleanAmount, FinancePage, messageOf } from "./finance-bits";
 import { FinanceStatementPaper, periodText, statementGroups, statementResults } from "./statement-paper";
 
 const SHORT: Record<FinanceStatementType, string> = { "cash-flow": "Cash flow", income: "Income statement", equity: "Changes in equity", "balance-sheet": "Balance sheet" };
-type Tab = FinanceStatementType | "books";
-
-export function FinanceStatementsScreen({ books }: { books?: React.ReactNode }) {
+export function FinanceStatementsScreen() {
   return (
     <FinancePage title="Financial statements" permission="statements.view">
-      <Statements books={books} />
+      <Statements />
     </FinancePage>
   );
 }
 
-function Statements({ books }: { books?: React.ReactNode }) {
+function Statements() {
   const router = useRouter();
   const params = useSearchParams();
-  const [tab] = useUrlState<Tab>("tab", "cash-flow");
+  const [asked] = useUrlState<string>("tab", "cash-flow");
   const openId = params.get("s") ?? undefined;
   // The tab and the open statement change together, in one address.
-  const go = (next: Tab, id?: string) => {
+  const go = (next: FinanceStatementType, id?: string) => {
     const p = new URLSearchParams();
     if (next !== "cash-flow") p.set("tab", next);
     if (id) p.set("s", id);
     router.replace(`/finance/statements${p.size ? `?${p}` : ""}`, { scroll: false });
   };
-  const type = FINANCE_STATEMENT_TYPES.find((t) => t === tab);
+  // An address with an unknown tab (an old link) opens the first statement.
+  const type = FINANCE_STATEMENT_TYPES.find((t) => t === asked) ?? "cash-flow";
 
   return (
     <>
@@ -72,21 +71,19 @@ function Statements({ books }: { books?: React.ReactNode }) {
           seal="highly"
         />
       </div>
-      <Tabs value={tab} onValueChange={(v) => go(v as Tab)}>
+      <Tabs value={type} onValueChange={(v) => go(v as FinanceStatementType)}>
         <TabsList className="print:hidden">
           {FINANCE_STATEMENT_TYPES.map((t) => (
             <TabsTrigger key={t} value={t}>
               {SHORT[t]}
             </TabsTrigger>
           ))}
-          {books && <TabsTrigger value="books">From the books</TabsTrigger>}
         </TabsList>
         {FINANCE_STATEMENT_TYPES.map((t) => (
           <TabsContent key={t} value={t}>
             {type === t && (openId ? <OpenStatement id={openId} onBack={() => go(t)} /> : <StatementList type={t} onOpen={(id) => go(t, id)} />)}
           </TabsContent>
         ))}
-        {books && <TabsContent value="books">{books}</TabsContent>}
       </Tabs>
     </>
   );

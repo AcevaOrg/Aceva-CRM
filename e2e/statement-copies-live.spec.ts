@@ -7,6 +7,9 @@ import { screenLoadsFromServer } from './live-screen';
  * Edited copies of the statements (Module 10), in the browser against the real server and the demo books (July to August 2026:
  * revenue 2,500,000.00, net profit 520,000.00). A copy is changed, saved, exported and deleted; the books' statement never changes.
  */
+// These screens were under the "From the books" tab, which is no longer shown.
+test.skip(true, 'The "From the books" tab is hidden');
+
 const JUL_AUG = 'from=2026-07-01&to=2026-08-31';
 const STATEMENTS = ['balance-sheet', 'income', 'cash-flow', 'equity', 'comprehensive'];
 const statementLine = (page: Page, label: string) => page.locator('article li').filter({ has: page.getByText(label, { exact: true }) });

@@ -76,7 +76,8 @@ and the website.
   and nothing is adjusted automatically.
 - A final statement cannot change. Reopening it needs a reason, which stays in its history.
 - There is one final statement per type and period.
-- The statements worked out from the books (Module 10) stay under the tab **From the books** when that part is switched on.
+- With the server, the statements worked out from the books (Module 10) have no tab on the screen; their data and
+  server endpoints are unchanged.
 
 ## Insights
 
