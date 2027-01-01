@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { FINANCE_LIVE } from "@/features/finance/api";
 import { serverPartOn } from "@/lib/api/http";
 import { toast } from "sonner";
 import { Check, CircleDashed, Lock, LockOpen, Repeat, RotateCcw, ShieldCheck, StickyNote, X } from "lucide-react";
@@ -321,7 +322,7 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
             <TH>Approved by</TH>
             <TH>Locked since</TH>
             <TH>Notes</TH>
-            <TH className="text-right">Statements</TH>
+            {!FINANCE_LIVE && <TH className="text-right">Statements</TH>}
             {canReopen && <TH />}
           </tr>
         </THead>
@@ -350,7 +351,7 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
                     <span className="text-muted-foreground">—</span>
                   )}
                 </TD>
-                <TD className="text-right">
+                {!FINANCE_LIVE && <TD className="text-right">
                   {serverPartOn(["m10"]) ? (
                     <Link className="text-[12.5px] font-medium text-primary hover:underline" href={`/finance/statements?type=balance-sheet&from=${p.month}-01&to=${p.month}-${String(last).padStart(2, "0")}`}>
                       Snapshot
@@ -358,7 +359,7 @@ function ClosedTable({ periods }: { periods: FinancePeriod[] }) {
                   ) : (
                     <span className="text-muted-foreground">—</span>
                   )}
-                </TD>
+                </TD>}
                 {canReopen && (
                   <TD className="text-right">
                     <Button

@@ -11,6 +11,9 @@ import { screenLoadsFromServer, stepUpApi } from './live-screen';
  * AUGUST 2026 only (the Module 7 to 9 tests use September and October). Each test prepares what it needs; the one that
  * changes an account's statement role needs July still open, so it comes before the closing ones.
  */
+// These screens were under the "From the books" tab, which is no longer shown.
+test.skip(true, 'The "From the books" tab is hidden');
+
 const FY_START = '2026-07-01'; // the demo books begin the finance year here
 const JUL_AUG = 'from=2026-07-01&to=2026-08-31';
 const JULY = 'from=2026-07-01&to=2026-07-31';
